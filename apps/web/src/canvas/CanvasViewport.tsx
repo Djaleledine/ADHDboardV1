@@ -873,6 +873,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
                   style: "orthogonal",
                   strokeWidth: 2.5,
                   arrowHead: "end",
+                  animated: true,
                   animation: "flow",
                   label: "",
                 });
