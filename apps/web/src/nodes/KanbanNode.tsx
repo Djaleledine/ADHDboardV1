@@ -1,0 +1,320 @@
+"use client";
+
+import React, { useState } from "react";
+import type { KanbanNodeData } from "@velocanvas/sync";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  Check,
+  FileText,
+  ListChecks,
+  Plus,
+  Trash2,
+  User,
+  X,
+} from "lucide-react";
+
+interface KanbanNodeProps {
+  node: KanbanNodeData;
+  onPatch: (id: string, patch: Partial<KanbanNodeData>) => void;
+  onInspectCard?: (nodeId: string, colId: string, cardId: string) => void;
+}
+
+const PRIORITY_DOT: Record<string, string> = {
+  high: "bg-rose-400",
+  med: "bg-amber-400",
+  low: "bg-sky-400",
+};
+
+export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [newColTitle, setNewColTitle] = useState("");
+  const [addingCol, setAddingCol] = useState(false);
+
+  const addCard = (colId: string) => {
+    const text = (drafts[colId] ?? "").trim();
+    if (!text) return;
+    const columns = node.columns.map((col) =>
+      col.id === colId
+        ? {
+            ...col,
+            cards: [
+              ...col.cards,
+              { id: crypto.randomUUID(), title: text, done: false, priority: "med" as const },
+            ],
+          }
+        : col
+    );
+    onPatch(node.id, { columns });
+    setDrafts((prev) => ({ ...prev, [colId]: "" }));
+  };
+
+  const moveCard = (colIndex: number, cardId: string, delta: -1 | 1) => {
+    const nextIdx = (colIndex + delta + node.columns.length) % node.columns.length;
+    const sourceCol = node.columns[colIndex];
+    const card = sourceCol?.cards.find((c) => c.id === cardId);
+    if (!sourceCol || !card) return;
+
+    const columns = node.columns.map((col, idx) => {
+      if (idx === colIndex) return { ...col, cards: col.cards.filter((c) => c.id !== cardId) };
+      if (idx === nextIdx) return { ...col, cards: [...col.cards, card] };
+      return col;
+    });
+    onPatch(node.id, { columns });
+  };
+
+  const toggleCardDone = (colId: string, cardId: string) => {
+    const columns = node.columns.map((col) =>
+      col.id === colId
+        ? {
+            ...col,
+            cards: col.cards.map((c) => (c.id === cardId ? { ...c, done: !c.done } : c)),
+          }
+        : col
+    );
+    onPatch(node.id, { columns });
+  };
+
+  const removeCard = (colId: string, cardId: string) => {
+    const columns = node.columns.map((col) =>
+      col.id === colId ? { ...col, cards: col.cards.filter((c) => c.id !== cardId) } : col
+    );
+    onPatch(node.id, { columns });
+  };
+
+  const addColumn = () => {
+    const title = newColTitle.trim();
+    if (!title) return;
+    onPatch(node.id, {
+      columns: [...node.columns, { id: `col-${crypto.randomUUID().slice(0, 6)}`, title, cards: [] }],
+    });
+    setNewColTitle("");
+    setAddingCol(false);
+  };
+
+  const removeColumn = (colId: string) => {
+    if (node.columns.length <= 1) return;
+    onPatch(node.id, {
+      columns: node.columns.filter((c) => c.id !== colId),
+    });
+  };
+
+  return (
+    <div className="flex gap-3 h-full p-3 overflow-x-auto bg-slate-950/70">
+      {node.columns.map((col, colIdx) => (
+        <div
+          key={col.id}
+          className="flex flex-col w-52 shrink-0 rounded-xl bg-slate-900/90 border border-slate-800/90 p-2.5"
+        >
+          <div className="flex items-center justify-between gap-1 mb-2.5 px-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 truncate">
+                {col.title}
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-400">
+                {col.cards.length}
+              </span>
+            </div>
+            {node.columns.length > 1 && (
+              <button
+                type="button"
+                onClick={() => removeColumn(col.id)}
+                title="Delete column"
+                className="p-0.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+            {col.cards.map((card) => {
+              const subTotal = card.subtasks?.length ?? 0;
+              const subDone = card.subtasks?.filter((s) => s.done).length ?? 0;
+              const hasMeta =
+                Boolean(card.dueDate) ||
+                Boolean(card.assignee) ||
+                Boolean(card.notes?.trim()) ||
+                subTotal > 0;
+
+              return (
+                <div
+                  key={card.id}
+                  onClick={() => onInspectCard?.(node.id, col.id, card.id)}
+                  className={`group/card p-2.5 rounded-lg text-xs border transition-all cursor-pointer ${
+                    card.done
+                      ? "bg-slate-900/60 border-slate-800 text-slate-500"
+                      : "bg-slate-800/85 border-slate-700/60 hover:border-sky-500/50 text-slate-100"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCardDone(col.id, card.id);
+                      }}
+                      title={card.done ? "Mark open" : "Cross off"}
+                      className={`mt-0.5 w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                        card.done
+                          ? "bg-emerald-500 border-emerald-400 text-slate-950"
+                          : "border-slate-500 hover:border-sky-400"
+                      }`}
+                    >
+                      {card.done && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    </button>
+
+                    <span className={`flex-1 leading-snug ${card.done ? "line-through" : ""}`}>
+                      {card.title}
+                    </span>
+
+                    {card.priority && (
+                      <span
+                        title={`Priority: ${card.priority}`}
+                        className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                          PRIORITY_DOT[card.priority] ?? "bg-slate-500"
+                        }`}
+                      />
+                    )}
+                  </div>
+
+                  {hasMeta && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2 pl-5 text-[10px] text-slate-400">
+                      {card.dueDate && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-700/60">
+                          <Calendar className="w-2.5 h-2.5 text-sky-400" />
+                          {card.dueDate}
+                        </span>
+                      )}
+                      {card.assignee && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-700/60">
+                          <User className="w-2.5 h-2.5 text-violet-400" />
+                          {card.assignee}
+                        </span>
+                      )}
+                      {subTotal > 0 && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-700/60 text-emerald-300">
+                          <ListChecks className="w-2.5 h-2.5" />
+                          {subDone}/{subTotal}
+                        </span>
+                      )}
+                      {card.notes?.trim() && (
+                        <span title="Has notes" className="text-slate-400">
+                          <FileText className="w-2.5 h-2.5" />
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-0.5 mt-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
+                    {node.columns.length > 1 && (
+                      <button
+                        type="button"
+                        title="Move left"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveCard(colIdx, card.id, -1);
+                        }}
+                        className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
+                      >
+                        <ArrowLeft className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      title="Move right"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveCard(colIdx, card.id, 1);
+                      }}
+                      className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
+                    >
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Remove card"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeCard(col.id, card.id);
+                      }}
+                      className="p-0.5 rounded hover:bg-rose-500/20 text-rose-400"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-2.5 flex items-center gap-1.5">
+            <input
+              type="text"
+              value={drafts[col.id] ?? ""}
+              onChange={(e) => setDrafts((prev) => ({ ...prev, [col.id]: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") addCard(col.id);
+              }}
+              placeholder="Add card..."
+              className="flex-1 min-w-0 bg-slate-950 border border-slate-800 focus:border-sky-500/60 rounded-md px-2 py-1 text-[11px] text-slate-200 outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => addCard(col.id)}
+              className="p-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {/* Add Column */}
+      <div className="w-40 shrink-0">
+        {addingCol ? (
+          <div className="rounded-xl bg-slate-900/90 border border-slate-700 p-2.5 space-y-2">
+            <input
+              autoFocus
+              type="text"
+              value={newColTitle}
+              onChange={(e) => setNewColTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") addColumn();
+                if (e.key === "Escape") setAddingCol(false);
+              }}
+              placeholder="Column name..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-md px-2 py-1 text-[11px] text-white outline-none"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={addColumn}
+                className="flex-1 py-1 rounded-md bg-sky-500 text-slate-950 text-[10px] font-semibold"
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingCol(false)}
+                className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 text-[10px]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAddingCol(true)}
+            className="w-full py-2.5 px-3 rounded-xl border border-dashed border-slate-700 hover:border-sky-400 text-[11px] text-slate-400 hover:text-sky-300 flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Column
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

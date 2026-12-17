@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js & build outputs
+.next/
+out/
+dist/
+*.tsbuildinfo
+
+# Rust build artifacts (keep Cargo.lock if generated)
+crates/canvas-core/target/
+target/
+apps/web/public/wasm/
+
+# Local sync-server room snapshots & blobs
+apps/sync-server/data/
+
+# Environment & OS files
+.env
+.env.local
+.env.*.local
+.DS_Store
+Thumbs.db
+*.log
+*.zip

@@ -1,0 +1,192 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --os-bg: #090d16;
+  --os-surface: rgba(15, 23, 42, 0.88);
+  --os-surface-solid: #0f172a;
+  --os-border: rgba(51, 65, 85, 0.72);
+  --os-text: #f8fafc;
+  --os-muted: #94a3b8;
+  --os-dot: rgba(148, 163, 184, 0.22);
+}
+
+html.light {
+  --os-bg: #f1f5f9;
+  --os-surface: rgba(255, 255, 255, 0.92);
+  --os-surface-solid: #ffffff;
+  --os-border: rgba(203, 213, 225, 0.92);
+  --os-text: #0f172a;
+  --os-muted: #475569;
+  --os-dot: rgba(100, 116, 139, 0.26);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--os-bg);
+  color: var(--os-text);
+  overflow: hidden;
+  overscroll-behavior: none;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+/* Spatial OS Adaptive Glass & Surface Tokens */
+.os-glass {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(51, 65, 85, 0.72);
+  color: #f8fafc;
+}
+
+html.light .os-glass {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(203, 213, 225, 0.95) !important;
+  color: #0f172a !important;
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+}
+
+.os-popover {
+  background: rgba(15, 23, 42, 0.97);
+  border-color: rgba(51, 65, 85, 0.85);
+  color: #f8fafc;
+}
+
+html.light .os-popover {
+  background: rgba(255, 255, 255, 0.98) !important;
+  border-color: rgba(203, 213, 225, 0.95) !important;
+  color: #0f172a !important;
+  box-shadow: 0 20px 48px -12px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08) !important;
+}
+
+html.light .os-surface-btn {
+  background-color: rgba(241, 245, 249, 0.92) !important;
+  color: #1e293b !important;
+  border-color: rgba(203, 213, 225, 0.85) !important;
+}
+
+html.light .os-surface-btn:hover {
+  background-color: rgba(226, 232, 240, 0.95) !important;
+  color: #0f172a !important;
+}
+
+html.light .os-canvas-bg {
+  background-color: #f4f6fa !important;
+}
+
+html.light .os-text-primary {
+  color: #0f172a !important;
+}
+
+html.light .os-text-muted {
+  color: #475569 !important;
+}
+
+html.light .os-divider {
+  background-color: rgba(203, 213, 225, 0.85) !important;
+}
+
+/* GSAP-inspired spring entrance & micro-interaction animations */
+@keyframes vc-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.015) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes vc-slide-left {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes vc-slide-right {
+  0% {
+    opacity: 0;
+    transform: translateX(20px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes vc-slide-up {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes xp-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1.05);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -12px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(0.95);
+  }
+}
+
+.vc-animate-pop {
+  animation: vc-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vc-animate-slide-left {
+  animation: vc-slide-left 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vc-animate-slide-right {
+  animation: vc-slide-right 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vc-animate-slide-up {
+  animation: vc-slide-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vc-xp-float {
+  animation: xp-float 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Custom OS scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}

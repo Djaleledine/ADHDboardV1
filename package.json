@@ -1,0 +1,36 @@
+{
+  "name": "velocanvas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "60 FPS multiplayer local-first infinite mixed-media canvas powered by TypeScript, Yjs CRDTs, and Rust/WASM",
+  "packageManager": "pnpm@9.12.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @velocanvas/sync-server --filter @velocanvas/web dev",
+    "dev:web": "pnpm --filter @velocanvas/web dev",
+    "dev:sync": "pnpm --filter @velocanvas/sync-server dev",
+    "build:wasm": "wasm-pack build crates/canvas-core --target web --out-dir ../../apps/web/public/wasm --release",
+    "build:wasm:dev": "wasm-pack build crates/canvas-core --target web --out-dir ../../apps/web/public/wasm --dev",
+    "build": "pnpm run build:wasm && pnpm --filter @velocanvas/sync build && pnpm --filter @velocanvas/sync-server build && pnpm --filter @velocanvas/web build",
+    "build:ts": "pnpm --filter @velocanvas/sync build && pnpm --filter @velocanvas/sync-server build && pnpm --filter @velocanvas/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run --config tests/vitest.config.ts",
+    "test:rust": "cargo test --manifest-path crates/canvas-core/Cargo.toml",
+    "test:wasm": "wasm-pack test --headless --chrome crates/canvas-core",
+    "test:bench": "vitest bench --config tests/vitest.config.ts",
+    "test:e2e": "playwright test --config tests/playwright.config.ts",
+    "verify:core": "node scripts/verify-core.mjs",
+    "clean": "rm -rf apps/web/.next apps/web/public/wasm packages/sync/dist apps/sync-server/dist crates/canvas-core/target",
+    "predev": "pnpm --filter @velocanvas/sync build",
+    "prebuild": "pnpm --filter @velocanvas/sync build"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^22.10.1",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

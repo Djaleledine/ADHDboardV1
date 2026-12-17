@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: velocanvas-sync-server
+    runtime: docker
+    dockerfilePath: ./apps/sync-server/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 4444
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /data
+      - key: MAX_BLOB_BYTES
+        value: 52428800

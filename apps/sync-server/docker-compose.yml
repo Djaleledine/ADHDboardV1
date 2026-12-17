@@ -1,0 +1,19 @@
+services:
+  velocanvas-sync:
+    build:
+      context: ../..
+      dockerfile: apps/sync-server/Dockerfile
+    image: velocanvas/sync-server:1.0.0
+    container_name: velocanvas-sync
+    restart: unless-stopped
+    ports:
+      - "4444:4444"
+    environment:
+      - PORT=4444
+      - DATA_DIR=/data
+      - MAX_BLOB_BYTES=52428800
+    volumes:
+      - velocanvas_data:/data
+
+volumes:
+  velocanvas_data:

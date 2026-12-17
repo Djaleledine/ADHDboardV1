@@ -1,0 +1,226 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import type { CanvasNode } from "@velocanvas/sync";
+import { Compass, Search, Sparkles, X } from "lucide-react";
+import type { SearchHit } from "../workers/fallback-engine";
+
+export interface CommandAction {
+  id: string;
+  label: string;
+  hint?: string;
+  shortcut?: string;
+  run: () => void;
+}
+
+interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  nodesById: Map<string, CanvasNode>;
+  onSearch: (query: string) => Promise<SearchHit[]>;
+  onJumpToNode: (node: CanvasNode) => void;
+  actions?: CommandAction[];
+}
+
+type PaletteEntry =
+  | { kind: "action"; action: CommandAction }
+  | { kind: "node"; hit: SearchHit; node: CanvasNode };
+
+export function CommandPalette({
+  open,
+  onClose,
+  nodesById,
+  onSearch,
+  onJumpToNode,
+  actions = [],
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      const clean = query.replace(/^>\s*/, "").trim();
+      if (!clean) {
+        const recent = Array.from(nodesById.values())
+          .slice(0, 6)
+          .map((n) => ({
+            id: n.id,
+            score: 1,
+            bm25_score: 0,
+            vector_score: 0,
+            snippet: `${n.type} · ${n.tags.join(", ")}`,
+          }));
+        if (!cancelled) {
+          setHits(recent);
+          setActiveIdx(0);
+        }
+        return;
+      }
+      const res = await onSearch(clean);
+      if (!cancelled) {
+        setHits(res);
+        setActiveIdx(0);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, query, onSearch, nodesById]);
+
+  const entries = useMemo<PaletteEntry[]>(() => {
+    const q = query.trim().toLowerCase();
+    const commandOnly = q.startsWith(">");
+    const term = q.replace(/^>\s*/, "");
+
+    const matchedActions = actions
+      .filter((a) => !term || a.label.toLowerCase().includes(term) || (a.hint ?? "").toLowerCase().includes(term))
+      .slice(0, commandOnly ? 10 : term ? 4 : 5)
+      .map((action): PaletteEntry => ({ kind: "action", action }));
+
+    if (commandOnly) return matchedActions;
+
+    const matchedNodes: PaletteEntry[] = [];
+    for (const hit of hits) {
+      const node = nodesById.get(hit.id);
+      if (node) matchedNodes.push({ kind: "node", hit, node });
+    }
+    return [...matchedActions, ...matchedNodes];
+  }, [query, actions, hits, nodesById]);
+
+  if (!open) return null;
+
+  const executeEntry = (entry: PaletteEntry | undefined) => {
+    if (!entry) return;
+    if (entry.kind === "action") {
+      entry.action.run();
+      onClose();
+    } else {
+      onJumpToNode(entry.node);
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-slate-950/70 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden vc-animate-pop"
+      >
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-800">
+          <Search className="w-4 h-4 text-sky-400 shrink-0" />
+          <input
+            autoFocus
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveIdx((i) => Math.min(entries.length - 1, i + 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveIdx((i) => Math.max(0, i - 1));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                executeEntry(entries[activeIdx]);
+              } else if (e.key === "Escape") {
+                onClose();
+              }
+            }}
+            placeholder="Search cards offline or run a command (type > for commands)..."
+            className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg hover:bg-slate-800 text-slate-400"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="max-h-96 overflow-y-auto divide-y divide-slate-800/50">
+          {entries.length === 0 ? (
+            <div className="px-4 py-10 text-center text-xs text-slate-500">
+              No matching commands or cards found.
+            </div>
+          ) : (
+            entries.map((entry, idx) => {
+              const active = idx === activeIdx;
+              if (entry.kind === "action") {
+                return (
+                  <button
+                    key={`act:${entry.action.id}`}
+                    type="button"
+                    onClick={() => executeEntry(entry)}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
+                      active ? "bg-violet-500/15" : "hover:bg-slate-800/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {entry.action.label}
+                        </div>
+                        {entry.action.hint && (
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {entry.action.hint}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {entry.action.shortcut && (
+                      <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400 shrink-0">
+                        {entry.action.shortcut}
+                      </kbd>
+                    )}
+                  </button>
+                );
+              }
+
+              return (
+                <button
+                  key={`node:${entry.hit.id}`}
+                  type="button"
+                  onClick={() => executeEntry(entry)}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
+                    active ? "bg-sky-500/15" : "hover:bg-slate-800/60"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-white truncate">
+                        {entry.node.title}
+                      </span>
+                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                        {entry.node.type}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      {entry.hit.snippet}
+                    </p>
+                  </div>
+                  <Compass className="w-4 h-4 text-sky-400 shrink-0" />
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

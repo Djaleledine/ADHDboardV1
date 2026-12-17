@@ -1,0 +1,46 @@
+name: ADHDboardV1 CI (Rust/WASM + TypeScript + Verify)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  rust-wasm-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (with wasm32 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Run Rust unit tests (canvas-core)
+        working-directory: crates/canvas-core
+        run: cargo test --all-targets
+
+      - name: Build Rust/WASM production bundle
+        working-directory: crates/canvas-core
+        run: wasm-pack build --target web --release --out-dir ../../apps/web/public/wasm
+
+      - name: Setup Node.js & pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: Run ADHDboardV1 core verification suite
+        run: node scripts/verify-core.mjs
+
+      - name: TypeScript typecheck
+        run: pnpm -r --if-present typecheck
