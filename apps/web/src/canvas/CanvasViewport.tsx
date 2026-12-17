@@ -874,7 +874,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
                   strokeWidth: 2.5,
                   arrowHead: "end",
                   animated: true,
-                  animation: "flow",
+                  animationStyle: "flow",
                   label: "",
                 });
                 showToast("Rust snapped line → Animated Arrow!", "success");
