@@ -1,16 +1,18 @@
 services:
   - type: web
-    name: velocanvas-sync-server
+    name: adhdboard-sync-server
     runtime: docker
     dockerfilePath: ./apps/sync-server/Dockerfile
     dockerContext: .
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: PORT
-        value: 4444
+      - key: NODE_ENV
+        value: production
       - key: HOST
         value: 0.0.0.0
+      - key: PORT
+        value: 10000
       - key: DATA_DIR
         value: /data
       - key: MAX_BLOB_BYTES
