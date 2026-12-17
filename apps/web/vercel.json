@@ -1,0 +1,5 @@
+{
+  "framework": "nextjs",
+  "installCommand": "pnpm install --no-frozen-lockfile",
+  "buildCommand": "cd ../.. && pnpm --filter @velocanvas/sync build && pnpm --filter @velocanvas/web build"
+}

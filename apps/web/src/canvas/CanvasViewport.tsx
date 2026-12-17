@@ -1198,7 +1198,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     }));
     const resolved = await spatialWorker.current?.resolveOverlaps(layoutNodes, 24);
     if (resolved && resolved.length > 0) {
-      animateUpdates(resolved);
+      animateUpdates(targets, resolved);
       showToast(`Rust separated overlapping cards (${resolved.length})`, "success");
     }
   }, [snapshot.nodes, animateUpdates, showToast]);
@@ -1706,7 +1706,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           const targetIds = selectedIds.has(id) ? Array.from(selectedIds) : [id];
           const items = targetIds
             .map((nid) => nodesById.get(nid))
-            .filter((n): n is CanvasNode => Boolean(n) && !n.locked)
+            .filter((n): n is CanvasNode => n !== undefined && !n.locked)
             .map((n) => ({ id: n.id, origX: n.x, origY: n.y }));
           if (items.length === 0) return;
           dragNodesRef.current = {
@@ -2056,7 +2056,10 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         selectedNodeId={selectedNodes[0]?.id ?? null}
         authorName={localUser.name}
         onPatchNode={patchNode}
-        onJumpToNode={jumpToNode}
+        onJumpToNode={(id) => {
+          const target = nodesById.get(id);
+          if (target) jumpToNode(target);
+        }}
       />
 
       {xpPop && (

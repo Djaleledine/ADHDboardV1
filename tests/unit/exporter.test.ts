@@ -57,7 +57,7 @@ const sampleSnapshot: BoardSnapshot = {
 describe("Board Exporters", () => {
   it("exports structured Markdown with nodes and connections", () => {
     const md = exportBoardToMarkdown(sampleSnapshot);
-    expect(md).toContain("# VeloCanvas Export — demo-room");
+    expect(md).toContain("# ADHDboardV1 Export — demo-room");
     expect(md).toContain("### Idea One (`sticky`)");
     expect(md).toContain("**Idea One** → **Benchmark** — *verifies*");
   });

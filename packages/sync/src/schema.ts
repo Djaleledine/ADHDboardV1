@@ -130,6 +130,7 @@ export interface KanbanCard {
   id: string;
   title: string;
   tag?: string;
+  tags?: string[];
   done?: boolean;
   priority?: TaskPriority;
   notes?: string;

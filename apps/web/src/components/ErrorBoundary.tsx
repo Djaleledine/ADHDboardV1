@@ -26,7 +26,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     };
   }
 
-  componentDidCatch(error: Error): void {
+  override componentDidCatch(error: Error): void {
     console.error("[ADHDboardV1 ErrorBoundary]", error);
   }
 
@@ -34,7 +34,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     this.setState({ hasError: false, message: "" });
   };
 
-  render() {
+  override render() {
     if (this.state.hasError) {
       return (
         <div className="w-full h-full min-h-[200px] flex flex-col items-center justify-center p-6 bg-slate-950 text-slate-200 gap-4">

@@ -53,7 +53,10 @@ export function buildTemplatePayload(
   nextFrameOrder: number
 ): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
   const now = Date.now();
-  const uid = () => crypto.randomUUID().slice(0, 8);
+  const uid = () =>
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
   const ox = Math.round(originX);
   const oy = Math.round(originY);
 
