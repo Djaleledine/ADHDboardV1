@@ -1,0 +1,27 @@
+{{- if .Values.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "velocanvas.fullname" . }}-sync
+  labels:
+    {{- include "velocanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sync
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "velocanvas.componentSelectorLabels" (dict "context" . "component" "sync") | nindent 6 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "velocanvas.fullname" . }}-web
+  labels:
+    {{- include "velocanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "velocanvas.componentSelectorLabels" (dict "context" . "component" "web") | nindent 6 }}
+{{- end }}

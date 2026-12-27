@@ -3,22 +3,29 @@ import "./globals.css";
 import { SwRegistrar } from "../components/SwRegistrar";
 
 export const metadata: Metadata = {
-  title: "ADHDboardV1 — Rust-First Hyperfocus Infinite Whiteboard",
+  title: "VeloCanvas — Collaborative Visual Workspace & Meeting Co-Pilot",
   description:
-    "Rust-first local-first 60 FPS infinite whiteboard, ADHD Hyperfocus studio, mobile voice & sketch capture, and live workflow engine.",
+    "Local-first Rust/WASM 60 FPS infinite canvas with team collaboration, live meeting co-pilot cues, Focus mode, and offline PWA support.",
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "ADHDboardV1",
+    title: "VeloCanvas",
   },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  maximumScale: 5,
   themeColor: "#0b0f19",
 };
 
@@ -26,8 +33,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="dark">
       <body className="antialiased bg-[#0b0f19] text-slate-100 overscroll-none">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[999] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-sky-500 focus:text-slate-950 focus:font-semibold focus:text-sm"
+        >
+          Skip to main content
+        </a>
         <SwRegistrar />
-        {children}
+        <div id="main-content" className="min-h-screen w-full">
+          {children}
+        </div>
       </body>
     </html>
   );

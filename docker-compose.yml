@@ -1,0 +1,181 @@
+name: velocanvas
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      VELOCANVAS_DOMAIN: "${VELOCANVAS_DOMAIN:-localhost}"
+      ACME_EMAIL: "${ACME_EMAIL:-admin@example.com}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      sync-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - velocanvas_net
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-velocanvas}:${POSTGRES_PASSWORD:-velocanvas_change_me}@postgres:5432/${POSTGRES_DB:-velocanvas}"
+      NEXT_PUBLIC_SYNC_WS_URL: "${NEXT_PUBLIC_SYNC_WS_URL:-wss://localhost}"
+      NEXT_PUBLIC_SYNC_HTTP_URL: "${NEXT_PUBLIC_SYNC_HTTP_URL:-https://localhost}"
+      JWT_PRIVATE_KEY: "${JWT_PRIVATE_KEY:-}"
+      JWT_PUBLIC_KEY: "${JWT_PUBLIC_KEY:-}"
+      INTEGRATION_ENCRYPTION_KEY: "${INTEGRATION_ENCRYPTION_KEY:-}"
+      SMTP_URL: "${SMTP_URL:-}"
+      SMTP_FROM: "${SMTP_FROM:-noreply@localhost}"
+      S3_ENDPOINT: "http://minio:9000"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_BUCKET: "${S3_BUCKET:-velocanvas-blobs}"
+      S3_ACCESS_KEY_ID: "${MINIO_ROOT_USER:-velocanvas}"
+      S3_SECRET_ACCESS_KEY: "${MINIO_ROOT_PASSWORD:-velocanvas_change_me}"
+      S3_FORCE_PATH_STYLE: "true"
+      EE_ENABLED: "${EE_ENABLED:-false}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - velocanvas_net
+
+  sync-server:
+    build:
+      context: .
+      dockerfile: apps/sync-server/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: "0.0.0.0"
+      PORT: "4444"
+      METRICS_PORT: "9090"
+      DATA_DIR: "/data"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-postgres}"
+      BLOB_BACKEND: "${BLOB_BACKEND:-s3}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-velocanvas}:${POSTGRES_PASSWORD:-velocanvas_change_me}@postgres:5432/${POSTGRES_DB:-velocanvas}"
+      REDIS_URL: "${REDIS_URL:-}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-https://localhost,http://localhost:3000}"
+      TICKET_SECRET: "${TICKET_SECRET:-replace-with-32-byte-random-secret}"
+      JWT_PUBLIC_KEY: "${JWT_PUBLIC_KEY:-}"
+      ROOM_PASSCODE: "${ROOM_PASSCODE:-}"
+      ALLOW_ANONYMOUS_ROOMS: "${ALLOW_ANONYMOUS_ROOMS:-false}"
+      MAX_BLOB_BYTES: "${MAX_BLOB_BYTES:-52428800}"
+      S3_ENDPOINT: "http://minio:9000"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_BUCKET: "${S3_BUCKET:-velocanvas-blobs}"
+      S3_ACCESS_KEY_ID: "${MINIO_ROOT_USER:-velocanvas}"
+      S3_SECRET_ACCESS_KEY: "${MINIO_ROOT_PASSWORD:-velocanvas_change_me}"
+      S3_FORCE_PATH_STYLE: "true"
+    volumes:
+      - sync_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4444/health >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - velocanvas_net
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-velocanvas}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-velocanvas_change_me}"
+      POSTGRES_DB: "${POSTGRES_DB:-velocanvas}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./packages/db/migrations/0001_init.sql:/docker-entrypoint-initdb.d/0001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-velocanvas} -d ${POSTGRES_DB:-velocanvas}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - velocanvas_net
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-velocanvas}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:-velocanvas_change_me}"
+      S3_BUCKET: "${S3_BUCKET:-velocanvas-blobs}"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p "/data/${S3_BUCKET:-velocanvas-blobs}"
+        exec minio server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - velocanvas_net
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["ha"]
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - velocanvas_net
+
+volumes:
+  postgres_data:
+  minio_data:
+  sync_data:
+  caddy_data:
+  caddy_config:
+  redis_data:
+
+networks:
+  velocanvas_net:
+    driver: bridge

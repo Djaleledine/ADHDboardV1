@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("two browser tabs converge with zero conflict after offline edits", async ({ browser }) => {
+test("two browser tabs load Rust/WASM, zero cdnjs, and converge after offline CRDT edits", async ({
+  browser,
+}) => {
   const roomId = `e2e-sync-${Date.now()}`;
 
   const contextA = await browser.newContext();
@@ -9,10 +11,27 @@ test("two browser tabs converge with zero conflict after offline edits", async (
   const pageA = await contextA.newPage();
   const pageB = await contextB.newPage();
 
-  await Promise.all([
-    pageA.goto(`/room/${roomId}`),
-    pageB.goto(`/room/${roomId}`),
-  ]);
+  const pageErrors: string[] = [];
+  const cdnRequests: string[] = [];
+
+  for (const page of [pageA, pageB]) {
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("request", (req) => {
+      if (req.url().includes("cdnjs.cloudflare.com")) {
+        cdnRequests.push(req.url());
+      }
+    });
+  }
+
+  await Promise.all([pageA.goto(`/room/${roomId}`), pageB.goto(`/room/${roomId}`)]);
+
+  // Verify real compiled Rust/WASM engine initialized (zero silent JS fallback)
+  await expect(pageA.locator('[data-engine-backend="rust-wasm"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(pageB.locator('[data-engine-backend="rust-wasm"]')).toBeVisible({
+    timeout: 15_000,
+  });
 
   // Wait for both clients to establish live WebSocket sync
   await expect(pageA.locator('[data-sync-status="connected"]')).toBeVisible({ timeout: 15_000 });
@@ -40,6 +59,9 @@ test("two browser tabs converge with zero conflict after offline edits", async (
 
   await expect(pageA.locator('[data-node-type="sticky"]')).toHaveCount(2, { timeout: 15_000 });
   await expect(pageB.locator('[data-node-type="sticky"]')).toHaveCount(2, { timeout: 15_000 });
+
+  expect(cdnRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
 
   await contextA.close();
   await contextB.close();

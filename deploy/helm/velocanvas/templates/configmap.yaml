@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "velocanvas.fullname" . }}-config
+  labels:
+    {{- include "velocanvas.labels" . | nindent 4 }}
+data:
+  NODE_ENV: "production"
+  ALLOWED_ORIGINS: {{ .Values.config.allowedOrigins | quote }}
+  STORAGE_BACKEND: {{ .Values.config.storageBackend | quote }}
+  BLOB_BACKEND: {{ .Values.config.blobBackend | quote }}
+  MAX_BLOB_BYTES: {{ .Values.config.maxBlobBytes | quote }}
+  ALLOW_ANONYMOUS_ROOMS: {{ .Values.config.allowAnonymousRooms | quote }}
+  NEXT_PUBLIC_SYNC_WS_URL: {{ .Values.config.nextPublicSyncWsUrl | quote }}
+  NEXT_PUBLIC_SYNC_HTTP_URL: {{ .Values.config.nextPublicSyncHttpUrl | quote }}
+  S3_ENDPOINT: {{ .Values.config.s3Endpoint | quote }}
+  S3_REGION: {{ .Values.config.s3Region | quote }}
+  S3_BUCKET: {{ .Values.config.s3Bucket | quote }}
+  S3_FORCE_PATH_STYLE: {{ .Values.config.s3ForcePathStyle | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.config.otelExporterOtlpEndpoint | quote }}
+  EE_ENABLED: {{ ternary "true" "false" .Values.ee.enabled | quote }}
+  {{- if .Values.ee.enabled }}
+  EE_MODULE_PATH: {{ .Values.ee.modulePath | quote }}
+  {{- end }}
+  REDIS_ENABLED: {{ ternary "true" "false" .Values.redis.enabled | quote }}
+  SYNC_PORT: {{ .Values.sync.port | quote }}
+  METRICS_PORT: {{ .Values.sync.metricsPort | quote }}
+  WEB_PORT: {{ .Values.web.port | quote }}

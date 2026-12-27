@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="VeloCanvas">
+  <defs>
+    <linearGradient id="vc-grad-512" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="#0b0f19" />
+  <rect x="36" y="36" width="440" height="440" rx="80" fill="none" stroke="url(#vc-grad-512)" stroke-width="14" stroke-opacity="0.55" />
+  <path d="M132 150 L256 374 L380 150" fill="none" stroke="url(#vc-grad-512)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="132" cy="150" r="26" fill="#38bdf8" />
+  <circle cx="380" cy="150" r="26" fill="#8b5cf6" />
+  <circle cx="256" cy="374" r="26" fill="#e0f2fe" />
+</svg>

@@ -1,4 +1,6 @@
 pub mod analytics;
+pub mod camera;
+pub mod cue_engine;
 pub mod gamify;
 pub mod geometry;
 pub mod gesture;
@@ -10,6 +12,11 @@ pub mod search;
 pub mod workflow;
 
 use analytics::{analyze_board, resolve_overlaps, TaskSummaryInput};
+use camera::{
+    compute_fit_camera, follow_peer_camera, screen_to_world, spring_step_camera, world_to_screen,
+    zoom_at_point, CameraState,
+};
+use cue_engine::{CueEngine, CueRuleInput};
 use gamify::{compute_gamification_state, GamificationInput};
 use geometry::{route_orthogonal_connector, AnchorSide, Point2D, RoutedConnector};
 use gesture::{classify_swipe, recognize_shape, solve_pinch_zoom};
@@ -20,7 +27,7 @@ use layout::{
     LayoutEdgeInput, LayoutNodeInput,
 };
 use render_buf::{apply_spatial_diff, build_render_buffer, SpatialDiffBatch};
-use rtree::{SpatialIndex, SpatialRect};
+use rtree::{SpatialIndex, SpatialRect, WorldBounds};
 use search::{LocalSearchIndex, SearchDocument};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -45,6 +52,7 @@ struct BatchEdgeResult {
 pub struct CanvasCoreEngine {
     spatial: SpatialIndex,
     search: LocalSearchIndex,
+    cue_engine: CueEngine,
 }
 
 #[wasm_bindgen]
@@ -57,6 +65,7 @@ impl CanvasCoreEngine {
         Self {
             spatial: SpatialIndex::new(),
             search: LocalSearchIndex::new(),
+            cue_engine: CueEngine::new(),
         }
     }
 
@@ -396,7 +405,7 @@ impl CanvasCoreEngine {
         serde_wasm_bindgen::to_value(&summary).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
-    /// Builds a flat Float32Array-ready render command buffer `[x, y, w, h, z, lod]` from WASM.
+    /// Builds a flat Float32Array-ready render command buffer `[x, y, w, h, z, lod, node_type_id, color_packed]` from WASM.
     pub fn build_render_buffer(
         &self,
         min_x: f64,
@@ -428,6 +437,119 @@ impl CanvasCoreEngine {
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let state = compute_gamification_state(&input);
         serde_wasm_bindgen::to_value(&state).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Centers a peer's world coordinate inside the viewport (fixed Follow-Me camera math).
+    pub fn follow_peer_camera(
+        &self,
+        peer_world_x: f64,
+        peer_world_y: f64,
+        viewport_w: f64,
+        viewport_h: f64,
+        zoom: f64,
+    ) -> JsValue {
+        let cam = follow_peer_camera(peer_world_x, peer_world_y, viewport_w, viewport_h, zoom);
+        serde_wasm_bindgen::to_value(&cam).unwrap_or(JsValue::NULL)
+    }
+
+    /// Advances a critically damped spring camera transition (`dt_s` clamped to `<= 0.05`).
+    pub fn spring_step_camera(
+        &self,
+        curr_js: JsValue,
+        target_js: JsValue,
+        vel_js: JsValue,
+        dt_s: f64,
+        stiffness: f64,
+        damping: f64,
+    ) -> Result<JsValue, JsValue> {
+        let curr: CameraState = serde_wasm_bindgen::from_value(curr_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let target: CameraState = serde_wasm_bindgen::from_value(target_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let vel: CameraState = serde_wasm_bindgen::from_value(vel_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let res = spring_step_camera(curr, target, vel, dt_s, stiffness, damping);
+        serde_wasm_bindgen::to_value(&res).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Computes a camera framing the given `WorldBounds` within the viewport with padding.
+    pub fn compute_fit_camera(
+        &self,
+        bounds_js: JsValue,
+        viewport_w: f64,
+        viewport_h: f64,
+        padding_px: f64,
+    ) -> Result<JsValue, JsValue> {
+        let bounds: WorldBounds = serde_wasm_bindgen::from_value(bounds_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let cam = compute_fit_camera(&bounds, viewport_w, viewport_h, padding_px);
+        serde_wasm_bindgen::to_value(&cam).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Zooms the camera by `factor` anchored around the given screen pixel coordinate.
+    pub fn zoom_at_point(
+        &self,
+        cam_js: JsValue,
+        screen_x: f64,
+        screen_y: f64,
+        factor: f64,
+    ) -> Result<JsValue, JsValue> {
+        let cam: CameraState = serde_wasm_bindgen::from_value(cam_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let next = zoom_at_point(cam, Point2D { x: screen_x, y: screen_y }, factor);
+        serde_wasm_bindgen::to_value(&next).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Projects a world-space point into screen-space viewport pixels.
+    pub fn world_to_screen(
+        &self,
+        world_x: f64,
+        world_y: f64,
+        cam_js: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cam: CameraState = serde_wasm_bindgen::from_value(cam_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let pt = world_to_screen(Point2D { x: world_x, y: world_y }, cam);
+        serde_wasm_bindgen::to_value(&pt).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Unprojects a screen-space viewport pixel coordinate into world space.
+    pub fn screen_to_world(
+        &self,
+        screen_x: f64,
+        screen_y: f64,
+        cam_js: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cam: CameraState = serde_wasm_bindgen::from_value(cam_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let pt = screen_to_world(Point2D { x: screen_x, y: screen_y }, cam);
+        serde_wasm_bindgen::to_value(&pt).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Replaces the active cue rules in the deterministic Rust/WASM Cue Engine.
+    pub fn load_cue_rules(&mut self, rules_js: JsValue) -> Result<usize, JsValue> {
+        let rules: Vec<CueRuleInput> = serde_wasm_bindgen::from_value(rules_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(self.cue_engine.load_rules(rules))
+    }
+
+    /// Matches a normalized transcript chunk against loaded cue rules (`< 0.1 ms` over 200 rules).
+    /// Note: `now_ms: u64` maps to `bigint` in JS via `wasm-bindgen`.
+    pub fn match_transcript_chunk(&mut self, text: &str, now_ms: u64) -> Result<JsValue, JsValue> {
+        let matches = self.cue_engine.match_transcript_chunk(text, now_ms);
+        serde_wasm_bindgen::to_value(&matches).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Advances the elapsed-call timer wheel and returns any due cue rules.
+    /// Note: `now_ms: u64` maps to `bigint` in JS via `wasm-bindgen`.
+    pub fn tick_cue_clock(&mut self, elapsed_sec: u32, now_ms: u64) -> Result<JsValue, JsValue> {
+        let matches = self.cue_engine.tick_clock(elapsed_sec, now_ms);
+        serde_wasm_bindgen::to_value(&matches).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Resets cue cooldowns and fired timer state without unloading the rule set.
+    pub fn reset_cue_engine(&mut self) {
+        self.cue_engine.reset();
     }
 }
 

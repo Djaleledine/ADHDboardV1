@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import { Award, Flame, Sparkles, Trophy, X } from "lucide-react";
-import type { GamificationState } from "../canvas/rust-parity";
+import type { GamificationState } from "../workers/spatial-client";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 
-interface QuestHudModalProps {
+export interface QuestHudModalProps {
   open: boolean;
   onClose: () => void;
   gamification: GamificationState;
@@ -12,6 +13,9 @@ interface QuestHudModalProps {
 }
 
 export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(open, dialogRef, onClose);
+
   if (!open) return null;
 
   const isLight = theme === "light";
@@ -22,6 +26,10 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="quest-hud-title"
         className={`w-full max-w-lg rounded-3xl border shadow-2xl overflow-hidden vc-animate-pop ${
           isLight
             ? "bg-white/95 border-slate-200 text-slate-900"
@@ -29,7 +37,6 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* OS Window Titlebar */}
         <div
           className={`flex items-center justify-between px-6 py-4 border-b ${
             isLight ? "border-slate-200 bg-slate-50/80" : "border-slate-800 bg-slate-950/50"
@@ -40,19 +47,22 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
               <Trophy className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold">
+              <h2 id="quest-hud-title" className="text-sm font-bold">
                 Level {gamification.level} · {gamification.rank_title}
               </h2>
               <p className={`text-xs ${isLight ? "text-slate-500" : "text-slate-400"}`}>
-                Rust Dopamine Engine · {gamification.total_xp} Total XP
+                WASM Focus Engine · {gamification.total_xp} Total XP (Opt-In)
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close WASM Focus XP HUD"
             className={`p-1.5 rounded-xl transition-colors ${
-              isLight ? "text-slate-500 hover:bg-slate-200" : "text-slate-400 hover:bg-slate-800 hover:text-white"
+              isLight
+                ? "text-slate-500 hover:bg-slate-200"
+                : "text-slate-400 hover:bg-slate-800 hover:text-white"
             }`}
           >
             <X className="w-4 h-4" />
@@ -60,7 +70,6 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
         </div>
 
         <div className="p-6 space-y-6">
-          {/* XP Progress Bar & Combo */}
           <div
             className={`rounded-2xl p-4 border space-y-3 ${
               isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950/70 border-slate-800"
@@ -77,22 +86,34 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
               </span>
             </div>
 
-            <div className={`h-3 rounded-full overflow-hidden ${isLight ? "bg-slate-200" : "bg-slate-800"}`}>
+            <div
+              role="progressbar"
+              aria-valuenow={Math.round(gamification.progress_pct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="XP progress to next level"
+              className={`h-3 rounded-full overflow-hidden ${isLight ? "bg-slate-200" : "bg-slate-800"}`}
+            >
               <div
                 className="h-full bg-gradient-to-r from-sky-400 via-violet-500 to-amber-400 transition-all duration-500"
                 style={{ width: `${Math.round(gamification.progress_pct)}%` }}
               />
             </div>
 
-            <div className={`flex items-center justify-between text-[11px] font-mono ${isLight ? "text-slate-500" : "text-slate-400"}`}>
+            <div
+              className={`flex items-center justify-between text-[11px] font-mono ${
+                isLight ? "text-slate-500" : "text-slate-400"
+              }`}
+            >
               <span>
                 {gamification.xp_in_level} / {gamification.xp_for_next_level} XP
               </span>
-              <span>{Math.round(gamification.progress_pct)}% to Lv.{gamification.level + 1}</span>
+              <span>
+                {Math.round(gamification.progress_pct)}% to Lv.{gamification.level + 1}
+              </span>
             </div>
           </div>
 
-          {/* Achievement Badges Grid */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -116,10 +137,16 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-lg">{b.icon}</span>
+                    <span className="text-lg" aria-hidden="true">
+                      {b.icon}
+                    </span>
                     <span className="text-xs font-bold truncate">{b.title}</span>
                   </div>
-                  <p className={`text-[11px] mt-1 leading-snug ${isLight ? "text-slate-600" : "text-slate-400"}`}>
+                  <p
+                    className={`text-[11px] mt-1 leading-snug ${
+                      isLight ? "text-slate-600" : "text-slate-400"
+                    }`}
+                  >
                     {b.description}
                   </p>
                 </div>

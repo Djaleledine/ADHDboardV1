@@ -1,13 +1,24 @@
-name: ADHDboardV1 CI (Rust/WASM + TypeScript + Verify)
+name: VeloCanvas CI
 
 on:
   push:
     branches: [main, master]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  rust-wasm-and-verify:
+  core-ci:
+    name: Core CI (Rust/WASM, TS, Tests, Bench, E2E)
     runs-on: ubuntu-latest
+    env:
+      ALLOW_ANONYMOUS_ROOMS: "true"
+      ALLOW_EMPTY_ORIGIN: "true"
+      ALLOWED_ORIGINS: "http://localhost:3000"
+      TICKET_SECRET: "ci-ephemeral-ticket-secret-32bytes-min"
+      NEXT_PUBLIC_SYNC_SERVER_URL: "http://localhost:4444"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,23 +35,130 @@ jobs:
         working-directory: crates/canvas-core
         run: cargo test --all-targets
 
-      - name: Build Rust/WASM production bundle
-        working-directory: crates/canvas-core
-        run: wasm-pack build --target web --release --out-dir ../../apps/web/public/wasm
+      - name: Build Rust/WASM web bundle
+        run: wasm-pack build crates/canvas-core --target web --release --out-dir ../../apps/web/public/wasm
 
-      - name: Setup Node.js & pnpm
+      - name: Build Rust/WASM Node.js bundle
+        run: wasm-pack build crates/canvas-core --target nodejs --release --out-dir ../../target/wasm-node
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: pnpm
 
-      - name: Install pnpm
-        run: npm install -g pnpm
+      - name: Install workspace dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
 
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile || pnpm install
+      - name: Copy self-hosted PDF.js worker
+        run: pnpm run copy-pdf-worker
 
-      - name: Run ADHDboardV1 core verification suite
-        run: node scripts/verify-core.mjs
+      - name: Lint (ESLint 9 + jsx-a11y + no-eval/no-new-func)
+        run: pnpm lint
 
       - name: TypeScript typecheck
-        run: pnpm -r --if-present typecheck
+        run: pnpm typecheck
+
+      - name: Run Vitest unit suite
+        run: pnpm test
+
+      - name: Build packages, sync-server, and web app
+        run: pnpm build
+
+      - name: Run Rust/WASM 10k-node & cue-engine benchmarks
+        run: pnpm test:bench
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite
+        run: pnpm test:e2e
+
+  core-without-ee:
+    name: Open-Core Boundary (build & test with ee/ deleted)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Remove proprietary ee/ directory
+        run: rm -rf ee
+
+      - name: Setup Rust toolchain (with wasm32 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Build Rust/WASM Node.js bundle
+        run: wasm-pack build crates/canvas-core --target nodejs --release --out-dir ../../target/wasm-node
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Verify MIT core installs, builds, and passes tests without ee/
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:ts
+          pnpm test
+          cargo test --manifest-path crates/canvas-core/Cargo.toml
+
+  helm-and-compose:
+    name: Helm Lint/Template & Docker Compose Config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Lint Helm chart
+        run: helm lint deploy/helm/velocanvas
+
+      - name: Render Helm chart templates
+        run: helm template velocanvas deploy/helm/velocanvas > /dev/null
+
+  extension-ci:
+    name: Chrome Caption Extension (MV3) Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build & test caption extension
+        run: pnpm test:extension

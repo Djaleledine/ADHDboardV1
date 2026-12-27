@@ -6,9 +6,21 @@ import type {
   EdgeAnimationStyle,
   PeerAwarenessState,
 } from "@velocanvas/sync";
-import { DOM_LOD_THRESHOLD, MAX_MOUNTED_DOM_NODES, type CameraState, worldToScreen } from "./camera";
+import {
+  DOM_LOD_THRESHOLD,
+  LOW_POWER_MAX_MOUNTED_DOM_NODES,
+  MAX_MOUNTED_DOM_NODES,
+  type CameraState,
+  worldToScreen,
+} from "./camera";
 import { getAnchorPoint, type SnapGuideLine } from "./organize";
-import type { Point2D, RoutedConnector } from "../workers/fallback-engine";
+import {
+  NODE_TYPE_IDS,
+  RENDER_BUF_STRIDE,
+  unpackHexColorRgb,
+  type Point2D,
+  type RoutedConnector,
+} from "../workers/engine-types";
 
 export interface RenderFrameParams {
   ctx: CanvasRenderingContext2D;
@@ -34,17 +46,20 @@ export interface RenderFrameParams {
   animTimeSec?: number;
   snapGuides?: SnapGuideLine[];
   theme?: "dark" | "light";
+  renderBuffer?: Float32Array;
+  lowPower?: boolean;
+  dimmedPredicate?: ((nodeId: string) => boolean) | null;
+  maxMountedDomNodes?: number;
 }
+
+const FRAME_TYPE_ID = NODE_TYPE_IDS.frame ?? 9;
+const CHECKLIST_TYPE_ID = NODE_TYPE_IDS.checklist ?? 3;
+const MINIAPP_TYPE_ID = NODE_TYPE_IDS.miniapp ?? 4;
 
 /**
  * High-DPI 60 FPS HTML5 Canvas2D renderer.
- * Renders:
- *  1. Adaptive infinite dot grid
- *  2. Presentation frames
- *  3. Simplified LOD cards (when zoomed out below DOM_LOD_THRESHOLD or above DOM cap)
- *  4. Smart orthogonal / curved / straight connectors with over-the-line animations (flow, pulse, spark)
- *  5. Pressure-sensitive freehand ink strokes
- *  6. Selection marquee & live multiplayer cursors/selections
+ * Draws directly from the Rust/WASM stride-8 Float32Array render buffer when in LOD mode
+ * and strips animations/blurs cleanly when `lowPower` is active.
  */
 export function renderCanvasFrame(params: RenderFrameParams): void {
   const {
@@ -71,7 +86,15 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     animTimeSec = 0,
     snapGuides = [],
     theme = "dark",
+    renderBuffer,
+    lowPower = false,
+    dimmedPredicate = null,
+    maxMountedDomNodes,
   } = params;
+
+  const effectiveDomCap =
+    maxMountedDomNodes ?? (lowPower ? LOW_POWER_MAX_MOUNTED_DOM_NODES : MAX_MOUNTED_DOM_NODES);
+  const effectiveAnimTime = lowPower ? 0 : animTimeSec;
 
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -88,7 +111,7 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
 
-  const useLodCards = camera.zoom < DOM_LOD_THRESHOLD || visibleNodeIds.length > MAX_MOUNTED_DOM_NODES;
+  const useLodCards = camera.zoom < DOM_LOD_THRESHOLD || visibleNodeIds.length > effectiveDomCap;
 
   // 3. Presentation Frames (rendered beneath cards)
   for (const id of visibleNodeIds) {
@@ -97,7 +120,7 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     drawFrameBackdrop(ctx, node, selectedNodeIds.has(node.id), camera.zoom);
   }
 
-  // 4. Smart Connectors / Edges with over-the-line animations
+  // 4. Smart Connectors / Edges with over-the-line animations (static when lowPower)
   for (const edge of edges) {
     const from = nodesById.get(edge.fromNodeId);
     const to = nodesById.get(edge.toNodeId);
@@ -111,7 +134,8 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
       routed,
       edge.id === selectedEdgeId,
       camera.zoom,
-      animTimeSec
+      effectiveAnimTime,
+      lowPower
     );
   }
 
@@ -125,7 +149,9 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
       ctx.fillStyle = "#38bdf8";
       ctx.lineWidth = 2.2 / camera.zoom;
       ctx.setLineDash([6 / camera.zoom, 4 / camera.zoom]);
-      ctx.lineDashOffset = (-animTimeSec * 36) / camera.zoom;
+      if (!lowPower) {
+        ctx.lineDashOffset = (-effectiveAnimTime * 36) / camera.zoom;
+      }
       ctx.beginPath();
       ctx.moveTo(startPt.x, startPt.y);
       ctx.lineTo(pointerWorld.x, pointerWorld.y);
@@ -137,17 +163,28 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     }
   }
 
-  // 5. Simplified LOD Canvas Cards when zoomed out or over 160 visible nodes
+  // 5. Simplified LOD Canvas Cards when zoomed out or over DOM cap
   if (useLodCards) {
-    for (const id of visibleNodeIds) {
-      const node = nodesById.get(id);
-      if (!node || node.type === "frame") continue;
-      const isTask =
-        node.type === "checklist" ||
-        node.type === "kanban" ||
-        (node.type === "miniapp" && node.appKind === "workflow") ||
-        (node.type === "markdown" && /- \[[ xX]\] /.test(node.markdown));
-      drawLodCard(ctx, node, selectedNodeIds.has(node.id), taskFocusMode && !isTask, camera.zoom);
+    const canUseFlatBuffer =
+      Boolean(renderBuffer && renderBuffer.length >= RENDER_BUF_STRIDE) &&
+      !dimmedPredicate &&
+      !taskFocusMode &&
+      selectedNodeIds.size === 0;
+
+    if (canUseFlatBuffer && renderBuffer) {
+      drawLodCardsFromBuffer(ctx, renderBuffer, camera.zoom);
+    } else {
+      for (const id of visibleNodeIds) {
+        const node = nodesById.get(id);
+        if (!node || node.type === "frame") continue;
+        const focusDimmed = dimmedPredicate ? dimmedPredicate(node.id) : false;
+        const isTask =
+          node.type === "checklist" ||
+          node.type === "kanban" ||
+          (node.type === "markdown" && /- \[[ xX]\] /.test(node.markdown));
+        const alpha = focusDimmed ? 0.12 : taskFocusMode && !isTask ? 0.24 : 1;
+        drawLodCard(ctx, node, selectedNodeIds.has(node.id), alpha, camera.zoom);
+      }
     }
   }
 
@@ -177,7 +214,7 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     }
   }
 
-  // 7.5 Figma-style Smart Alignment Guides
+  // 7.5 Smart Alignment Guides
   if (snapGuides.length > 0) {
     ctx.save();
     ctx.strokeStyle = "#f43f5e";
@@ -197,7 +234,7 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     ctx.restore();
   }
 
-    // 8. Selection Marquee
+  // 8. Selection Marquee
   if (marquee) {
     const x = Math.min(marquee.startX, marquee.endX);
     const y = Math.min(marquee.startY, marquee.endY);
@@ -225,6 +262,46 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
   ctx.restore();
 }
 
+/**
+ * Zero-lookup fast path iterating directly over the stride-8 transferable buffer
+ * produced by Rust/WASM `build_render_buffer`:
+ * `[x, y, width, height, z_index, lod_level, node_type_id, color_packed]`.
+ */
+function drawLodCardsFromBuffer(
+  ctx: CanvasRenderingContext2D,
+  buffer: Float32Array,
+  zoom: number
+): void {
+  const borderWidth = 1.2 / Math.max(zoom, 0.05);
+  ctx.lineWidth = borderWidth;
+
+  for (let i = 0; i + RENDER_BUF_STRIDE <= buffer.length; i += RENDER_BUF_STRIDE) {
+    const x = buffer[i]!;
+    const y = buffer[i + 1]!;
+    const w = buffer[i + 2]!;
+    const h = buffer[i + 3]!;
+    // buffer[i + 4] is z_index (already sorted back-to-front by Rust)
+    const lod = buffer[i + 5]!;
+    const typeId = buffer[i + 6]!;
+    const colorPacked = buffer[i + 7]!;
+
+    if (typeId === FRAME_TYPE_ID) continue;
+
+    ctx.fillStyle = unpackHexColorRgb(colorPacked);
+    ctx.fillRect(x, y, w, h);
+
+    if (lod < 2) {
+      ctx.strokeStyle =
+        typeId === CHECKLIST_TYPE_ID
+          ? "rgba(52,211,153,0.55)"
+          : typeId === MINIAPP_TYPE_ID
+            ? "rgba(167,139,250,0.6)"
+            : "rgba(255,255,255,0.16)";
+      ctx.strokeRect(x, y, w, h);
+    }
+  }
+}
+
 function drawInfiniteGrid(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -241,7 +318,8 @@ function drawInfiniteGrid(
   const endX = camera.x + width / camera.zoom;
   const endY = camera.y + height / camera.zoom;
 
-  ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
+  ctx.fillStyle =
+    theme === "light" ? "rgba(71, 85, 105, 0.18)" : "rgba(148, 163, 184, 0.16)";
   const dotRadius = Math.max(1, Math.min(2, camera.zoom * 1.4));
 
   for (let wx = startX; wx <= endX; wx += step) {
@@ -278,11 +356,11 @@ function drawLodCard(
   ctx: CanvasRenderingContext2D,
   node: CanvasNode,
   selected: boolean,
-  dimmed: boolean,
+  alpha: number,
   zoom: number
 ): void {
   ctx.save();
-  if (dimmed) ctx.globalAlpha = 0.25;
+  if (alpha < 1) ctx.globalAlpha = alpha;
   ctx.fillStyle = node.color || "#1e293b";
   ctx.strokeStyle = selected
     ? "#38bdf8"
@@ -342,7 +420,6 @@ function drawArrowHead(
   ctx.fill();
 }
 
-/** Sample a point at normalized t in [0, 1] along a polyline */
 function samplePolyline(pts: Point2D[], t: number): Point2D {
   if (pts.length === 0) return { x: 0, y: 0 };
   if (pts.length === 1) return pts[0]!;
@@ -370,7 +447,6 @@ function samplePolyline(pts: Point2D[], t: number): Point2D {
   return pts[pts.length - 1]!;
 }
 
-/** Sample a point at normalized t in [0, 1] along a cubic bezier curve */
 function sampleCubicBezier(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
   const u = 1 - t;
   const tt = t * t;
@@ -391,7 +467,8 @@ function drawConnector(
   routed: RoutedConnector | undefined,
   selected: boolean,
   zoom: number,
-  animTimeSec: number
+  animTimeSec: number,
+  lowPower: boolean
 ): void {
   ctx.save();
   const baseWidth = edge.strokeWidth ?? 2;
@@ -449,7 +526,6 @@ function drawConnector(
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  // Selection glow halo
   if (selected) {
     tracePath();
     ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
@@ -458,7 +534,6 @@ function drawConnector(
     ctx.stroke();
   }
 
-  // Base stroke
   tracePath();
   ctx.strokeStyle = selected ? "#38bdf8" : color;
   ctx.fillStyle = selected ? "#38bdf8" : color;
@@ -466,7 +541,9 @@ function drawConnector(
 
   if (animStyle === "flow") {
     ctx.setLineDash([10 / zoom, 7 / zoom]);
-    ctx.lineDashOffset = (-animTimeSec * 44) / zoom;
+    if (!lowPower) {
+      ctx.lineDashOffset = (-animTimeSec * 44) / zoom;
+    }
   } else if (edge.dashed) {
     ctx.setLineDash([8 / zoom, 6 / zoom]);
   }
@@ -474,8 +551,7 @@ function drawConnector(
   ctx.setLineDash([]);
   ctx.lineDashOffset = 0;
 
-  // Over-the-line animated particles ("pulse" & "spark")
-  if (animStyle === "pulse") {
+  if (!lowPower && animStyle === "pulse") {
     const t = (animTimeSec * 0.45) % 1;
     const pt = sampler!(t);
     const orbR = (4.5 + baseWidth * 0.4) / zoom;
@@ -492,7 +568,7 @@ function drawConnector(
     ctx.arc(pt.x, pt.y, orbR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
-  } else if (animStyle === "spark") {
+  } else if (!lowPower && animStyle === "spark") {
     const offsets = [0, 0.5];
     for (const off of offsets) {
       const headT = (animTimeSec * 0.72 + off) % 1;
@@ -500,7 +576,7 @@ function drawConnector(
         const trailT = Math.max(0, headT - step * 0.018);
         const pt = sampler!(trailT);
         const alpha = (1 - step / 5) * 0.9;
-        const r = ((4.2 - step * 0.55) / zoom);
+        const r = (4.2 - step * 0.55) / zoom;
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.fillStyle = step === 0 ? "#ffffff" : selected ? "#38bdf8" : color;
@@ -512,7 +588,6 @@ function drawConnector(
     }
   }
 
-  // Arrowheads
   const headLen = (9 + baseWidth) / zoom;
   if (arrowHead === "end" || arrowHead === "both") {
     drawArrowHead(ctx, endPt!, endAngle!, headLen);
@@ -521,7 +596,6 @@ function drawConnector(
     drawArrowHead(ctx, startPt!, startAngle!, headLen);
   }
 
-  // Optional label pill
   if (edge.label.trim()) {
     ctx.font = `500 ${12 / zoom}px Inter, system-ui, sans-serif`;
     const metrics = ctx.measureText(edge.label);

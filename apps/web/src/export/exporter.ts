@@ -12,7 +12,7 @@ function escapeXml(text: string): string {
 /** Exports the entire board as structured Markdown grouped by presentation frames and connections. */
 export function exportBoardToMarkdown(snapshot: BoardSnapshot): string {
   const lines: string[] = [];
-  lines.push(`# ADHDboardV1 Export — ${snapshot.roomId}`);
+  lines.push(`# VeloCanvas Export — ${snapshot.roomId}`);
   lines.push("");
   lines.push(`- **Nodes:** ${snapshot.nodes.length}`);
   lines.push(`- **Connectors:** ${snapshot.edges.length}`);

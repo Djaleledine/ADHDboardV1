@@ -29,6 +29,8 @@ export function Toast({ toast }: ToastProps) {
   return (
     <div
       key={toast.id}
+      role="status"
+      aria-live="polite"
       className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-2 px-4 py-2 rounded-full border backdrop-blur-xl shadow-2xl text-xs font-medium pointer-events-none vc-animate-pop ${colors}`}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />

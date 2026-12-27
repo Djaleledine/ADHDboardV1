@@ -65,12 +65,13 @@ export function Minimap({
     return (
       <button
         type="button"
+        aria-label="Show minimap"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => setCollapsed(false)}
         title="Show Minimap"
         className="fixed right-3 bottom-5 z-40 inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 text-xs text-slate-300 hover:text-white shadow-xl"
       >
-        <MapIcon className="w-3.5 h-3.5 text-sky-400" />
+        <MapIcon className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
         Map
       </button>
     );
@@ -95,16 +96,19 @@ export function Minimap({
 
   return (
     <div
+      role="region"
+      aria-label="Board minimap"
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed right-3 bottom-5 z-40 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl overflow-hidden"
     >
       <div className="flex items-center justify-between px-2.5 py-1 border-b border-slate-800 text-[10px] font-mono text-slate-400">
         <span className="inline-flex items-center gap-1">
-          <MapIcon className="w-3 h-3 text-sky-400" />
+          <MapIcon className="w-3 h-3 text-sky-400" aria-hidden="true" />
           Radar ({nodes.length})
         </span>
         <button
           type="button"
+          aria-label="Collapse minimap"
           onClick={() => setCollapsed(true)}
           className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
           title="Collapse Minimap"
@@ -115,6 +119,7 @@ export function Minimap({
       <svg
         width={MAP_W}
         height={MAP_H}
+        aria-label="Click or drag to navigate board"
         className="block cursor-crosshair bg-slate-950/90"
         onPointerDown={(e) => {
           e.stopPropagation();

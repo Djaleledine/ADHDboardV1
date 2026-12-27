@@ -4,13 +4,14 @@ import React from "react";
 import type { FrameNodeData } from "@velocanvas/sync";
 import { Presentation } from "lucide-react";
 
-interface FrameNodeProps {
+export interface FrameNodeProps {
   node: FrameNodeData;
   selected: boolean;
   onSelect: (id: string, additive: boolean) => void;
   onMoveStart: (id: string, e: React.PointerEvent) => void;
   onResizeStart: (id: string, e: React.PointerEvent) => void;
   onPatch: (id: string, patch: Partial<FrameNodeData>) => void;
+  readOnly?: boolean;
 }
 
 export function FrameNode({
@@ -20,11 +21,14 @@ export function FrameNode({
   onMoveStart,
   onResizeStart,
   onPatch,
+  readOnly = false,
 }: FrameNodeProps) {
   return (
     <div
       data-node-id={node.id}
       data-node-type="frame"
+      role="region"
+      aria-label={`Presentation frame ${node.order + 1}: ${node.title || "Untitled"}`}
       style={{
         position: "absolute",
         left: node.x,
@@ -41,9 +45,13 @@ export function FrameNode({
         onPointerDown={(e) => {
           e.stopPropagation();
           onSelect(node.id, e.shiftKey || e.metaKey || e.ctrlKey);
-          onMoveStart(node.id, e);
+          if (!readOnly && !node.locked) {
+            onMoveStart(node.id, e);
+          }
         }}
-        className={`inline-flex items-center gap-2 px-2.5 py-1 -mt-8 rounded-t-lg text-xs font-semibold cursor-grab active:cursor-grabbing border ${
+        className={`inline-flex items-center gap-2 px-2.5 py-1 -mt-8 rounded-t-lg text-xs font-semibold border ${
+          readOnly || node.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"
+        } ${
           selected
             ? "bg-sky-500/20 border-sky-400 text-sky-200"
             : "bg-slate-900/90 border-slate-700 text-slate-300"
@@ -56,20 +64,29 @@ export function FrameNode({
         <input
           type="text"
           value={node.title}
+          readOnly={readOnly}
+          disabled={readOnly}
+          aria-label={`Frame ${node.order + 1} title`}
           onPointerDown={(e) => e.stopPropagation()}
-          onChange={(e) => onPatch(node.id, { title: e.target.value })}
-          className="bg-transparent outline-none w-36"
+          onChange={(e) => {
+            if (!readOnly) onPatch(node.id, { title: e.target.value });
+          }}
+          className="bg-transparent outline-none w-36 disabled:cursor-default"
         />
       </div>
-      <div
-        style={{ pointerEvents: "auto" }}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          onResizeStart(node.id, e);
-        }}
-        className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-sky-400 border-2 border-slate-950 cursor-nwse-resize"
-        title="Resize frame"
-      />
+      {!readOnly && !node.locked && (
+        <div
+          role="presentation"
+          aria-label="Resize frame"
+          style={{ pointerEvents: "auto" }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onResizeStart(node.id, e);
+          }}
+          className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-sky-400 border-2 border-slate-950 cursor-nwse-resize"
+          title="Resize frame"
+        />
+      )}
     </div>
   );
 }

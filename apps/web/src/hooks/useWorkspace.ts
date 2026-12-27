@@ -3,23 +3,49 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ContentAddressedBlobStore,
+  IndexedDBCheckpointStore,
+  IndexedDBCuePrivateStore,
   IndexedDBPersistence,
+  OfflineSessionQueue,
   VeloCanvasDoc,
   VeloCanvasWsProvider,
   extractNodeSearchText,
+  parseTicketClaimsUnsafe,
+  type BoardDelta,
   type BoardSnapshot,
+  type CallCueRule,
   type CanvasEdge,
   type CanvasNode,
   type CanvasStroke,
+  type CompanySegment,
   type ConnectionStatus,
   type MiniAppKind,
   type NodeType,
   type PeerAwarenessState,
 } from "@velocanvas/sync";
-import { SpatialWorkerClient } from "../workers/spatial-client";
-import { buildTemplatePayload, type TemplateId } from "../canvas/templates";
+import {
+  NODE_TYPE_IDS,
+  SpatialWorkerClient,
+  packHexColorRgb,
+  type SpatialRect,
+} from "../workers/spatial-client";
+import {
+  buildTemplatePayload,
+  getCompanyProfile,
+  type TemplateId,
+} from "../canvas/templates";
 
 const USER_COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#fb7185", "#fbbf24", "#f97316"];
+
+export interface UseWorkspaceOptions {
+  ticket?: string;
+  shareToken?: string;
+  readOnly?: boolean;
+  segment?: CompanySegment;
+  onAuthError?: (code: number, reason: string) => void;
+  onAuthExpired?: () => void;
+  onSignal?: (payload: Uint8Array) => void;
+}
 
 function getOrCreateLocalUser(): { id: string; name: string; color: string } {
   if (typeof window === "undefined") {
@@ -28,7 +54,10 @@ function getOrCreateLocalUser(): { id: string; name: string; color: string } {
   const saved = window.localStorage.getItem("velocanvas_user");
   if (saved) {
     try {
-      return JSON.parse(saved) as { id: string; name: string; color: string };
+      const parsed = JSON.parse(saved) as { id?: string; name?: string; color?: string };
+      if (parsed.id && parsed.name && parsed.color) {
+        return { id: parsed.id, name: parsed.name, color: parsed.color };
+      }
     } catch {
       // fall through
     }
@@ -36,20 +65,37 @@ function getOrCreateLocalUser(): { id: string; name: string; color: string } {
   const suffix = Math.floor(100 + Math.random() * 900);
   const user = {
     id: crypto.randomUUID(),
-    name: `Explorer-${suffix}`,
+    name: `Member-${suffix}`,
     color: USER_COLORS[suffix % USER_COLORS.length]!,
   };
-  window.localStorage.setItem("velocanvas_user", JSON.stringify(user));
+  try {
+    window.localStorage.setItem("velocanvas_user", JSON.stringify(user));
+  } catch {
+    // ignore private mode storage errors
+  }
   return user;
+}
+
+function nodeToSpatialRect(n: CanvasNode): SpatialRect {
+  return {
+    id: n.id,
+    min_x: n.x,
+    min_y: n.y,
+    max_x: n.x + n.width,
+    max_y: n.y + (n.collapsed ? 38 : n.height),
+    z_index: n.zIndex,
+    node_type_id: NODE_TYPE_IDS[n.type] ?? 0,
+    color_packed: packHexColorRgb(n.color, n.type === "sticky" ? 0xfde047 : 0x111827),
+  };
 }
 
 function createStarterBoard(doc: VeloCanvasDoc): void {
   const now = Date.now();
   const frameId = "frame-welcome";
-  const mdId = "node-architecture";
-  const stickyId = "node-localfirst";
+  const mdId = "node-overview";
+  const stickyId = "node-tips";
   const checklistId = "node-checklist-starter";
-  const miniAppId = "node-workflow-starter";
+  const miniAppId = "node-calc-starter";
   const kanbanId = "node-roadmap";
 
   doc.upsertNodesBatch(
@@ -62,7 +108,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 1320,
         height: 700,
         zIndex: 0,
-        title: "01 — VeloCanvas v3 Overview",
+        title: "01 — VeloCanvas Overview",
         color: "#1e293b",
         tags: ["overview", "presentation"],
         order: 0,
@@ -78,19 +124,19 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 340,
         height: 260,
         zIndex: 2,
-        title: "VeloCanvas OS v3",
+        title: "VeloCanvas Workspace",
         color: "#111827",
         tags: ["crdt", "wasm", "architecture"],
         markdown: [
-          "# VeloCanvas v3",
-          "Rust/WASM speed + local-first multiplayer.",
+          "# VeloCanvas",
+          "Local-first spatial OS powered by **Rust/WASM** and **Yjs CRDT v2**.",
           "",
-          "- [x] Rust DAG Auto-Organize (arrow & label aware)",
-          "- [x] Embedded Workflows & Mini-Apps (`W`)",
-          "- [x] Animated Arrows (Flow, Pulse, Spark)",
-          "- [ ] Invite friends using **Share**!",
+          "- [x] Incremental R-Tree & stride-8 render buffer",
+          "- [x] Switchable Corporate, Focus & Meeting modes",
+          "- [x] Low-Power mode for 4 GB laptops",
+          "- [ ] Invite teammates via **Share**",
           "",
-          "> Click any task to open full details & subtasks.",
+          "> Press `Cmd+Shift+M` to cycle workspace modes.",
         ].join("\n"),
         createdAt: now + 1,
         updatedAt: now + 1,
@@ -103,10 +149,10 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 240,
         height: 195,
         zIndex: 3,
-        title: "Pro Tips",
+        title: "Quick Shortcuts",
         color: "#fde047",
-        tags: ["offline", "sync"],
-        text: "Press W for Mini-Apps, A for Arrows, T for Task Mode, Shift+N for a New Window, or hit Organize for Rust DAG layout!",
+        tags: ["shortcuts", "tips"],
+        text: "Press W for Mini-Apps, A for Arrows, T for Task Mode, Shift+N for a New Board, Cmd+K for Command Palette.",
         createdAt: now + 2,
         updatedAt: now + 2,
       },
@@ -124,20 +170,19 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         items: [
           {
             id: "cl-1",
-            text: "Click me to inspect notes, due date & subtasks",
+            text: "Click any task to inspect notes, due date & subtasks",
             done: false,
             priority: "high",
-            notes: "Every task in Cross-Lists, Kanban, and Task Mode opens this full detail modal.",
-            dueDate: "2026-12-20",
+            notes: "Every task across Cross-Lists and Kanban opens the detail modal.",
             assignee: "You",
             subtasks: [
               { id: "sub-1", text: "Check off a subtask", done: true },
-              { id: "sub-2", text: "Add a custom tag", done: false },
+              { id: "sub-2", text: "Connect cards with Data-Flow arrows", done: false },
             ],
             tags: ["onboarding"],
           },
-          { id: "cl-2", text: "Click an arrow to try Pulse / Spark animations", done: false, priority: "med" },
-          { id: "cl-3", text: "Open a Template in a New Window", done: false, priority: "low" },
+          { id: "cl-2", text: "Open Meeting mode to try Live Cue Cards", done: false, priority: "med" },
+          { id: "cl-3", text: "Save an exact Time-Travel Checkpoint", done: false, priority: "low" },
           { id: "cl-4", text: "Rust/WASM spatial R-Tree active", done: true, priority: "low" },
         ],
         createdAt: now + 3,
@@ -151,26 +196,14 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 320,
         height: 345,
         zIndex: 5,
-        title: "Workflow & Calculator",
+        title: "ROI & Expression Calc",
         color: "#111827",
-        tags: ["miniapp", "workflow"],
-        appKind: "workflow",
+        tags: ["miniapp", "calculator"],
+        appKind: "calculator",
         state: {
-          steps: [
-            { id: "wf-1", label: "Index cards in Rust R-Tree", kind: "trigger", detail: "0.09ms viewport cull", enabled: true },
-            { id: "wf-2", label: "Route orthogonal arrows", kind: "action", detail: "Label-aware spacing", enabled: true },
-            { id: "wf-3", label: "Sync CRDT delta to peers", kind: "notify", detail: "Zero-conflict Yjs sync", enabled: true },
-          ],
-          lastLog: "",
-          expr: "",
-          result: "0",
-          history: [],
-          durationSec: 1500,
-          sessions: 0,
-          count: 3,
-          target: 10,
-          category: "length",
-          value: "10",
+          expr: "input * 12",
+          result: "300",
+          history: ["25 * 12 = 300"],
         },
         createdAt: now + 4,
         updatedAt: now + 4,
@@ -193,17 +226,17 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
             cards: [
               {
                 id: "c1",
-                title: "Test Mobile Companion view",
+                title: "Test Live Meeting Cue Deck",
                 done: false,
                 priority: "high",
-                notes: "Open on your phone or switch from the More menu.",
+                notes: "Switch to Meeting mode in the TopBar.",
               },
             ],
           },
           {
             id: "col-done",
             title: "Shipped",
-            cards: [{ id: "c2", title: "60 FPS Rust DAG & R-Tree", done: true, priority: "low" }],
+            cards: [{ id: "c2", title: "Rust/WASM R-Tree & CRDT v2", done: true, priority: "low" }],
           },
         ],
         createdAt: now + 5,
@@ -238,7 +271,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
       toNodeId: miniAppId,
       fromSide: "right",
       toSide: "left",
-      label: "triggers workflow",
+      label: "data flow",
       color: "#a78bfa",
       dashed: false,
       animated: true,
@@ -256,7 +289,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
       toNodeId: kanbanId,
       fromSide: "right",
       toSide: "left",
-      label: "ships to",
+      label: "tracks",
       color: "#34d399",
       dashed: false,
       animated: true,
@@ -269,16 +302,22 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
   );
 }
 
-export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null) {
+export function useWorkspace(
+  roomId: string,
+  initialTemplate?: TemplateId | null,
+  options: UseWorkspaceOptions = {}
+) {
   const [snapshot, setSnapshot] = useState<BoardSnapshot>({
     roomId,
     nodes: [],
     edges: [],
     strokes: [],
   });
+  const [teamCueRules, setTeamCueRules] = useState<CallCueRule[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>("offline");
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
-  const [workerBackend, setWorkerBackend] = useState<"rust-wasm" | "ts-fallback">("ts-fallback");
+  const [workerBackend] = useState<"rust-wasm">("rust-wasm");
+  const [wasmError, setWasmError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [localUser, setLocalUser] = useState(() => getOrCreateLocalUser());
 
@@ -286,14 +325,50 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
   const providerRef = useRef<VeloCanvasWsProvider | null>(null);
   const workerRef = useRef<SpatialWorkerClient | null>(null);
   const indexedFingerprintsRef = useRef<Map<string, string>>(new Map());
+  const signalListenersRef = useRef<Set<(payload: Uint8Array) => void>>(new Set());
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const signalBridge = useMemo(
+    () => ({
+      sendSignal(payload: Uint8Array) {
+        providerRef.current?.sendSignal(payload);
+      },
+      onSignal(cb: (payload: Uint8Array) => void) {
+        signalListenersRef.current.add(cb);
+        return () => {
+          signalListenersRef.current.delete(cb);
+        };
+      },
+    }),
+    []
+  );
+
+  const checkpointStore = useMemo(() => new IndexedDBCheckpointStore(), []);
+  const privateCueStore = useMemo(() => new IndexedDBCuePrivateStore(), []);
+  const offlineQueue = useMemo(() => new OfflineSessionQueue(), []);
 
   const syncServerHttp =
     process.env.NEXT_PUBLIC_SYNC_HTTP_URL ?? "http://localhost:4444";
   const syncServerWs =
     process.env.NEXT_PUBLIC_SYNC_WS_URL ?? "ws://localhost:4444";
 
+  const ticketRole = useMemo(() => {
+    if (!options.ticket) return null;
+    return parseTicketClaimsUnsafe(options.ticket)?.role ?? null;
+  }, [options.ticket]);
+
+  const readOnly = Boolean(
+    options.readOnly || options.shareToken || ticketRole === "viewer"
+  );
+  const isSandboxMode = !options.ticket && !options.shareToken;
+
   const blobStore = useMemo(
-    () => new ContentAddressedBlobStore(syncServerHttp),
+    () =>
+      new ContentAddressedBlobStore(
+        syncServerHttp,
+        () => optionsRef.current.ticket ?? optionsRef.current.shareToken ?? null
+      ),
     [syncServerHttp]
   );
 
@@ -307,19 +382,12 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
     const idb = new IndexedDBPersistence(roomId, crdtDoc.doc);
     let provider: VeloCanvasWsProvider | null = null;
     let cancelled = false;
+    let wasmReady = false;
     indexedFingerprintsRef.current.clear();
 
-    const syncSpatialIndex = async (snap: BoardSnapshot) => {
-      await spatial.bulkLoad(
-        snap.nodes.map((n) => ({
-          id: n.id,
-          min_x: n.x,
-          min_y: n.y,
-          max_x: n.x + n.width,
-          max_y: n.y + n.height,
-          z_index: n.zIndex,
-        }))
-      );
+    const fullSpatialSync = async (snap: BoardSnapshot) => {
+      if (!wasmReady || cancelled) return;
+      await spatial.bulkLoad(snap.nodes.map(nodeToSpatialRect));
 
       const activeIds = new Set<string>();
       for (const n of snap.nodes) {
@@ -344,22 +412,81 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
       }
     };
 
-    const unsubscribe = crdtDoc.subscribe((snap) => {
-      setSnapshot(snap);
-      void syncSpatialIndex(snap);
+    const applyIncrementalDiff = async (delta: BoardDelta) => {
+      if (!wasmReady || cancelled) return;
+
+      const upserts: SpatialRect[] = [];
+      const changedIds = new Set<string>([
+        ...delta.upsertedIds,
+        ...delta.geometryChangedIds,
+      ]);
+
+      for (const id of changedIds) {
+        const node = crdtDoc.getNode(id);
+        if (!node) continue;
+        upserts.push(nodeToSpatialRect(node));
+      }
+
+      if (upserts.length > 0 || delta.removedIds.length > 0) {
+        await spatial.applySpatialDiff({
+          upserts,
+          removes: delta.removedIds,
+        });
+      }
+
+      for (const id of delta.upsertedIds) {
+        const node = crdtDoc.getNode(id);
+        if (!node) continue;
+        const body = extractNodeSearchText(node);
+        const fingerprint = `${node.title}|${node.tags.join(",")}|${body}`;
+        if (indexedFingerprintsRef.current.get(id) !== fingerprint) {
+          indexedFingerprintsRef.current.set(id, fingerprint);
+          await spatial.indexDocument({
+            id: node.id,
+            title: node.title,
+            body,
+            tags: node.tags,
+          });
+        }
+      }
+
+      for (const id of delta.removedIds) {
+        if (indexedFingerprintsRef.current.delete(id)) {
+          await spatial.removeDocument(id);
+        }
+      }
+    };
+
+    // Re-sync R-Tree and search index automatically after worker crash/restart
+    spatial.onRestart = () => {
+      if (cancelled) return;
+      indexedFingerprintsRef.current.clear();
+      void fullSpatialSync(crdtDoc.getSnapshot());
+    };
+
+    const unsubscribeDelta = crdtDoc.subscribeDelta((delta) => {
+      if (cancelled) return;
+      setSnapshot(crdtDoc.getSnapshot());
+      void applyIncrementalDiff(delta);
+    });
+
+    const unsubscribeCueRules = crdtDoc.subscribeCueRules((rules) => {
+      if (!cancelled) setTeamCueRules(rules);
     });
 
     async function boot() {
-      const backend = await spatial.init();
-      if (!cancelled) setWorkerBackend(backend);
+      try {
+        await spatial.init();
+        wasmReady = true;
+      } catch (err) {
+        if (!cancelled) {
+          setWasmError(err instanceof Error ? err.message : "Failed to load Rust/WASM engine");
+        }
+      }
 
       await idb.load();
       if (cancelled) return;
 
-      // Seed brand-new empty rooms:
-      // 1. If opened with ?template=<id>, hydrate that exact template
-      // 2. If roomId starts with blank- or e2e-, keep clean blank canvas
-      // 3. Otherwise, seed the starter overview board
       if (crdtDoc.nodesMap.size === 0) {
         if (initialTemplate) {
           const { nodes, edges } = buildTemplatePayload(initialTemplate, 40, 40, 2, 0);
@@ -368,22 +495,58 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
         } else if (!roomId.startsWith("e2e-") && !roomId.startsWith("blank-")) {
           createStarterBoard(crdtDoc);
         }
+
+        // Seed segment starter cue rules when a segment is specified on an empty room
+        const seg = optionsRef.current.segment;
+        if (seg && crdtDoc.getTeamCueRules().length === 0) {
+          const profile = getCompanyProfile(seg);
+          const firstNode = crdtDoc.getSnapshot().nodes.find((n) => n.type !== "frame");
+          if (firstNode) {
+            const now = Date.now();
+            for (const packItem of profile.starterCuePack) {
+              crdtDoc.upsertTeamCueRule(
+                {
+                  ...packItem,
+                  id: `cue-${crypto.randomUUID().slice(0, 8)}`,
+                  targetNodeId: firstNode.id,
+                  visibility: "team",
+                  createdBy: "seed",
+                  updatedAt: now,
+                },
+                "seed"
+              );
+            }
+          }
+        }
       }
 
       const initialSnap = crdtDoc.getSnapshot();
       setSnapshot(initialSnap);
-      await syncSpatialIndex(initialSnap);
+      setTeamCueRules(crdtDoc.getTeamCueRules());
+      await fullSpatialSync(initialSnap);
 
       const user = getOrCreateLocalUser();
       if (!cancelled) setLocalUser(user);
 
+      const hasTicket = Boolean(optionsRef.current.ticket);
       provider = new VeloCanvasWsProvider({
         wsUrl: syncServerWs,
         roomId,
         doc: crdtDoc.doc,
         user,
+        ticket: optionsRef.current.ticket,
+        mode: hasTicket ? "sync" : "local-sandbox",
+        offlineQueue,
         onStatusChange: (s) => !cancelled && setStatus(s),
         onPeersChange: (p) => !cancelled && setPeers(p),
+        onAuthError: (code, reason) => optionsRef.current.onAuthError?.(code, reason),
+        onAuthExpired: () => optionsRef.current.onAuthExpired?.(),
+        onSignal: (payload) => {
+          optionsRef.current.onSignal?.(payload);
+          for (const listener of signalListenersRef.current) {
+            listener(payload);
+          }
+        },
       });
       providerRef.current = provider;
       if (!cancelled) setReady(true);
@@ -393,19 +556,27 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
 
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubscribeDelta();
+      unsubscribeCueRules();
       provider?.destroy();
       void idb.destroy();
       spatial.destroy();
       crdtDoc.destroy();
+      docRef.current = null;
+      providerRef.current = null;
+      workerRef.current = null;
     };
-  }, [roomId, initialTemplate, syncServerWs]);
+  }, [roomId, initialTemplate, syncServerWs, offlineQueue]);
 
   const updateUserName = useCallback((name: string) => {
     setLocalUser((prev) => {
       const updated = { ...prev, name };
       if (typeof window !== "undefined") {
-        window.localStorage.setItem("velocanvas_user", JSON.stringify(updated));
+        try {
+          window.localStorage.setItem("velocanvas_user", JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
       }
       providerRef.current?.updateUser(updated);
       return updated;
@@ -413,8 +584,10 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
   }, []);
 
   const createNode = useCallback(
-    (type: NodeType, x: number, y: number, miniAppKind: MiniAppKind = "workflow"): CanvasNode => {
-      const doc = docRef.current!;
+    (type: NodeType, x: number, y: number, miniAppKind: MiniAppKind = "calculator"): CanvasNode | null => {
+      if (readOnly) return null;
+      const doc = docRef.current;
+      if (!doc) return null;
       const now = Date.now();
       const id = `node-${crypto.randomUUID().slice(0, 8)}`;
       const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
@@ -423,197 +596,94 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
       switch (type) {
         case "sticky":
           node = {
-            id,
-            type: "sticky",
-            x,
-            y,
-            width: 240,
-            height: 195,
-            zIndex: maxZ + 1,
-            title: "Sticky Note",
-            color: "#fde047",
-            tags: ["note"],
-            text: "",
-            fontSize: "md",
-            createdAt: now,
-            updatedAt: now,
+            id, type: "sticky", x, y, width: 240, height: 195, zIndex: maxZ + 1,
+            title: "Sticky Note", color: "#fde047", tags: ["note"], text: "",
+            fontSize: "md", createdAt: now, updatedAt: now,
           };
           break;
         case "markdown":
           node = {
-            id,
-            type: "markdown",
-            x,
-            y,
-            width: 340,
-            height: 260,
-            zIndex: maxZ + 1,
-            title: "Markdown Doc",
-            color: "#111827",
-            tags: ["doc"],
+            id, type: "markdown", x, y, width: 340, height: 260, zIndex: maxZ + 1,
+            title: "Markdown Doc", color: "#111827", tags: ["doc"],
             markdown: "# Untitled Note\n\n- [ ] Capture key ideas",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: now, updatedAt: now,
           };
           break;
         case "checklist":
           node = {
-            id,
-            type: "checklist",
-            x,
-            y,
-            width: 310,
-            height: 290,
-            zIndex: maxZ + 1,
-            title: "Cross-List",
-            color: "#111827",
-            tags: ["tasks", "checklist"],
+            id, type: "checklist", x, y, width: 310, height: 290, zIndex: maxZ + 1,
+            title: "Cross-List", color: "#111827", tags: ["tasks", "checklist"],
             items: [
               { id: crypto.randomUUID(), text: "First task to cross off", done: false, priority: "med" },
             ],
-            createdAt: now,
-            updatedAt: now,
+            createdAt: now, updatedAt: now,
           };
           break;
-        case "miniapp":
+        case "miniapp": {
+          const safeKind: MiniAppKind = miniAppKind === "workflow" ? "calculator" : miniAppKind;
           node = {
-            id,
-            type: "miniapp",
-            x,
-            y,
-            width: 310,
-            height: 350,
-            zIndex: maxZ + 1,
+            id, type: "miniapp", x, y, width: 310, height: 350, zIndex: maxZ + 1,
             title:
-              miniAppKind === "calculator"
+              safeKind === "calculator"
                 ? "Calculator"
-                : miniAppKind === "timer"
+                : safeKind === "timer"
                   ? "Focus Timer"
-                  : miniAppKind === "converter"
+                  : safeKind === "converter"
                     ? "Unit Converter"
-                    : miniAppKind === "counter"
-                      ? "Goal Counter"
-                      : "Workflow Runner",
-            color: "#111827",
-            tags: ["miniapp", miniAppKind],
-            appKind: miniAppKind,
+                    : "Goal Counter",
+            color: "#111827", tags: ["miniapp", safeKind], appKind: safeKind,
             state: {
-              steps: [
-                { id: crypto.randomUUID().slice(0, 8), label: "Collect inputs", kind: "trigger", detail: "Watch board updates", enabled: true },
-                { id: crypto.randomUUID().slice(0, 8), label: "Process & validate", kind: "condition", detail: "Verify data integrity", enabled: true },
-                { id: crypto.randomUUID().slice(0, 8), label: "Publish output", kind: "notify", detail: "Sync to connected cards", enabled: true },
-              ],
-              lastLog: "",
-              expr: "",
-              result: "0",
-              history: [],
-              durationSec: 1500,
-              sessions: 0,
-              count: 0,
-              target: 10,
-              category: "length",
-              value: "1",
+              expr: "", result: "0", history: [],
+              durationSec: 1500, sessions: 0,
+              count: 0, target: 10,
+              category: "length", value: "1",
             },
-            createdAt: now,
-            updatedAt: now,
+            createdAt: now, updatedAt: now,
           };
           break;
+        }
         case "pdf":
           node = {
-            id,
-            type: "pdf",
-            x,
-            y,
-            width: 360,
-            height: 440,
-            zIndex: maxZ + 1,
-            title: "PDF Card",
-            color: "#111827",
-            tags: ["pdf"],
-            blobHash: "",
-            fileName: "No file selected",
-            pageCount: 1,
-            currentPage: 1,
-            extractedText: "",
-            createdAt: now,
-            updatedAt: now,
+            id, type: "pdf", x, y, width: 360, height: 440, zIndex: maxZ + 1,
+            title: "PDF Card", color: "#111827", tags: ["pdf"],
+            blobHash: "", fileName: "No file selected", pageCount: 1, currentPage: 1,
+            extractedText: "", createdAt: now, updatedAt: now,
           };
           break;
         case "video":
           node = {
-            id,
-            type: "video",
-            x,
-            y,
-            width: 360,
-            height: 300,
-            zIndex: maxZ + 1,
-            title: "Video Card",
-            color: "#111827",
-            tags: ["video"],
-            fileName: "No video selected",
-            bookmarks: [],
-            createdAt: now,
-            updatedAt: now,
+            id, type: "video", x, y, width: 360, height: 300, zIndex: maxZ + 1,
+            title: "Video Card", color: "#111827", tags: ["video"],
+            fileName: "No video selected", bookmarks: [], createdAt: now, updatedAt: now,
           };
           break;
         case "code":
           node = {
-            id,
-            type: "code",
-            x,
-            y,
-            width: 360,
-            height: 260,
-            zIndex: maxZ + 1,
-            title: "Code Cell",
-            color: "#0d1117",
-            tags: ["code"],
+            id, type: "code", x, y, width: 360, height: 260, zIndex: maxZ + 1,
+            title: "Code Snippet", color: "#0d1117", tags: ["code"],
             language: "javascript",
             code: "console.log('Hello from VeloCanvas!');",
-            lastOutput: "",
-            createdAt: now,
-            updatedAt: now,
+            lastOutput: "", createdAt: now, updatedAt: now,
           };
           break;
         case "kanban":
           node = {
-            id,
-            type: "kanban",
-            x,
-            y,
-            width: 480,
-            height: 290,
-            zIndex: maxZ + 1,
-            title: "Kanban Board",
-            color: "#111827",
-            tags: ["kanban"],
+            id, type: "kanban", x, y, width: 480, height: 290, zIndex: maxZ + 1,
+            title: "Kanban Board", color: "#111827", tags: ["kanban"],
             columns: [
               { id: "todo", title: "To Do", cards: [] },
               { id: "doing", title: "In Progress", cards: [] },
               { id: "done", title: "Done", cards: [] },
             ],
-            createdAt: now,
-            updatedAt: now,
+            createdAt: now, updatedAt: now,
           };
           break;
         case "frame": {
           const frameCount = snapshot.nodes.filter((n) => n.type === "frame").length;
           node = {
-            id,
-            type: "frame",
-            x,
-            y,
-            width: 960,
-            height: 540,
-            zIndex: 0,
-            title: `Frame ${frameCount + 1}`,
-            color: "#1e293b",
-            tags: ["frame"],
-            order: frameCount,
-            aspectRatio: "16:9",
-            createdAt: now,
-            updatedAt: now,
+            id, type: "frame", x, y, width: 960, height: 540, zIndex: 0,
+            title: `Frame ${frameCount + 1}`, color: "#1e293b", tags: ["frame"],
+            order: frameCount, aspectRatio: "16:9", createdAt: now, updatedAt: now,
           };
           break;
         }
@@ -622,40 +692,52 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
       doc.upsertNode(node);
       return node;
     },
-    [snapshot.nodes]
+    [readOnly, snapshot.nodes]
   );
 
-  const upsertNodesBatch = useCallback((nodes: CanvasNode[]) => {
-    if (nodes.length === 0) return;
-    docRef.current?.upsertNodesBatch(nodes, "local");
-  }, []);
+  const upsertNodesBatch = useCallback(
+    (nodes: CanvasNode[]) => {
+      if (readOnly || nodes.length === 0) return;
+      docRef.current?.upsertNodesBatch(nodes, "local");
+    },
+    [readOnly]
+  );
 
-  const patchNode = useCallback((id: string, patch: Partial<CanvasNode>) => {
-    docRef.current?.patchNode(id, patch);
-  }, []);
+  const patchNode = useCallback(
+    (id: string, patch: Partial<CanvasNode>) => {
+      if (readOnly) return;
+      docRef.current?.patchNode(id, patch);
+    },
+    [readOnly]
+  );
 
-  const patchNodesPositions = useCallback((updates: { id: string; x: number; y: number }[]) => {
-    const doc = docRef.current;
-    if (!doc || updates.length === 0) return;
-    const batch: CanvasNode[] = [];
-    for (const u of updates) {
-      const current = doc.nodesMap.get(u.id);
-      if (current) {
-        batch.push({ ...current, x: u.x, y: u.y });
+  const patchNodesPositions = useCallback(
+    (updates: { id: string; x: number; y: number }[]) => {
+      if (readOnly || updates.length === 0) return;
+      const doc = docRef.current;
+      if (!doc) return;
+      const batch: CanvasNode[] = [];
+      for (const u of updates) {
+        const current = doc.getNode(u.id);
+        if (current) {
+          batch.push({ ...current, x: u.x, y: u.y });
+        }
       }
-    }
-    if (batch.length > 0) doc.upsertNodesBatch(batch, "local");
-  }, []);
+      if (batch.length > 0) doc.upsertNodesBatch(batch, "local");
+    },
+    [readOnly]
+  );
 
   const duplicateNodes = useCallback(
     (ids: string[]): string[] => {
+      if (readOnly || ids.length === 0) return [];
       const doc = docRef.current;
-      if (!doc || ids.length === 0) return [];
+      if (!doc) return [];
       const now = Date.now();
       let maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
       const clones: CanvasNode[] = [];
       for (const id of ids) {
-        const orig = doc.nodesMap.get(id);
+        const orig = doc.getNode(id);
         if (!orig) continue;
         maxZ += 1;
         const cloned = structuredClone(orig);
@@ -670,31 +752,79 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
       if (clones.length > 0) doc.upsertNodesBatch(clones, "local");
       return clones.map((c) => c.id);
     },
-    [snapshot.nodes]
+    [readOnly, snapshot.nodes]
   );
 
-  const deleteNodes = useCallback((ids: string[]) => {
-    if (ids.length === 0) return;
-    docRef.current?.deleteNodes(ids);
-  }, []);
+  const deleteNodes = useCallback(
+    (ids: string[]) => {
+      if (readOnly || ids.length === 0) return;
+      docRef.current?.deleteNodes(ids);
+    },
+    [readOnly]
+  );
 
-  const upsertEdge = useCallback((edge: CanvasEdge) => {
-    docRef.current?.upsertEdge(edge);
-  }, []);
+  const upsertEdge = useCallback(
+    (edge: CanvasEdge) => {
+      if (readOnly) return;
+      docRef.current?.upsertEdge(edge);
+    },
+    [readOnly]
+  );
 
-  const deleteEdge = useCallback((id: string) => {
-    docRef.current?.deleteEdge(id);
-  }, []);
+  const deleteEdge = useCallback(
+    (id: string) => {
+      if (readOnly) return;
+      docRef.current?.deleteEdge(id);
+    },
+    [readOnly]
+  );
 
-  const addStroke = useCallback((stroke: CanvasStroke) => {
-    docRef.current?.addStroke(stroke);
-  }, []);
+  const addStroke = useCallback(
+    (stroke: CanvasStroke) => {
+      if (readOnly) return;
+      docRef.current?.addStroke(stroke);
+    },
+    [readOnly]
+  );
 
-  const undo = useCallback(() => docRef.current?.undo(), []);
-  const redo = useCallback(() => docRef.current?.redo(), []);
+  const upsertTeamCueRule = useCallback(
+    (rule: CallCueRule) => {
+      if (readOnly) return;
+      docRef.current?.upsertTeamCueRule(rule, "local");
+    },
+    [readOnly]
+  );
 
-  /** Stress-test helper: seeds 10,000 synthetic nodes into the spatial index & CRDT */
+  const deleteTeamCueRule = useCallback(
+    (ruleId: string) => {
+      if (readOnly) return;
+      docRef.current?.deleteTeamCueRule(ruleId, "local");
+    },
+    [readOnly]
+  );
+
+  const replaceFromYjsSnapshot = useCallback(
+    (bytes: Uint8Array) => {
+      if (readOnly) {
+        throw new Error("Read-only mode: cannot restore checkpoint");
+      }
+      docRef.current?.replaceFromYjsSnapshot(bytes, "restore");
+    },
+    [readOnly]
+  );
+
+  const undo = useCallback(() => {
+    if (readOnly) return;
+    docRef.current?.undo();
+  }, [readOnly]);
+
+  const redo = useCallback(() => {
+    if (readOnly) return;
+    docRef.current?.redo();
+  }, [readOnly]);
+
   const spawnTenThousandStressNodes = useCallback(() => {
+    if (readOnly) return;
     const doc = docRef.current;
     if (!doc) return;
     const now = Date.now();
@@ -720,19 +850,28 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
       });
     }
     doc.upsertNodesBatch(batch, "local");
-  }, []);
+  }, [readOnly]);
 
   return {
     ready,
     snapshot,
+    teamCueRules,
     localUser,
     updateUserName,
     status,
     peers,
     workerBackend,
+    wasmError,
+    readOnly,
+    isSandboxMode,
     blobStore,
+    checkpointStore,
+    privateCueStore,
+    offlineQueue,
+    crdtDoc: docRef,
     spatialWorker: workerRef,
     provider: providerRef,
+    signalBridge,
     createNode,
     upsertNodesBatch,
     patchNode,
@@ -742,6 +881,9 @@ export function useWorkspace(roomId: string, initialTemplate?: TemplateId | null
     upsertEdge,
     deleteEdge,
     addStroke,
+    upsertTeamCueRule,
+    deleteTeamCueRule,
+    replaceFromYjsSnapshot,
     undo,
     redo,
     spawnTenThousandStressNodes,

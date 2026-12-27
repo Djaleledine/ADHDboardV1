@@ -4,10 +4,11 @@ import React from "react";
 import type { AnchorSide, CanvasNode } from "@velocanvas/sync";
 import { ChevronDown, ChevronUp, Copy, GripHorizontal, Lock, Trash2, Unlock } from "lucide-react";
 
-interface NodeFrameProps {
+export interface NodeFrameProps {
   node: CanvasNode;
   selected: boolean;
   zoom: number;
+  readOnly?: boolean;
   onSelect: (id: string, additive: boolean) => void;
   onMoveStart: (id: string, e: React.PointerEvent) => void;
   onResizeStart: (id: string, e: React.PointerEvent) => void;
@@ -31,6 +32,7 @@ export function NodeFrame({
   node,
   selected,
   zoom,
+  readOnly = false,
   onSelect,
   onMoveStart,
   onResizeStart,
@@ -44,9 +46,12 @@ export function NodeFrame({
 }: NodeFrameProps) {
   const isSticky = node.type === "sticky";
   const collapsed = Boolean(node.collapsed);
+  const canDrag = !readOnly && !node.locked;
 
   return (
     <div
+      role="region"
+      aria-label={`${node.type} card: ${node.title || "Untitled"}`}
       data-node-id={node.id}
       data-node-type={node.type}
       onPointerDown={(e) => {
@@ -80,72 +85,84 @@ export function NodeFrame({
       {/* Drag Handle Header */}
       <div
         onPointerDown={(e) => {
-          if (node.locked) return;
           e.stopPropagation();
           onSelect(node.id, e.shiftKey || e.metaKey || e.ctrlKey);
+          if (!canDrag) return;
           onMoveStart(node.id, e);
         }}
         className={`flex items-center justify-between gap-2 px-3 py-1.5 ${
           collapsed ? "rounded-xl" : "rounded-t-xl border-b"
-        } cursor-grab active:cursor-grabbing ${
+        } ${canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
           isSticky
             ? "border-black/10 text-slate-900"
             : "border-slate-800 bg-slate-900/85 text-slate-200"
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <GripHorizontal className="w-3.5 h-3.5 opacity-60 shrink-0" />
+          {canDrag && <GripHorizontal className="w-3.5 h-3.5 opacity-60 shrink-0" />}
           <input
             type="text"
             value={node.title}
+            readOnly={readOnly}
+            disabled={readOnly}
             onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => onPatch(node.id, { title: e.target.value })}
-            className={`bg-transparent text-xs font-semibold truncate outline-none w-full ${
+            onChange={(e) => {
+              if (!readOnly) onPatch(node.id, { title: e.target.value });
+            }}
+            className={`bg-transparent text-xs font-semibold truncate outline-none w-full disabled:cursor-default ${
               isSticky ? "text-slate-900" : "text-slate-100"
             }`}
-            aria-label="Node title"
+            aria-label={`Card title: ${node.title || node.type}`}
           />
         </div>
-        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-          <button
-            type="button"
-            title={collapsed ? "Expand card" : "Collapse card"}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onPatch(node.id, { collapsed: !collapsed })}
-            className="p-1 rounded hover:bg-black/15"
-          >
-            {collapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-          </button>
-          {onDuplicate && (
+        {!readOnly && (
+          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
             <button
               type="button"
-              title="Duplicate card"
+              aria-label={collapsed ? `Expand ${node.title || "card"}` : `Collapse ${node.title || "card"}`}
+              aria-expanded={!collapsed}
+              title={collapsed ? "Expand card" : "Collapse card"}
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onDuplicate(node.id)}
+              onClick={() => onPatch(node.id, { collapsed: !collapsed })}
               className="p-1 rounded hover:bg-black/15"
             >
-              <Copy className="w-3 h-3" />
+              {collapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
             </button>
-          )}
-          <button
-            type="button"
-            title={node.locked ? "Unlock" : "Lock"}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onPatch(node.id, { locked: !node.locked })}
-            className="p-1 rounded hover:bg-black/15"
-          >
-            {node.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-          </button>
-          <button
-            type="button"
-            title="Delete node"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onDelete(node.id)}
-            className="p-1 rounded hover:bg-rose-500/20 hover:text-rose-400"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        </div>
+            {onDuplicate && (
+              <button
+                type="button"
+                aria-label={`Duplicate ${node.title || "card"}`}
+                title="Duplicate card"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onDuplicate(node.id)}
+                className="p-1 rounded hover:bg-black/15"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={node.locked ? `Unlock ${node.title || "card"}` : `Lock ${node.title || "card"}`}
+              aria-pressed={Boolean(node.locked)}
+              title={node.locked ? "Unlock" : "Lock"}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onPatch(node.id, { locked: !node.locked })}
+              className="p-1 rounded hover:bg-black/15"
+            >
+              {node.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+            </button>
+            <button
+              type="button"
+              aria-label={`Delete ${node.title || "card"}`}
+              title="Delete node"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onDelete(node.id)}
+              className="p-1 rounded hover:bg-rose-500/20 hover:text-rose-400"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Node Body */}
@@ -159,26 +176,30 @@ export function NodeFrame({
       )}
 
       {/* Connector Anchor Ports */}
-      {SIDES.map(({ side, className }) => (
-        <button
-          key={side}
-          type="button"
-          title={`Connect from ${side}`}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onConnectStart(node.id, side, e);
-          }}
-          onPointerUp={(e) => {
-            e.stopPropagation();
-            onConnectEnd(node.id, side);
-          }}
-          className={`absolute ${className} w-3.5 h-3.5 rounded-full bg-sky-400 border-2 border-slate-950 opacity-0 group-hover:opacity-100 hover:scale-125 transition-all cursor-crosshair`}
-        />
-      ))}
+      {!readOnly &&
+        SIDES.map(({ side, className }) => (
+          <button
+            key={side}
+            type="button"
+            aria-label={`Connect from ${side} of ${node.title || node.type}`}
+            title={`Connect from ${side}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onConnectStart(node.id, side, e);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              onConnectEnd(node.id, side);
+            }}
+            className={`absolute ${className} w-3.5 h-3.5 rounded-full bg-sky-400 border-2 border-slate-950 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:scale-125 transition-all cursor-crosshair`}
+          />
+        ))}
 
       {/* Bottom-Right Resize Handle */}
-      {!node.locked && !collapsed && (
+      {!readOnly && !node.locked && !collapsed && (
         <div
+          role="presentation"
+          aria-label={`Resize ${node.title || node.type}`}
           onPointerDown={(e) => {
             e.stopPropagation();
             onResizeStart(node.id, e);

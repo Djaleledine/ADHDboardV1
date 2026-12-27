@@ -27,7 +27,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   override componentDidCatch(error: Error): void {
-    console.error("[ADHDboardV1 ErrorBoundary]", error);
+    console.error("[VeloCanvas ErrorBoundary]", error);
   }
 
   private handleRecover = () => {
@@ -37,7 +37,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="w-full h-full min-h-[200px] flex flex-col items-center justify-center p-6 bg-slate-950 text-slate-200 gap-4">
+        <div
+          role="alert"
+          className="w-full h-full min-h-[200px] flex flex-col items-center justify-center p-6 bg-slate-950 text-slate-200 gap-4"
+        >
           <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
             <AlertTriangle className="w-6 h-6" />
           </div>

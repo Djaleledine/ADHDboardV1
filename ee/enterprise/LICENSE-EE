@@ -1,0 +1,18 @@
+VeloCanvas Enterprise Edition Commercial License (LICENSE-EE)
+Copyright (c) 2026 VeloCanvas Contributors. All rights reserved.
+
+This directory (`ee/enterprise/`) contains proprietary, commercially licensed
+software components for VeloCanvas Enterprise (including offline Ed25519
+enterprise license enforcement, SAML 2.0 SSO, SCIM 2.0 provisioning, and
+SIEM audit log export).
+
+It is NOT covered by the MIT License located at the root of this repository.
+
+Use, copying, modification, redistribution, or production deployment of any
+file within `ee/enterprise/` requires a valid commercial VeloCanvas Enterprise
+license key issued by the copyright holders.
+
+All core VeloCanvas packages outside `ee/` (`apps/web`, `apps/sync-server`,
+`packages/sync`, `packages/db`, `crates/canvas-core`, and
+`apps/caption-extension`) remain licensed under the root MIT License and
+compile, test, and run cleanly with `ee/` completely removed.

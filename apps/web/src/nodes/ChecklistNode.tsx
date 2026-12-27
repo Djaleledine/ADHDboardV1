@@ -4,10 +4,11 @@ import React, { useState } from "react";
 import type { ChecklistItem, ChecklistNodeData, TaskPriority } from "@velocanvas/sync";
 import { Calendar, Check, FileText, Plus, Trash2, User } from "lucide-react";
 
-interface ChecklistNodeProps {
+export interface ChecklistNodeProps {
   node: ChecklistNodeData;
   onPatch: (id: string, patch: Partial<ChecklistNodeData>) => void;
   onInspectTask?: (nodeId: string, itemId: string) => void;
+  readOnly?: boolean;
 }
 
 const PRIORITY_DOT: Record<TaskPriority, string> = {
@@ -16,7 +17,12 @@ const PRIORITY_DOT: Record<TaskPriority, string> = {
   high: "bg-rose-400",
 };
 
-export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodeProps) {
+export function ChecklistNode({
+  node,
+  onPatch,
+  onInspectTask,
+  readOnly = false,
+}: ChecklistNodeProps) {
   const [draft, setDraft] = useState("");
   const [draftPriority, setDraftPriority] = useState<TaskPriority>("med");
 
@@ -25,6 +31,7 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
   const pct = totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100);
 
   const addItem = () => {
+    if (readOnly) return;
     const text = draft.trim();
     if (!text) return;
     const next: ChecklistItem = {
@@ -40,6 +47,7 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
   };
 
   const toggleItem = (itemId: string) => {
+    if (readOnly) return;
     onPatch(node.id, {
       items: node.items.map((item) =>
         item.id === itemId ? { ...item, done: !item.done } : item
@@ -48,6 +56,7 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
   };
 
   const clearCompleted = () => {
+    if (readOnly) return;
     onPatch(node.id, { items: node.items.filter((i) => !i.done) });
   };
 
@@ -61,10 +70,11 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
           </span>
           <div className="flex items-center gap-2">
             <span className="font-mono text-emerald-400 font-semibold">{pct}%</span>
-            {doneCount > 0 && (
+            {doneCount > 0 && !readOnly && (
               <button
                 type="button"
                 onClick={clearCompleted}
+                aria-label="Clear completed checklist items"
                 title="Clear completed items"
                 className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
               >
@@ -74,7 +84,14 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
             )}
           </div>
         </div>
-        <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+        <div
+          role="progressbar"
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`${node.title || "Checklist"} completion`}
+          className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden"
+        >
           <div
             className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300"
             style={{ width: `${pct}%` }}
@@ -82,11 +99,11 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
         </div>
       </div>
 
-      {/* Items (click item text to open rich Task Detail modal!) */}
+      {/* Items */}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
         {node.items.length === 0 ? (
           <div className="h-full flex items-center justify-center text-xs text-slate-500 italic">
-            Add a task below — click any task for details
+            {readOnly ? "No tasks in this list" : "Add a task below — click any task for details"}
           </div>
         ) : (
           node.items.map((item) => {
@@ -105,9 +122,11 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
               >
                 <button
                   type="button"
+                  disabled={readOnly}
                   onClick={() => toggleItem(item.id)}
-                  aria-label={item.done ? "Uncheck item" : "Cross off item"}
-                  className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                  aria-label={item.done ? `Uncheck ${item.text}` : `Complete ${item.text}`}
+                  aria-pressed={item.done}
+                  className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors disabled:opacity-60 ${
                     item.done
                       ? "bg-emerald-500 border-emerald-400 text-slate-950"
                       : "border-slate-600 hover:border-sky-400 bg-slate-950"
@@ -119,6 +138,7 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
                 <button
                   type="button"
                   onClick={() => onInspectTask?.(node.id, item.id)}
+                  aria-label={`Inspect task: ${item.text}`}
                   className="flex-1 min-w-0 text-left space-y-1"
                   title="Click to open task details, notes & subtasks"
                 >
@@ -162,35 +182,40 @@ export function ChecklistNode({ node, onPatch, onInspectTask }: ChecklistNodePro
       </div>
 
       {/* Add Item Bar */}
-      <div className="p-2.5 border-t border-slate-800/80 bg-slate-900/60 flex items-center gap-1.5">
-        <select
-          value={draftPriority}
-          onChange={(e) => setDraftPriority(e.target.value as TaskPriority)}
-          className="bg-slate-950 border border-slate-800 rounded-lg px-1.5 py-1 text-[10px] uppercase font-bold text-slate-300 outline-none"
-        >
-          <option value="high">High</option>
-          <option value="med">Med</option>
-          <option value="low">Low</option>
-        </select>
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") addItem();
-          }}
-          placeholder="Add task..."
-          className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-sky-500"
-        />
-        <button
-          type="button"
-          onClick={addItem}
-          className="p-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 shrink-0"
-          title="Add task"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="p-2.5 border-t border-slate-800/80 bg-slate-900/60 flex items-center gap-1.5">
+          <select
+            value={draftPriority}
+            aria-label="New task priority"
+            onChange={(e) => setDraftPriority(e.target.value as TaskPriority)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-1.5 py-1 text-[10px] uppercase font-bold text-slate-300 outline-none"
+          >
+            <option value="high">High</option>
+            <option value="med">Med</option>
+            <option value="low">Low</option>
+          </select>
+          <input
+            type="text"
+            value={draft}
+            aria-label="New checklist task"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") addItem();
+            }}
+            placeholder="Add task..."
+            className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-sky-500"
+          />
+          <button
+            type="button"
+            onClick={addItem}
+            aria-label="Add checklist task"
+            className="p-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 shrink-0"
+            title="Add task"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
