@@ -5,13 +5,9 @@ import type { CompanySegment, ConnectionStatus, PeerAwarenessState } from "@velo
 import {
   Activity,
   AppWindow,
-  Brain,
-  Briefcase,
   Check,
   CheckSquare,
-  Download,
   ExternalLink,
-  Eye,
   GitCommitHorizontal,
   History,
   Layers,
@@ -27,22 +23,22 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Smartphone,
   Sparkles,
   Sun,
-  Trophy,
   Undo2,
-  Upload,
   Video,
   Volume2,
   VolumeX,
   Wand2,
   Wifi,
   WifiOff,
-  Zap,
 } from "lucide-react";
 import { BOARD_TEMPLATES, type TemplateId } from "../canvas/templates";
 import { useModeStore, type WorkspaceMode } from "../stores/useModeStore";
+import { PairMobileModal } from "./companion/PairMobileModal";
+import { ExportShareMenu } from "./topbar/ExportShareMenu";
+import { ModeSwitcherBar } from "./topbar/ModeSwitcherBar";
+import { PeerPresenceBar } from "./topbar/PeerPresenceBar";
 
 const COMPANY_SEGMENT_OPTIONS: { id: CompanySegment; label: string }[] = [
   { id: "sales", label: "Sales" },
@@ -54,6 +50,7 @@ const COMPANY_SEGMENT_OPTIONS: { id: CompanySegment; label: string }[] = [
 
 export interface TopBarProps {
   roomId: string;
+  boardId?: string;
   localUser: { id: string; name: string; color: string };
   status: ConnectionStatus;
   peers: PeerAwarenessState[];
@@ -71,6 +68,7 @@ export interface TopBarProps {
   onOpenMeeting?: () => void;
   onUpdateUserName: (name: string) => void;
   onOpenSearch: () => void;
+  onOpenCommandPalette?: () => void;
   onToggleTaskMode: () => void;
   onOpenNewWindow: () => void;
   onOpenTemplateInNewWindow: (id: TemplateId) => void;
@@ -113,6 +111,7 @@ export interface TopBarProps {
 
 export function TopBar({
   roomId,
+  boardId,
   localUser,
   status,
   peers,
@@ -130,6 +129,7 @@ export function TopBar({
   onOpenMeeting,
   onUpdateUserName,
   onOpenSearch,
+  onOpenCommandPalette,
   onToggleTaskMode,
   onOpenNewWindow,
   onOpenTemplateInNewWindow,
@@ -188,6 +188,7 @@ export function TopBar({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(localUser.name);
   const [openMenu, setOpenMenu] = useState<"none" | "templates" | "control">("none");
+  const [pairModalOpen, setPairModalOpen] = useState(false);
 
   const closeMenus = () => setOpenMenu("none");
 
@@ -249,10 +250,12 @@ export function TopBar({
   return (
     <>
       {openMenu !== "none" && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-30"
-          onPointerDown={(e) => {
+        <button
+          type="button"
+          aria-label="Close open menu"
+          tabIndex={-1}
+          className="fixed inset-0 z-30 cursor-default bg-transparent border-0 p-0"
+          onClick={(e) => {
             e.stopPropagation();
             closeMenus();
           }}
@@ -329,69 +332,20 @@ export function TopBar({
 
         {/* Zone 2 (Center): 4-Mode Toggle (3 Modes + Orthogonal Low-Power), Search & Boards */}
         <div className="pointer-events-auto flex items-center gap-1.5 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
-          <div
-            role="group"
-            aria-label="Workspace mode"
-            className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-950/60 border border-slate-800/80"
-          >
-            {(
-              [
-                { id: "corporate", label: "Clean", title: "Corporate Clean Mode", icon: Briefcase },
-                { id: "focus", label: "Focus", title: "Focus / ADHD Mode", icon: Brain },
-                { id: "meeting", label: "Meeting", title: "Meeting Co-Pilot Mode", icon: Video },
-              ] as const
-            ).map(({ id, label, title, icon: Icon }) => {
-              const active = activeMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`mode-${id}`}
-                  aria-pressed={active}
-                  aria-label={title}
-                  title={`${title} (Cmd+Shift+M)`}
-                  onClick={() => handleModeChange(id)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                    active
-                      ? id === "focus"
-                        ? "bg-violet-500 text-slate-950"
-                        : id === "meeting"
-                          ? "bg-emerald-500 text-slate-950"
-                          : "bg-sky-500 text-slate-950"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Icon className="w-3 h-3" />
-                  <span className="hidden lg:inline">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <ModeSwitcherBar
+            activeMode={activeMode}
+            isLowPower={isLowPower}
+            onChangeMode={handleModeChange}
+            onToggleLowPower={handleToggleLowPower}
+          />
 
           <button
             type="button"
-            data-testid="toggle-low-power"
-            aria-pressed={isLowPower}
-            aria-label="Toggle Low-Power mode"
-            title="Low-Power Mode (caps DPR to 1.0, disables blur & heavy animations)"
-            onClick={handleToggleLowPower}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold border transition-colors ${
-              isLowPower
-                ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
-                : "bg-slate-800/70 border-slate-700/60 text-slate-400 hover:text-white"
-            }`}
-          >
-            <Zap className="w-3 h-3" />
-            <span className="hidden xl:inline">Low-Power</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSearch}
+            onClick={onOpenCommandPalette ?? onOpenSearch}
             aria-label="Open Spotlight Search and Command Palette"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl os-surface-btn bg-slate-800/85 hover:bg-slate-700 text-xs text-slate-300 transition-colors"
           >
-            <Search className="w-3.5 h-3.5 text-sky-400" />
+            <Search className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
             <span className="hidden md:inline">Search</span>
             <kbd className="hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded bg-slate-950/70 text-slate-400">
               ⌘K
@@ -518,51 +472,15 @@ export function TopBar({
 
         {/* Zone 3 (Right): Opt-In XP Badge (Focus mode only), Peers, Meeting, Share & Control Center */}
         <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
-          {showXpBadge && onOpenQuests && (
-            <button
-              type="button"
-              onClick={onOpenQuests}
-              aria-label="Open WASM Focus XP HUD"
-              title="WASM Focus Engine XP & Achievements"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 text-xs font-bold transition-transform hover:scale-105"
-            >
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Lv.{level}</span>
-              <span className="hidden lg:inline font-mono text-[10px] opacity-80">{totalXp} XP</span>
-            </button>
-          )}
-
-          {peers.length > 0 && (
-            <div className="flex items-center -space-x-1.5 pr-1.5 border-r border-slate-700/60">
-              {peers.slice(0, 4).map((peer) => {
-                const isFollowing = followingPeerId === peer.clientId;
-                return (
-                  <button
-                    key={peer.clientId}
-                    type="button"
-                    aria-pressed={isFollowing}
-                    aria-label={
-                      isFollowing
-                        ? `Stop following ${peer.user.name}`
-                        : `Follow ${peer.user.name}`
-                    }
-                    onClick={() => onToggleFollowPeer?.(peer.clientId)}
-                    title={
-                      isFollowing
-                        ? `Stop following ${peer.user.name}`
-                        : `Follow ${peer.user.name}'s viewport`
-                    }
-                    style={{ backgroundColor: peer.user.color }}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-slate-950 border-2 transition-transform hover:scale-110 ${
-                      isFollowing ? "border-violet-400 ring-2 ring-violet-400/70" : "border-slate-900"
-                    }`}
-                  >
-                    {peer.user.name.slice(0, 2).toUpperCase()}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <PeerPresenceBar
+            peers={peers}
+            followingPeerId={followingPeerId}
+            onToggleFollowPeer={onToggleFollowPeer}
+            showXpBadge={showXpBadge}
+            level={level}
+            totalXp={totalXp}
+            onOpenQuests={onOpenQuests}
+          />
 
           <button
             type="button"
@@ -883,121 +801,32 @@ export function TopBar({
                   )}
                 </div>
 
-                {/* Files, Sharing & Companion */}
-                <div className="space-y-0.5 pt-2 border-t border-slate-700/40">
-                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider os-text-muted">
-                    Export, Share &amp; Companion
-                  </div>
-                  <div className="grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportMarkdown();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-sky-400" />
-                      Markdown
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportSvg();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-emerald-400" />
-                      Vector SVG
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportPng();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-violet-400" />
-                      Hi-DPI PNG
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportJson();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-amber-400" />
-                      Backup JSON
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={readOnly}
-                    onClick={() => {
-                      closeMenus();
-                      onImportJson();
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15 disabled:opacity-40"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-sky-400" />
-                    Import Backup (.json)
-                  </button>
-                  {onCopyViewOnlyLink && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onCopyViewOnlyLink();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-indigo-400" />
-                      Share Read-Only Link
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMenus();
-                      onSwitchToMobile();
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                    Mobile Companion Studio
-                  </button>
-                  {!isCorporate && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={readOnly}
-                      onClick={() => {
-                        closeMenus();
-                        onSpawnStressTest();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-amber-500/15 disabled:opacity-40"
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      Spawn 10k Stress Test (WASM)
-                    </button>
-                  )}
-                </div>
+                <ExportShareMenu
+                  roomId={roomId}
+                  readOnly={readOnly}
+                  isCorporate={isCorporate}
+                  onClose={closeMenus}
+                  onExportMarkdown={onExportMarkdown}
+                  onExportSvg={onExportSvg}
+                  onExportPng={onExportPng}
+                  onExportJson={onExportJson}
+                  onImportJson={onImportJson}
+                  onCopyViewOnlyLink={onCopyViewOnlyLink}
+                  onPairPhone={() => setPairModalOpen(true)}
+                  onSwitchToMobile={onSwitchToMobile}
+                  onSpawnStressTest={onSpawnStressTest}
+                />
               </div>
             )}
           </div>
         </div>
       </header>
+
+      <PairMobileModal
+        open={pairModalOpen}
+        boardId={boardId ?? roomId}
+        onClose={() => setPairModalOpen(false)}
+      />
     </>
   );
 }

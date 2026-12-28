@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CompanySegment } from "@velocanvas/sync";
 import {
@@ -15,8 +16,10 @@ import {
   Layers,
   Mic,
   Palette,
+  Play,
   ShieldCheck,
   Shuffle,
+  Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -144,11 +147,56 @@ export default function HomePage() {
     );
   };
 
+  const demoScenarioSlug: string =
+    activeSegment === "agencies"
+      ? "agency"
+      : activeSegment === "regulated_enterprise"
+        ? "enterprise"
+        : activeSegment;
+
   return (
-    <main className="vc-hub-scroll min-h-screen w-full flex flex-col items-center px-5 sm:px-8 py-10 sm:py-14 bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.14),_transparent_58%)]">
+    <main className="vc-hub-scroll min-h-screen w-full flex flex-col items-center px-5 sm:px-8 py-6 sm:py-10 bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.14),_transparent_58%)]">
       <div className="max-w-5xl w-full space-y-10">
+        {/* Top Nav */}
+        <nav aria-label="Primary navigation" className="flex flex-wrap items-center justify-between gap-3">
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-white">
+            <Sparkles className="w-4 h-4 text-sky-400" aria-hidden="true" />
+            VeloCanvas
+          </Link>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+            <Link
+              href="/m"
+              onClick={() => {
+                document.cookie = "vc_device_pref=mobile; Path=/; Max-Age=2592000; SameSite=Lax";
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-slate-300 hover:text-white"
+            >
+              <Smartphone className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+              Mobile App
+            </Link>
+            <Link href="/pricing" className="px-2.5 py-1.5 text-slate-300 hover:text-white">
+              Pricing
+            </Link>
+            <Link href="/dashboard" className="px-2.5 py-1.5 text-slate-300 hover:text-white">
+              Dashboard
+            </Link>
+            <Link
+              href="/login"
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200 hover:text-white"
+            >
+              Login
+            </Link>
+            <Link
+              href="/signup"
+              className="rounded-lg bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-sky-400"
+            >
+              Sign Up
+            </Link>
+          </div>
+        </nav>
+
         {/* Hero */}
-        <header className="text-center space-y-5">
+        <header className="text-center space-y-5 pt-2">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-medium">
             <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
             VeloCanvas · Rust/WASM Spatial Engine · Local-First CRDT &amp; Meeting Co-Pilot
@@ -161,6 +209,23 @@ export default function HomePage() {
           <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
             A fast, local-first visual workspace built for teams that think live. Switch seamlessly between Corporate Clean, Focus, and Live Meeting Co-Pilot modes—powered by a compiled Rust/WASM engine that runs smoothly even on 4&nbsp;GB laptops.
           </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <Link
+              href="/demo"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg transition-colors"
+            >
+              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+              Watch Interactive Live Demo
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 hover:bg-slate-800 px-5 py-3 text-sm font-semibold text-white transition-colors"
+            >
+              Start Free EU Workspace
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+          </div>
 
           <form
             onSubmit={openRoom}
@@ -274,14 +339,23 @@ export default function HomePage() {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={openInstantSandbox}
-                className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-semibold transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                Start Blank {currentProfile.shortLabel} Board
-              </button>
+              <div className="shrink-0 flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/demo?scenario=${encodeURIComponent(demoScenarioSlug)}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/50 text-emerald-200 text-xs font-semibold transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  Play Live Scenario
+                </Link>
+                <button
+                  type="button"
+                  onClick={openInstantSandbox}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-semibold transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  Start Blank {currentProfile.shortLabel} Board
+                </button>
+              </div>
             </div>
 
             {/* Curated Templates for Active Segment */}
@@ -419,6 +493,23 @@ export default function HomePage() {
             </div>
           ))}
         </section>
+
+        {/* EU Footer */}
+        <footer className="border-t border-slate-800/80 pt-6 pb-2 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
+          <div className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            <span>VeloCanvas EU · Hosted in Frankfurt (fra1) &amp; Amsterdam (ams)</span>
+          </div>
+          <nav aria-label="Legal and EU compliance" className="flex flex-wrap justify-center gap-x-4 gap-y-1.5">
+            <Link href="/trust" className="hover:text-white">Trust Center</Link>
+            <Link href="/pricing" className="hover:text-white">Pricing</Link>
+            <Link href="/accessibility" className="hover:text-white">Accessibility</Link>
+            <Link href="/legal/privacy" className="hover:text-white">Privacy</Link>
+            <Link href="/legal/terms" className="hover:text-white">Terms</Link>
+            <Link href="/legal/dpa" className="hover:text-white">DPA</Link>
+            <Link href="/legal/mentions-legales" className="hover:text-white">Mentions légales</Link>
+          </nav>
+        </footer>
       </div>
     </main>
   );

@@ -48,6 +48,7 @@ import {
   type TemplateId,
 } from "./templates";
 import { playOsSound } from "./sfx";
+import { FloatingSelectionToolbar } from "./FloatingSelectionToolbar";
 import { NodeOverlayLayer } from "../nodes/NodeOverlayLayer";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
@@ -93,6 +94,7 @@ import type {
 
 export interface CanvasViewportProps {
   roomId: string;
+  initialTicket?: string;
   initialShareToken?: string;
   initialSegment?: CompanySegment;
 }
@@ -128,6 +130,7 @@ function toCueEngineRuleInput(rule: CallCueRule): CueEngineRuleInput {
 
 export function CanvasViewport({
   roomId,
+  initialTicket: initialTicketProp,
   initialShareToken,
   initialSegment,
 }: CanvasViewportProps) {
@@ -138,9 +141,10 @@ export function CanvasViewport({
   }, []);
 
   const initialTicket = useMemo<string | undefined>(() => {
+    if (initialTicketProp) return initialTicketProp;
     if (typeof window === "undefined") return undefined;
     return new URLSearchParams(window.location.search).get("ticket") ?? undefined;
-  }, []);
+  }, [initialTicketProp]);
 
   // Modular Zustand stores
   const camera = useCameraStore((s) => s.camera);
@@ -219,6 +223,7 @@ export function CanvasViewport({
     spatialWorker,
     provider,
     signalBridge,
+    lastCompanionSignal,
     createNode,
     upsertNodesBatch,
     patchNode,
@@ -756,6 +761,73 @@ export function CanvasViewport({
     );
     flyTo(target, 500);
   }, [presentIdx, frames, viewportSize, flyTo]);
+
+  // Handle incoming PC <-> Mobile companion & workshop camera signals
+  useEffect(() => {
+    if (!lastCompanionSignal) return;
+    const { kind, data } = lastCompanionSignal;
+    if (kind === "companion-slide") {
+      if (frames.length === 0) return;
+      const rawIndex =
+        typeof data.slideIndex === "number"
+          ? data.slideIndex
+          : typeof data.frameIndex === "number"
+            ? data.frameIndex
+            : null;
+      if (rawIndex !== null && Number.isFinite(rawIndex)) {
+        const clamped = Math.max(0, Math.min(frames.length - 1, Math.floor(rawIndex)));
+        setPresentIdx(clamped);
+        return;
+      }
+      const delta = typeof data.delta === "number" && Number.isFinite(data.delta) ? Math.trunc(data.delta) : 0;
+      if (delta !== 0) {
+        setPresentIdx((prev) => {
+          const base = prev ?? 0;
+          return Math.max(0, Math.min(frames.length - 1, base + delta));
+        });
+      }
+      return;
+    }
+    if (kind === "companion-focus") {
+      if (typeof data.nodeId === "string" && data.nodeId) {
+        handleFlyToNodeId(data.nodeId);
+        return;
+      }
+      if (typeof data.x === "number" && typeof data.y === "number") {
+        const zoom = typeof data.zoom === "number" && Number.isFinite(data.zoom) ? data.zoom : camera.zoom;
+        flyTo({ x: data.x, y: data.y, zoom }, 450);
+      }
+      return;
+    }
+    if (kind === "workshop-bring-all") {
+      if (typeof data.x === "number" && typeof data.y === "number") {
+        const zoom = typeof data.zoom === "number" && Number.isFinite(data.zoom) ? data.zoom : camera.zoom;
+        flyTo({ x: data.x, y: data.y, zoom }, 450);
+        showToast("Facilitator brought everyone to this view", "info");
+      }
+    }
+  }, [lastCompanionSignal, frames.length, handleFlyToNodeId, flyTo, camera.zoom, showToast]);
+
+  const selectionToolbarAnchor = useMemo(() => {
+    if (selectedNodes.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    for (const node of selectedNodes) {
+      if (node.x < minX) minX = node.x;
+      if (node.y < minY) minY = node.y;
+      const right = node.x + node.width;
+      if (right > maxX) maxX = right;
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX)) {
+      return null;
+    }
+    const z = Math.max(0.05, camera.zoom);
+    return {
+      x: ((minX + maxX) / 2 - camera.x) * z,
+      y: (minY - camera.y) * z,
+    };
+  }, [selectedNodes, camera.x, camera.y, camera.zoom]);
 
   const handleOpenNewWindow = useCallback(() => {
     const id = `blank-${crypto.randomUUID().slice(0, 6)}`;
@@ -2142,6 +2214,7 @@ export function CanvasViewport({
             onOpenMeeting={() => setMode(mode === "meeting" ? "corporate" : "meeting")}
             onUpdateUserName={updateUserName}
             onOpenSearch={() => setSearchOpen(true)}
+            onOpenCommandPalette={() => setSearchOpen(true)}
             onToggleTaskMode={() => setTaskModeOpen((o) => !o)}
             onOpenNewWindow={handleOpenNewWindow}
             onOpenTemplateInNewWindow={handleOpenTemplateInNewWindow}
@@ -2213,6 +2286,33 @@ export function CanvasViewport({
             readOnly={readOnly}
             primaryTools={companyProfile.primaryTools}
           />
+
+          {selectionToolbarAnchor && !readOnly && (
+            <FloatingSelectionToolbar
+              selectedCount={selectedNodes.length}
+              isLocked={selectedNodes.every((n) => Boolean(n.locked))}
+              anchorX={selectionToolbarAnchor.x}
+              anchorY={selectionToolbarAnchor.y}
+              readOnly={readOnly}
+              onChangeColor={(hex) => {
+                for (const node of selectedNodes) {
+                  patchNode(node.id, { color: hex });
+                }
+              }}
+              onToggleLock={() => {
+                const nextLocked = !selectedNodes.every((n) => Boolean(n.locked));
+                for (const node of selectedNodes) {
+                  patchNode(node.id, { locked: nextLocked });
+                }
+              }}
+              onDuplicate={handleDuplicateSelected}
+              onDelete={() => {
+                deleteNodes(selectedNodes.map((n) => n.id));
+                clearSelection();
+              }}
+              onAutoOrganize={() => void handleAutoArrange()}
+            />
+          )}
 
           <TaskModeDrawer
             open={taskModeOpen}

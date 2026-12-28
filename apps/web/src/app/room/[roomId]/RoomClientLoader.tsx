@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { CompanySegment } from "@velocanvas/sync";
+import { DlpWatermarkOverlay } from "../../../components/canvas/DlpWatermarkOverlay";
 import { ErrorBoundary } from "../../../components/ErrorBoundary";
 
 const CanvasViewport = dynamic(
@@ -31,24 +32,122 @@ const CanvasViewport = dynamic(
   }
 );
 
+interface ShareWatermarkMeta {
+  viewerEmail: string;
+  disableCopyExport: boolean;
+}
+
+/**
+ * Display-only unsafe JWT payload decoder for rendering guest DLP watermarks.
+ * NEVER used for authentication or authorization (server validates signatures).
+ */
+function parseShareWatermarkUnsafe(token: string | undefined): ShareWatermarkMeta | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  const payloadPart = parts[1];
+  if (!payloadPart) return null;
+  try {
+    const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const decoded = JSON.parse(atob(padded)) as Record<string, unknown>;
+    const email =
+      typeof decoded.watermarkEmail === "string" && decoded.watermarkEmail.trim()
+        ? decoded.watermarkEmail.trim()
+        : "";
+    const watermarkEnabled = decoded.watermarkEnabled === true || Boolean(email);
+    if (!watermarkEnabled || !email) return null;
+    return {
+      viewerEmail: email,
+      disableCopyExport: decoded.allowExport === false,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface RoomClientLoaderProps {
   roomId: string;
+  initialTicket?: string;
   initialShareToken?: string;
   initialSegment?: CompanySegment;
+  watermarkEmail?: string;
+  disableCopyExport?: boolean;
 }
 
 export function RoomClientLoader({
   roomId,
+  initialTicket: initialTicketProp,
   initialShareToken,
   initialSegment,
+  watermarkEmail,
+  disableCopyExport = false,
 }: RoomClientLoaderProps) {
+  const [resolvedTicket, setResolvedTicket] = useState<string | undefined>(initialTicketProp);
+
+  useEffect(() => {
+    if (initialTicketProp) {
+      setResolvedTicket(initialTicketProp);
+      return;
+    }
+    if (initialShareToken || typeof window === "undefined") return;
+
+    const urlTicket = new URLSearchParams(window.location.search).get("ticket");
+    if (urlTicket) {
+      setResolvedTicket(urlTicket);
+      return;
+    }
+
+    let cancelled = false;
+    const mintTicket = async () => {
+      try {
+        const res = await fetch(`/api/boards/${encodeURIComponent(roomId)}/ws-ticket`, {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        // Fall back gracefully to local sandbox mode on 401/403/404/503
+        if (!res.ok) return;
+        const data = (await res.json()) as { ticket?: unknown };
+        if (!cancelled && typeof data.ticket === "string" && data.ticket.trim()) {
+          setResolvedTicket(data.ticket.trim());
+        }
+      } catch {
+        // Offline / unconfigured backend: stay in local sandbox mode
+      }
+    };
+
+    void mintTicket();
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, initialTicketProp, initialShareToken]);
+
+  const watermarkMeta = useMemo<ShareWatermarkMeta | null>(() => {
+    if (watermarkEmail && watermarkEmail.trim()) {
+      return {
+        viewerEmail: watermarkEmail.trim(),
+        disableCopyExport,
+      };
+    }
+    return parseShareWatermarkUnsafe(initialShareToken);
+  }, [watermarkEmail, disableCopyExport, initialShareToken]);
+
   return (
     <ErrorBoundary fallbackTitle="VeloCanvas Workspace Recovery">
-      <CanvasViewport
-        roomId={roomId}
-        initialShareToken={initialShareToken}
-        initialSegment={initialSegment}
-      />
+      <div className="relative w-screen h-screen overflow-hidden">
+        <CanvasViewport
+          roomId={roomId}
+          initialTicket={resolvedTicket}
+          initialShareToken={initialShareToken}
+          initialSegment={initialSegment}
+        />
+        {watermarkMeta && (
+          <DlpWatermarkOverlay
+            viewerEmail={watermarkMeta.viewerEmail}
+            disableCopyExport={watermarkMeta.disableCopyExport}
+          />
+        )}
+      </div>
     </ErrorBoundary>
   );
 }

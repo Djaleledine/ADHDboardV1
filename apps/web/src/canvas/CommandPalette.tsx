@@ -126,12 +126,16 @@ export function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
-      onClick={onClose}
       className="fixed inset-0 z-[900] flex items-start justify-center pt-[14vh] px-4 bg-slate-950/65 backdrop-blur-sm"
     >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close command palette backdrop"
+        className="fixed inset-0 w-full h-full cursor-default bg-transparent border-0"
+      />
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-xl border shadow-2xl"
+        className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border shadow-2xl"
         style={{
           backgroundColor: "var(--vc-surface-elevated, #0f172a)",
           borderColor: "var(--vc-border-strong, rgba(148,163,184,0.3))",

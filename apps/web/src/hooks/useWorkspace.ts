@@ -47,6 +47,51 @@ export interface UseWorkspaceOptions {
   onSignal?: (payload: Uint8Array) => void;
 }
 
+export interface CompanionSignalEvent {
+  kind: string;
+  fromId: string;
+  toId: string;
+  data: Record<string, unknown>;
+  receivedAtMs: number;
+}
+
+const COMPANION_SIGNAL_KINDS: ReadonlySet<string> = new Set([
+  "companion-pair",
+  "companion-focus",
+  "companion-cue-fire",
+  "companion-slide",
+  "companion-laser",
+  "workshop-timer",
+  "workshop-vote",
+  "workshop-vote-open",
+  "workshop-vote-cast",
+  "workshop-bring-all",
+]);
+
+function parseCompanionSignal(payload: Uint8Array): CompanionSignalEvent | null {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(payload);
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.kind !== "string" || !COMPANION_SIGNAL_KINDS.has(obj.kind)) return null;
+    const rawData = obj.data;
+    const data =
+      rawData && typeof rawData === "object" && !Array.isArray(rawData)
+        ? (rawData as Record<string, unknown>)
+        : {};
+    return {
+      kind: obj.kind,
+      fromId: typeof obj.fromId === "string" ? obj.fromId : "unknown",
+      toId: typeof obj.toId === "string" ? obj.toId : "*",
+      data,
+      receivedAtMs: Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function getOrCreateLocalUser(): { id: string; name: string; color: string } {
   if (typeof window === "undefined") {
     return { id: "ssr", name: "Guest", color: "#38bdf8" };
@@ -320,14 +365,30 @@ export function useWorkspace(
   const [wasmError, setWasmError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [localUser, setLocalUser] = useState(() => getOrCreateLocalUser());
+  const [lastCompanionSignal, setLastCompanionSignal] = useState<CompanionSignalEvent | null>(null);
 
   const docRef = useRef<VeloCanvasDoc | null>(null);
   const providerRef = useRef<VeloCanvasWsProvider | null>(null);
   const workerRef = useRef<SpatialWorkerClient | null>(null);
+  const localUserRef = useRef(localUser);
+  localUserRef.current = localUser;
   const indexedFingerprintsRef = useRef<Map<string, string>>(new Map());
   const signalListenersRef = useRef<Set<(payload: Uint8Array) => void>>(new Set());
   const optionsRef = useRef(options);
   optionsRef.current = options;
+
+  const sendTypedSignal = useCallback(
+    (kind: string, data?: Record<string, unknown>, toId: string = "*") => {
+      const json = JSON.stringify({
+        fromId: localUserRef.current.id,
+        toId,
+        kind,
+        ...(data !== undefined ? { data } : {}),
+      });
+      providerRef.current?.sendSignal(new TextEncoder().encode(json));
+    },
+    []
+  );
 
   const signalBridge = useMemo(
     () => ({
@@ -542,6 +603,10 @@ export function useWorkspace(
         onAuthError: (code, reason) => optionsRef.current.onAuthError?.(code, reason),
         onAuthExpired: () => optionsRef.current.onAuthExpired?.(),
         onSignal: (payload) => {
+          const parsed = parseCompanionSignal(payload);
+          if (parsed && !cancelled) {
+            setLastCompanionSignal(parsed);
+          }
           optionsRef.current.onSignal?.(payload);
           for (const listener of signalListenersRef.current) {
             listener(payload);
@@ -872,6 +937,8 @@ export function useWorkspace(
     spatialWorker: workerRef,
     provider: providerRef,
     signalBridge,
+    lastCompanionSignal,
+    sendTypedSignal,
     createNode,
     upsertNodesBatch,
     patchNode,
