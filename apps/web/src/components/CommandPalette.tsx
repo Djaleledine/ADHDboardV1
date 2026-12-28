@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { CanvasNode } from "@velocanvas/sync";
 import { Compass, Search, Sparkles, X } from "lucide-react";
-import type { SearchHit } from "../workers/fallback-engine";
+import type { SearchHit } from "../workers/spatial-client";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 
 export interface CommandAction {
   id: string;
@@ -13,7 +14,7 @@ export interface CommandAction {
   run: () => void;
 }
 
-interface CommandPaletteProps {
+export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   nodesById: Map<string, CanvasNode>;
@@ -37,6 +38,9 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(open, dialogRef, onClose);
 
   useEffect(() => {
     if (!open) {
@@ -80,7 +84,12 @@ export function CommandPalette({
     const term = q.replace(/^>\s*/, "");
 
     const matchedActions = actions
-      .filter((a) => !term || a.label.toLowerCase().includes(term) || (a.hint ?? "").toLowerCase().includes(term))
+      .filter(
+        (a) =>
+          !term ||
+          a.label.toLowerCase().includes(term) ||
+          (a.hint ?? "").toLowerCase().includes(term)
+      )
       .slice(0, commandOnly ? 10 : term ? 4 : 5)
       .map((action): PaletteEntry => ({ kind: "action", action }));
 
@@ -114,28 +123,35 @@ export function CommandPalette({
       className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-slate-950/70 backdrop-blur-sm"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="command-palette-title"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden vc-animate-pop"
       >
+        <h2 id="command-palette-title" className="sr-only">
+          VeloCanvas Command Palette and Search
+        </h2>
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-800">
-          <Search className="w-4 h-4 text-sky-400 shrink-0" />
+          <Search className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
           <input
             autoFocus
             type="text"
+            aria-label="Search cards or run a command"
+            aria-controls="command-palette-results"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setActiveIdx((i) => Math.min(entries.length - 1, i + 1));
+                setActiveIdx((i) => Math.min(Math.max(0, entries.length - 1), i + 1));
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setActiveIdx((i) => Math.max(0, i - 1));
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 executeEntry(entries[activeIdx]);
-              } else if (e.key === "Escape") {
-                onClose();
               }
             }}
             placeholder="Search cards offline or run a command (type > for commands)..."
@@ -144,13 +160,19 @@ export function CommandPalette({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close command palette"
             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-96 overflow-y-auto divide-y divide-slate-800/50">
+        <div
+          id="command-palette-results"
+          role="listbox"
+          aria-label="Search results and commands"
+          className="max-h-96 overflow-y-auto divide-y divide-slate-800/50"
+        >
           {entries.length === 0 ? (
             <div className="px-4 py-10 text-center text-xs text-slate-500">
               No matching commands or cards found.
@@ -163,6 +185,8 @@ export function CommandPalette({
                   <button
                     key={`act:${entry.action.id}`}
                     type="button"
+                    role="option"
+                    aria-selected={active}
                     onClick={() => executeEntry(entry)}
                     onMouseEnter={() => setActiveIdx(idx)}
                     className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
@@ -170,7 +194,7 @@ export function CommandPalette({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white truncate">
                           {entry.action.label}
@@ -195,6 +219,8 @@ export function CommandPalette({
                 <button
                   key={`node:${entry.hit.id}`}
                   type="button"
+                  role="option"
+                  aria-selected={active}
                   onClick={() => executeEntry(entry)}
                   onMouseEnter={() => setActiveIdx(idx)}
                   className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
@@ -214,7 +240,7 @@ export function CommandPalette({
                       {entry.hit.snippet}
                     </p>
                   </div>
-                  <Compass className="w-4 h-4 text-sky-400 shrink-0" />
+                  <Compass className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
                 </button>
               );
             })

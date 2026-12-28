@@ -15,10 +15,11 @@ import {
   X,
 } from "lucide-react";
 
-interface KanbanNodeProps {
+export interface KanbanNodeProps {
   node: KanbanNodeData;
   onPatch: (id: string, patch: Partial<KanbanNodeData>) => void;
   onInspectCard?: (nodeId: string, colId: string, cardId: string) => void;
+  readOnly?: boolean;
 }
 
 const PRIORITY_DOT: Record<string, string> = {
@@ -27,12 +28,18 @@ const PRIORITY_DOT: Record<string, string> = {
   low: "bg-sky-400",
 };
 
-export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
+export function KanbanNode({
+  node,
+  onPatch,
+  onInspectCard,
+  readOnly = false,
+}: KanbanNodeProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [newColTitle, setNewColTitle] = useState("");
   const [addingCol, setAddingCol] = useState(false);
 
   const addCard = (colId: string) => {
+    if (readOnly) return;
     const text = (drafts[colId] ?? "").trim();
     if (!text) return;
     const columns = node.columns.map((col) =>
@@ -51,6 +58,7 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
   };
 
   const moveCard = (colIndex: number, cardId: string, delta: -1 | 1) => {
+    if (readOnly) return;
     const nextIdx = (colIndex + delta + node.columns.length) % node.columns.length;
     const sourceCol = node.columns[colIndex];
     const card = sourceCol?.cards.find((c) => c.id === cardId);
@@ -65,6 +73,7 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
   };
 
   const toggleCardDone = (colId: string, cardId: string) => {
+    if (readOnly) return;
     const columns = node.columns.map((col) =>
       col.id === colId
         ? {
@@ -77,6 +86,7 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
   };
 
   const removeCard = (colId: string, cardId: string) => {
+    if (readOnly) return;
     const columns = node.columns.map((col) =>
       col.id === colId ? { ...col, cards: col.cards.filter((c) => c.id !== cardId) } : col
     );
@@ -84,6 +94,7 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
   };
 
   const addColumn = () => {
+    if (readOnly) return;
     const title = newColTitle.trim();
     if (!title) return;
     onPatch(node.id, {
@@ -94,7 +105,7 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
   };
 
   const removeColumn = (colId: string) => {
-    if (node.columns.length <= 1) return;
+    if (readOnly || node.columns.length <= 1) return;
     onPatch(node.id, {
       columns: node.columns.filter((c) => c.id !== colId),
     });
@@ -105,6 +116,8 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
       {node.columns.map((col, colIdx) => (
         <div
           key={col.id}
+          role="group"
+          aria-label={`Kanban column ${col.title}`}
           className="flex flex-col w-52 shrink-0 rounded-xl bg-slate-900/90 border border-slate-800/90 p-2.5"
         >
           <div className="flex items-center justify-between gap-1 mb-2.5 px-0.5">
@@ -116,10 +129,11 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
                 {col.cards.length}
               </span>
             </div>
-            {node.columns.length > 1 && (
+            {node.columns.length > 1 && !readOnly && (
               <button
                 type="button"
                 onClick={() => removeColumn(col.id)}
+                aria-label={`Delete column ${col.title}`}
                 title="Delete column"
                 className="p-0.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
               >
@@ -151,12 +165,15 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
                   <div className="flex items-start justify-between gap-1.5">
                     <button
                       type="button"
+                      disabled={readOnly}
+                      aria-label={card.done ? `Reopen card ${card.title}` : `Complete card ${card.title}`}
+                      aria-pressed={Boolean(card.done)}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleCardDone(col.id, card.id);
                       }}
                       title={card.done ? "Mark open" : "Cross off"}
-                      className={`mt-0.5 w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                      className={`mt-0.5 w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 transition-colors disabled:opacity-60 ${
                         card.done
                           ? "bg-emerald-500 border-emerald-400 text-slate-950"
                           : "border-slate-500 hover:border-sky-400"
@@ -207,114 +224,127 @@ export function KanbanNode({ node, onPatch, onInspectCard }: KanbanNodeProps) {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-end gap-0.5 mt-1.5 opacity-0 group-hover/card:opacity-100 transition-opacity">
-                    {node.columns.length > 1 && (
+                  {!readOnly && (
+                    <div className="flex items-center justify-end gap-0.5 mt-1.5 opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 transition-opacity">
+                      {node.columns.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Move ${card.title} left`}
+                          title="Move left"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveCard(colIdx, card.id, -1);
+                          }}
+                          className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
+                        >
+                          <ArrowLeft className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        title="Move left"
+                        aria-label={`Move ${card.title} right`}
+                        title="Move right"
                         onClick={(e) => {
                           e.stopPropagation();
-                          moveCard(colIdx, card.id, -1);
+                          moveCard(colIdx, card.id, 1);
                         }}
                         className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
                       >
-                        <ArrowLeft className="w-3 h-3" />
+                        <ArrowRight className="w-3 h-3" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      title="Move right"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        moveCard(colIdx, card.id, 1);
-                      }}
-                      className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
-                    >
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Remove card"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeCard(col.id, card.id);
-                      }}
-                      className="p-0.5 rounded hover:bg-rose-500/20 text-rose-400"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        aria-label={`Remove card ${card.title}`}
+                        title="Remove card"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeCard(col.id, card.id);
+                        }}
+                        className="p-0.5 rounded hover:bg-rose-500/20 text-rose-400"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
 
-          <div className="mt-2.5 flex items-center gap-1.5">
-            <input
-              type="text"
-              value={drafts[col.id] ?? ""}
-              onChange={(e) => setDrafts((prev) => ({ ...prev, [col.id]: e.target.value }))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") addCard(col.id);
-              }}
-              placeholder="Add card..."
-              className="flex-1 min-w-0 bg-slate-950 border border-slate-800 focus:border-sky-500/60 rounded-md px-2 py-1 text-[11px] text-slate-200 outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => addCard(col.id)}
-              className="p-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <input
+                type="text"
+                aria-label={`New card in ${col.title}`}
+                value={drafts[col.id] ?? ""}
+                onChange={(e) => setDrafts((prev) => ({ ...prev, [col.id]: e.target.value }))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") addCard(col.id);
+                }}
+                placeholder="Add card..."
+                className="flex-1 min-w-0 bg-slate-950 border border-slate-800 focus:border-sky-500/60 rounded-md px-2 py-1 text-[11px] text-slate-200 outline-none"
+              />
+              <button
+                type="button"
+                aria-label={`Add card to ${col.title}`}
+                onClick={() => addCard(col.id)}
+                className="p-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
       ))}
 
       {/* Add Column */}
-      <div className="w-40 shrink-0">
-        {addingCol ? (
-          <div className="rounded-xl bg-slate-900/90 border border-slate-700 p-2.5 space-y-2">
-            <input
-              autoFocus
-              type="text"
-              value={newColTitle}
-              onChange={(e) => setNewColTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") addColumn();
-                if (e.key === "Escape") setAddingCol(false);
-              }}
-              placeholder="Column name..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-md px-2 py-1 text-[11px] text-white outline-none"
-            />
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={addColumn}
-                className="flex-1 py-1 rounded-md bg-sky-500 text-slate-950 text-[10px] font-semibold"
-              >
-                Add
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddingCol(false)}
-                className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 text-[10px]"
-              >
-                Cancel
-              </button>
+      {!readOnly && (
+        <div className="w-40 shrink-0">
+          {addingCol ? (
+            <div className="rounded-xl bg-slate-900/90 border border-slate-700 p-2.5 space-y-2">
+              <input
+                autoFocus
+                type="text"
+                aria-label="New column name"
+                value={newColTitle}
+                onChange={(e) => setNewColTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") addColumn();
+                  if (e.key === "Escape") setAddingCol(false);
+                }}
+                placeholder="Column name..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-md px-2 py-1 text-[11px] text-white outline-none"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={addColumn}
+                  className="flex-1 py-1 rounded-md bg-sky-500 text-slate-950 text-[10px] font-semibold"
+                >
+                  Add
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddingCol(false)}
+                  className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 text-[10px]"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setAddingCol(true)}
-            className="w-full py-2.5 px-3 rounded-xl border border-dashed border-slate-700 hover:border-sky-400 text-[11px] text-slate-400 hover:text-sky-300 flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Column
-          </button>
-        )}
-      </div>
+          ) : (
+            <button
+              type="button"
+              aria-label="Add Kanban column"
+              onClick={() => setAddingCol(true)}
+              className="w-full py-2.5 px-3 rounded-xl border border-dashed border-slate-700 hover:border-sky-400 text-[11px] text-slate-400 hover:text-sky-300 flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Column
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -10,10 +10,11 @@ import type {
 } from "@velocanvas/sync";
 import { Calendar, Check, CheckSquare, Compass, Eye, FileText, ListChecks, Plus, X } from "lucide-react";
 
-interface TaskModeDrawerProps {
+export interface TaskModeDrawerProps {
   open: boolean;
   nodes: CanvasNode[];
   focusCanvas: boolean;
+  readOnly?: boolean;
   onToggleFocusCanvas: () => void;
   onClose: () => void;
   onPatchNode: (id: string, patch: Partial<CanvasNode>) => void;
@@ -45,6 +46,7 @@ export function TaskModeDrawer({
   open,
   nodes,
   focusCanvas,
+  readOnly = false,
   onToggleFocusCanvas,
   onClose,
   onPatchNode,
@@ -79,6 +81,7 @@ export function TaskModeDrawer({
             subtaskSummary: subTotal > 0 ? `${subDone}/${subTotal}` : undefined,
             hasNotes: Boolean(item.notes?.trim()),
             toggle: () => {
+              if (readOnly) return;
               onPatchNode(cl.id, {
                 items: cl.items.map((it) =>
                   it.id === item.id ? { ...it, done: !it.done } : it
@@ -103,6 +106,7 @@ export function TaskModeDrawer({
             text: line.slice(6),
             done: isDone,
             toggle: () => {
+              if (readOnly) return;
               const nextLines = md.markdown.split("\n");
               if (nextLines[idx]?.startsWith("- [ ] ")) {
                 nextLines[idx] = `- [x] ${nextLines[idx]!.slice(6)}`;
@@ -134,6 +138,7 @@ export function TaskModeDrawer({
               subtaskSummary: subTotal > 0 ? `${subDone}/${subTotal}` : undefined,
               hasNotes: Boolean(card.notes?.trim()),
               toggle: () => {
+                if (readOnly) return;
                 onPatchNode(kb.id, {
                   columns: kb.columns.map((c) =>
                     c.id === col.id
@@ -154,7 +159,7 @@ export function TaskModeDrawer({
       }
     }
     return out;
-  }, [nodes, onPatchNode, onInspectChecklistTask, onInspectKanbanCard]);
+  }, [nodes, readOnly, onPatchNode, onInspectChecklistTask, onInspectKanbanCard]);
 
   if (!open) return null;
 
@@ -171,6 +176,7 @@ export function TaskModeDrawer({
   });
 
   const handleQuickAdd = () => {
+    if (readOnly) return;
     const trimmed = quickText.trim();
     if (!trimmed) return;
     onQuickAddTask(trimmed, quickPrio);
@@ -179,6 +185,8 @@ export function TaskModeDrawer({
 
   return (
     <aside
+      role="complementary"
+      aria-label="Task Mode drawer"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
       className="fixed left-[72px] top-20 bottom-6 z-40 w-[340px] flex flex-col rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden vc-animate-slide-left"
@@ -186,8 +194,8 @@ export function TaskModeDrawer({
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900">
         <div className="flex items-center gap-2">
-          <CheckSquare className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-bold tracking-tight text-white">Task Mode</span>
+          <CheckSquare className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+          <h2 className="text-xs font-bold tracking-tight text-white">Task Mode</h2>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
             {openCount} open
           </span>
@@ -195,6 +203,8 @@ export function TaskModeDrawer({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            aria-pressed={focusCanvas}
+            aria-label="Dim non-task cards on canvas"
             onClick={onToggleFocusCanvas}
             title="Dim non-task cards on canvas"
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
@@ -203,11 +213,12 @@ export function TaskModeDrawer({
                 : "bg-slate-800 text-slate-300 hover:text-white"
             }`}
           >
-            <Eye className="w-3 h-3" />
+            <Eye className="w-3 h-3" aria-hidden="true" />
             Focus
           </button>
           <button
             type="button"
+            aria-label="Close Task Mode drawer"
             onClick={onClose}
             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
           >
@@ -224,7 +235,14 @@ export function TaskModeDrawer({
           </span>
           <span className="font-mono font-semibold text-emerald-400">{pct}%</span>
         </div>
-        <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+        <div
+          role="progressbar"
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Board task progress"
+          className="h-2 w-full rounded-full bg-slate-800 overflow-hidden"
+        >
           <div
             className="h-full bg-gradient-to-r from-sky-400 via-teal-400 to-emerald-400 transition-all duration-300"
             style={{ width: `${pct}%` }}
@@ -232,11 +250,12 @@ export function TaskModeDrawer({
         </div>
 
         {/* Filter Pills */}
-        <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+        <div className="grid grid-cols-4 gap-1.5 pt-0.5" role="group" aria-label="Task filter">
           {(["all", "open", "done", "high"] as FilterMode[]).map((f) => (
             <button
               key={f}
               type="button"
+              aria-pressed={filter === f}
               onClick={() => setFilter(f)}
               className={`py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide transition-colors ${
                 filter === f
@@ -251,35 +270,40 @@ export function TaskModeDrawer({
       </div>
 
       {/* Quick Add */}
-      <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center gap-2 bg-slate-900/60">
-        <select
-          value={quickPrio}
-          onChange={(e) => setQuickPrio(e.target.value as TaskPriority)}
-          className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-[10px] uppercase font-bold text-slate-300 outline-none"
-        >
-          <option value="high">High</option>
-          <option value="med">Med</option>
-          <option value="low">Low</option>
-        </select>
-        <input
-          type="text"
-          value={quickText}
-          onChange={(e) => setQuickText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleQuickAdd();
-          }}
-          placeholder="Quick-add task to board..."
-          className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-500"
-        />
-        <button
-          type="button"
-          onClick={handleQuickAdd}
-          className="p-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950"
-          title="Add task"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center gap-2 bg-slate-900/60">
+          <select
+            aria-label="New task priority"
+            value={quickPrio}
+            onChange={(e) => setQuickPrio(e.target.value as TaskPriority)}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-[10px] uppercase font-bold text-slate-300 outline-none"
+          >
+            <option value="high">High</option>
+            <option value="med">Med</option>
+            <option value="low">Low</option>
+          </select>
+          <input
+            type="text"
+            aria-label="Quick-add task"
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleQuickAdd();
+            }}
+            placeholder="Quick-add task to board..."
+            className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+          />
+          <button
+            type="button"
+            aria-label="Add task"
+            onClick={handleQuickAdd}
+            className="p-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+            title="Add task"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Unified Task List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
@@ -304,11 +328,14 @@ export function TaskModeDrawer({
               >
                 <button
                   type="button"
+                  disabled={readOnly}
+                  aria-pressed={task.done}
+                  aria-label={task.done ? `Reopen ${task.text}` : `Complete ${task.text}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     task.toggle();
                   }}
-                  className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                  className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors disabled:opacity-60 ${
                     task.done
                       ? "bg-emerald-500 border-emerald-400 text-slate-950"
                       : "border-slate-600 hover:border-sky-400 bg-slate-900"

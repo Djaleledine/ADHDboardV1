@@ -1,65 +1,78 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import type { MiniAppKind, MiniAppNodeData, WorkflowStep } from "@velocanvas/sync";
-import { evaluateExpressionLocal } from "../canvas/rust-parity";
+import type { MiniAppKind, MiniAppNodeData } from "@velocanvas/sync";
 import {
   ArrowLeftRight,
   Calculator,
-  CheckCircle2,
   Hash,
   Pause,
   Play,
-  Plus,
   RotateCcw,
   Timer,
-  Trash2,
-  Workflow,
 } from "lucide-react";
 
-interface MiniAppNodeProps {
+export type ExpressionEvaluator = (
+  expr: string
+) => Promise<{ ok: boolean; formatted: string }>;
+
+export interface MiniAppNodeProps {
   node: MiniAppNodeData;
   onPatch: (id: string, patch: Partial<MiniAppNodeData>) => void;
+  evaluateExpression?: ExpressionEvaluator;
+  readOnly?: boolean;
 }
 
-const APP_TABS: { id: MiniAppKind; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const APP_TABS: {
+  id: Exclude<MiniAppKind, "workflow">;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
   { id: "calculator", label: "Calc", icon: Calculator },
-  { id: "workflow", label: "Flow", icon: Workflow },
   { id: "timer", label: "Timer", icon: Timer },
   { id: "converter", label: "Units", icon: ArrowLeftRight },
   { id: "counter", label: "Count", icon: Hash },
 ];
 
-
-function safeEvalMath(expr: string): string {
-  const res = evaluateExpressionLocal(expr);
-  return res.ok ? res.formatted : "Error";
-}
-
-export function MiniAppNode({ node, onPatch }: MiniAppNodeProps) {
+export function MiniAppNode({
+  node,
+  onPatch,
+  evaluateExpression,
+  readOnly = false,
+}: MiniAppNodeProps) {
   const safeState: Record<string, unknown> =
     node.state && typeof node.state === "object" ? node.state : {};
 
-  const switchApp = (appKind: MiniAppKind) => {
+  const switchApp = (appKind: Exclude<MiniAppKind, "workflow">) => {
+    if (readOnly) return;
     onPatch(node.id, { appKind });
   };
 
   const patchState = (partial: Record<string, unknown>) => {
+    if (readOnly) return;
     onPatch(node.id, { state: { ...safeState, ...partial } });
   };
 
   return (
     <div className="flex flex-col h-full bg-slate-950/90 text-slate-100">
       {/* Mini-App Switcher */}
-      <div className="flex items-center gap-1 px-2 py-1.5 border-b border-slate-800/80 bg-slate-900/70 overflow-x-auto">
+      <div
+        role="tablist"
+        aria-label="Mini-app utilities"
+        className="flex items-center gap-1 px-2 py-1.5 border-b border-slate-800/80 bg-slate-900/70 overflow-x-auto"
+      >
         {APP_TABS.map(({ id, label, icon: Icon }) => {
           const active = node.appKind === id;
           return (
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={active}
+              aria-label={`${label} mini-app`}
+              disabled={readOnly}
               onClick={() => switchApp(id)}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-all ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-all disabled:opacity-60 ${
                 active
                   ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
                   : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
@@ -75,38 +88,71 @@ export function MiniAppNode({ node, onPatch }: MiniAppNodeProps) {
       {/* Active Mini-App Body */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3">
         {node.appKind === "calculator" && (
-          <CalculatorApp state={safeState} onChange={patchState} />
+          <CalculatorApp
+            state={safeState}
+            onChange={patchState}
+            evaluateExpression={evaluateExpression}
+            readOnly={readOnly}
+          />
         )}
         {node.appKind === "workflow" && (
-          <WorkflowRunnerApp state={safeState} onChange={patchState} />
+          <div className="flex flex-col items-center justify-center h-full text-center gap-3 p-3">
+            <p className="text-xs text-slate-300 leading-relaxed">
+              The simulated workflow runner has been retired. Use real Rust/WASM Data-Flow edges,
+              Checklists, or Kanban cards instead, or switch this card to a live utility:
+            </p>
+            {!readOnly && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {APP_TABS.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => switchApp(id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700 text-xs"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
         {node.appKind === "timer" && (
-          <FocusTimerApp state={safeState} onChange={patchState} />
+          <FocusTimerApp state={safeState} onChange={patchState} readOnly={readOnly} />
         )}
         {node.appKind === "converter" && (
-          <UnitConverterApp state={safeState} onChange={patchState} />
+          <UnitConverterApp state={safeState} onChange={patchState} readOnly={readOnly} />
         )}
         {node.appKind === "counter" && (
-          <CounterApp state={safeState} onChange={patchState} />
+          <CounterApp state={safeState} onChange={patchState} readOnly={readOnly} />
         )}
       </div>
     </div>
   );
 }
 
-/* ==================== 1. CALCULATOR MINI-APP ==================== */
+/* ==================== 1. CALCULATOR MINI-APP (RUST/WASM) ==================== */
 function CalculatorApp({
   state,
   onChange,
+  evaluateExpression,
+  readOnly,
 }: {
   state: Record<string, unknown>;
   onChange: (p: Record<string, unknown>) => void;
+  evaluateExpression?: ExpressionEvaluator;
+  readOnly: boolean;
 }) {
   const expr = typeof state.expr === "string" ? state.expr : "";
   const result = typeof state.result === "string" ? state.result : "0";
   const history = Array.isArray(state.history) ? (state.history as string[]) : [];
+  const [evaluating, setEvaluating] = useState(false);
+  const [evalError, setEvalError] = useState<string | null>(null);
 
-  const press = (key: string) => {
+  const press = async (key: string) => {
+    if (readOnly || evaluating) return;
+    setEvalError(null);
     if (key === "C") {
       onChange({ expr: "", result: "0" });
       return;
@@ -116,13 +162,32 @@ function CalculatorApp({
       return;
     }
     if (key === "=") {
-      const res = safeEvalMath(expr || result);
-      const entry = `${expr || result} = ${res}`;
-      onChange({
-        expr: res === "Error" ? expr : res,
-        result: res,
-        history: [entry, ...history].slice(0, 6),
-      });
+      const targetExpr = (expr || result).trim();
+      if (!targetExpr) return;
+      if (!evaluateExpression) {
+        setEvalError("WASM calculator engine unavailable.");
+        return;
+      }
+      setEvaluating(true);
+      try {
+        const res = await evaluateExpression(targetExpr);
+        if (!res.ok) {
+          setEvalError(res.formatted || "Invalid expression");
+          onChange({ result: "Error" });
+        } else {
+          const entry = `${targetExpr} = ${res.formatted}`;
+          onChange({
+            expr: res.formatted,
+            result: res.formatted,
+            history: [entry, ...history].slice(0, 6),
+          });
+        }
+      } catch (err) {
+        setEvalError(err instanceof Error ? err.message : "Evaluation failed");
+        onChange({ result: "Error" });
+      } finally {
+        setEvaluating(false);
+      }
       return;
     }
     onChange({ expr: expr + key });
@@ -142,14 +207,27 @@ function CalculatorApp({
         <input
           type="text"
           value={expr}
+          readOnly={readOnly}
+          disabled={readOnly}
+          aria-label="Calculator expression"
           onChange={(e) => onChange({ expr: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === "Enter") press("=");
+            if (e.key === "Enter") void press("=");
           }}
           placeholder="0"
-          className="w-full bg-transparent text-right text-xs font-mono text-slate-400 outline-none"
+          className="w-full bg-transparent text-right text-xs font-mono text-slate-400 outline-none disabled:opacity-60"
         />
-        <div className="text-xl font-mono font-bold text-white truncate mt-0.5">{result}</div>
+        <div
+          aria-live="polite"
+          className="text-xl font-mono font-bold text-white truncate mt-0.5"
+        >
+          {evaluating ? "..." : result}
+        </div>
+        {evalError && (
+          <div role="alert" className="text-[10px] text-rose-400 mt-0.5 truncate">
+            {evalError}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-4 gap-1.5">
@@ -161,8 +239,10 @@ function CalculatorApp({
             <button
               key={k}
               type="button"
-              onClick={() => press(k)}
-              className={`py-2 rounded-lg text-xs font-mono font-semibold transition-all active:scale-95 ${
+              disabled={readOnly || evaluating}
+              aria-label={k === "C" ? "Clear" : k === "⌫" ? "Backspace" : k === "=" ? "Evaluate" : k}
+              onClick={() => void press(k)}
+              className={`py-2 rounded-lg text-xs font-mono font-semibold transition-all active:scale-95 disabled:opacity-50 ${
                 isEq
                   ? "bg-sky-500 hover:bg-sky-400 text-slate-950"
                   : isOp
@@ -191,161 +271,15 @@ function CalculatorApp({
   );
 }
 
-/* ==================== 2. WORKFLOW PIPELINE RUNNER ==================== */
-const DEFAULT_STEPS: WorkflowStep[] = [
-  { id: "s1", label: "Trigger: New Task Added", kind: "trigger", detail: "Watches board cross-lists", enabled: true },
-  { id: "s2", label: "Check High Priority", kind: "condition", detail: "priority === 'high'", enabled: true },
-  { id: "s3", label: "Notify Team Room", kind: "notify", detail: "Broadcast live status pulse", enabled: true },
-];
-
-const KIND_BADGE: Record<WorkflowStep["kind"], string> = {
-  trigger: "bg-violet-500/20 text-violet-300 border-violet-500/30",
-  condition: "bg-amber-500/20 text-amber-300 border-amber-500/30",
-  action: "bg-sky-500/20 text-sky-300 border-sky-500/30",
-  notify: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-};
-
-function WorkflowRunnerApp({
-  state,
-  onChange,
-}: {
-  state: Record<string, unknown>;
-  onChange: (p: Record<string, unknown>) => void;
-}) {
-  const steps: WorkflowStep[] = Array.isArray(state.steps)
-    ? (state.steps as WorkflowStep[])
-    : DEFAULT_STEPS;
-  const lastLog = typeof state.lastLog === "string" ? state.lastLog : "";
-
-  const [newLabel, setNewLabel] = useState("");
-  const [newKind, setNewKind] = useState<WorkflowStep["kind"]>("action");
-  const [runningIdx, setRunningIdx] = useState<number | null>(null);
-  const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
-
-  const addStep = () => {
-    const label = newLabel.trim();
-    if (!label) return;
-    onChange({
-      steps: [
-        ...steps,
-        { id: crypto.randomUUID().slice(0, 8), label, kind: newKind, detail: "Custom step", enabled: true },
-      ],
-    });
-    setNewLabel("");
-  };
-
-  const runPipeline = async () => {
-    setCompletedIds(new Set());
-    const logs: string[] = [];
-    const active = steps.filter((s) => s.enabled);
-    for (let i = 0; i < active.length; i++) {
-      const step = active[i]!;
-      setRunningIdx(i);
-      await new Promise((r) => setTimeout(r, 340));
-      setCompletedIds((prev) => new Set(prev).add(step.id));
-      logs.push(`✓ [${step.kind.toUpperCase()}] ${step.label}`);
-    }
-    setRunningIdx(null);
-    onChange({
-      lastLog: `${logs.join("\n")}\nCompleted ${active.length} steps at ${new Date().toLocaleTimeString()}`,
-    });
-  };
-
-  return (
-    <div className="flex flex-col h-full gap-2.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-slate-300">
-          {steps.filter((s) => s.enabled).length} active steps
-        </span>
-        <button
-          type="button"
-          disabled={runningIdx !== null}
-          onClick={() => void runPipeline()}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-[11px] font-bold transition-all active:scale-95"
-        >
-          <Play className="w-3 h-3" />
-          {runningIdx !== null ? "Running..." : "Run Flow"}
-        </button>
-      </div>
-
-      <div className="space-y-1.5 flex-1 overflow-y-auto">
-        {steps.map((step, i) => {
-          const isRunning = runningIdx === i;
-          const isDone = completedIds.has(step.id);
-          return (
-            <div
-              key={step.id}
-              className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border transition-all ${
-                isRunning
-                  ? "bg-sky-500/15 border-sky-400 shadow-lg shadow-sky-500/15"
-                  : isDone
-                    ? "bg-emerald-500/10 border-emerald-500/40"
-                    : "bg-slate-900/90 border-slate-800"
-              }`}
-            >
-              <span className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded border ${KIND_BADGE[step.kind]}`}>
-                {step.kind}
-              </span>
-              <span className="flex-1 text-xs text-slate-100 truncate">{step.label}</span>
-              {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-              <button
-                type="button"
-                onClick={() => onChange({ steps: steps.filter((s) => s.id !== step.id) })}
-                className="p-0.5 text-slate-500 hover:text-rose-400"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        <select
-          value={newKind}
-          onChange={(e) => setNewKind(e.target.value as WorkflowStep["kind"])}
-          className="bg-slate-900 border border-slate-800 rounded-lg px-1.5 py-1 text-[10px] uppercase text-slate-300 outline-none"
-        >
-          <option value="trigger">Trigger</option>
-          <option value="condition">Check</option>
-          <option value="action">Action</option>
-          <option value="notify">Notify</option>
-        </select>
-        <input
-          type="text"
-          value={newLabel}
-          onChange={(e) => setNewLabel(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") addStep();
-          }}
-          placeholder="Add workflow step..."
-          className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-white outline-none focus:border-sky-400"
-        />
-        <button
-          type="button"
-          onClick={addStep}
-          className="p-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {lastLog && (
-        <pre className="max-h-20 overflow-y-auto rounded-lg bg-slate-900/90 border border-slate-800 p-2 text-[10px] font-mono text-emerald-300 whitespace-pre-wrap">
-          {lastLog}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-/* ==================== 3. FOCUS TIMER MINI-APP ==================== */
+/* ==================== 2. FOCUS TIMER MINI-APP ==================== */
 function FocusTimerApp({
   state,
   onChange,
+  readOnly,
 }: {
   state: Record<string, unknown>;
   onChange: (p: Record<string, unknown>) => void;
+  readOnly: boolean;
 }) {
   const durationSec = typeof state.durationSec === "number" ? state.durationSec : 1500;
   const sessions = typeof state.sessions === "number" ? state.sessions : 0;
@@ -359,7 +293,7 @@ function FocusTimerApp({
       setRemaining((prev) => {
         if (prev <= 1) {
           setRunning(false);
-          onChange({ sessions: sessions + 1 });
+          if (!readOnly) onChange({ sessions: sessions + 1 });
           return durationSec;
         }
         return prev - 1;
@@ -368,18 +302,21 @@ function FocusTimerApp({
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [running, durationSec, sessions, onChange]);
+  }, [running, durationSec, sessions, onChange, readOnly]);
 
   const setPreset = (mins: number) => {
     setRunning(false);
     const secs = mins * 60;
     setRemaining(secs);
-    onChange({ durationSec: secs });
+    if (!readOnly) onChange({ durationSec: secs });
   };
 
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;
-  const pct = Math.max(0, Math.min(100, ((durationSec - remaining) / Math.max(1, durationSec)) * 100));
+  const pct = Math.max(
+    0,
+    Math.min(100, ((durationSec - remaining) / Math.max(1, durationSec)) * 100)
+  );
 
   return (
     <div className="flex flex-col items-center justify-center h-full gap-3">
@@ -392,15 +329,17 @@ function FocusTimerApp({
           <button
             key={p.label}
             type="button"
+            disabled={readOnly}
+            aria-label={`Set timer to ${p.mins} minutes`}
             onClick={() => setPreset(p.mins)}
-            className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono text-slate-300"
+            className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono text-slate-300 disabled:opacity-50"
           >
             {p.label}
           </button>
         ))}
       </div>
 
-      <div className="text-4xl font-mono font-bold tracking-wider text-white">
+      <div aria-live="off" className="text-4xl font-mono font-bold tracking-wider text-white">
         {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
       </div>
 
@@ -415,6 +354,7 @@ function FocusTimerApp({
         <button
           type="button"
           onClick={() => setRunning((r) => !r)}
+          aria-label={running ? "Pause timer" : "Start timer"}
           className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold"
         >
           {running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -422,6 +362,7 @@ function FocusTimerApp({
         </button>
         <button
           type="button"
+          aria-label="Reset timer"
           onClick={() => {
             setRunning(false);
             setRemaining(durationSec);
@@ -436,13 +377,15 @@ function FocusTimerApp({
   );
 }
 
-/* ==================== 4. UNIT CONVERTER MINI-APP ==================== */
+/* ==================== 3. UNIT CONVERTER MINI-APP ==================== */
 function UnitConverterApp({
   state,
   onChange,
+  readOnly,
 }: {
   state: Record<string, unknown>;
   onChange: (p: Record<string, unknown>) => void;
+  readOnly: boolean;
 }) {
   const category = typeof state.category === "string" ? state.category : "length";
   const value = typeof state.value === "string" ? state.value : "1";
@@ -477,8 +420,10 @@ function UnitConverterApp({
           <button
             key={c}
             type="button"
+            disabled={readOnly}
+            aria-pressed={category === c}
             onClick={() => onChange({ category: c })}
-            className={`py-1 rounded-lg text-[10px] uppercase font-bold border ${
+            className={`py-1 rounded-lg text-[10px] uppercase font-bold border disabled:opacity-60 ${
               category === c
                 ? "bg-sky-500/20 border-sky-400 text-sky-300"
                 : "bg-slate-900 border-slate-800 text-slate-400"
@@ -491,8 +436,11 @@ function UnitConverterApp({
       <input
         type="number"
         value={value}
+        readOnly={readOnly}
+        disabled={readOnly}
+        aria-label="Value to convert"
         onChange={(e) => onChange({ value: e.target.value })}
-        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono text-white outline-none focus:border-sky-400"
+        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono text-white outline-none focus:border-sky-400 disabled:opacity-60"
       />
       <div className="space-y-1.5">
         {(conversions[category] ?? conversions.length!).map((row) => (
@@ -509,13 +457,15 @@ function UnitConverterApp({
   );
 }
 
-/* ==================== 5. HABIT / GOAL COUNTER MINI-APP ==================== */
+/* ==================== 4. HABIT / GOAL COUNTER MINI-APP ==================== */
 function CounterApp({
   state,
   onChange,
+  readOnly,
 }: {
   state: Record<string, unknown>;
   onChange: (p: Record<string, unknown>) => void;
+  readOnly: boolean;
 }) {
   const count = typeof state.count === "number" ? state.count : 0;
   const target = typeof state.target === "number" ? state.target : 10;
@@ -523,7 +473,9 @@ function CounterApp({
 
   return (
     <div className="flex flex-col items-center justify-center h-full gap-3">
-      <div className="text-4xl font-mono font-bold text-white">{count}</div>
+      <div aria-live="polite" className="text-4xl font-mono font-bold text-white">
+        {count}
+      </div>
       <div className="w-full space-y-1">
         <div className="flex justify-between text-[11px] text-slate-400">
           <span>Goal: {target}</span>
@@ -539,22 +491,28 @@ function CounterApp({
       <div className="flex items-center gap-2">
         <button
           type="button"
+          disabled={readOnly}
+          aria-label="Decrement counter"
           onClick={() => onChange({ count: Math.max(0, count - 1) })}
-          className="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-lg font-bold"
+          className="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-lg font-bold disabled:opacity-50"
         >
           -
         </button>
         <button
           type="button"
+          disabled={readOnly}
+          aria-label="Increment counter"
           onClick={() => onChange({ count: count + 1 })}
-          className="w-12 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-lg font-bold"
+          className="w-12 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-lg font-bold disabled:opacity-50"
         >
           +
         </button>
         <button
           type="button"
+          disabled={readOnly}
+          aria-label="Reset counter"
           onClick={() => onChange({ count: 0 })}
-          className="px-2.5 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-400"
+          className="px-2.5 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-400 disabled:opacity-50"
         >
           Reset
         </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -11,14 +11,16 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { BoardAnalytics, BoardTopoResult } from "../canvas/rust-parity";
+import type { BoardAnalytics, BoardTopoResult } from "../workers/spatial-client";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 
-interface BoardInsightsModalProps {
+export interface BoardInsightsModalProps {
   open: boolean;
   onClose: () => void;
   analytics: BoardAnalytics | null;
   topo: BoardTopoResult | null;
-  backend: "rust-wasm" | "ts-fallback";
+  backend?: "rust-wasm";
+  readOnly?: boolean;
   onResolveOverlaps: () => void;
   onAutoOrganize: () => void;
 }
@@ -28,10 +30,14 @@ export function BoardInsightsModal({
   onClose,
   analytics,
   topo,
-  backend,
+  backend = "rust-wasm",
+  readOnly = false,
   onResolveOverlaps,
   onAutoOrganize,
 }: BoardInsightsModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(Boolean(open && analytics), dialogRef, onClose);
+
   if (!open || !analytics) return null;
 
   return (
@@ -40,6 +46,10 @@ export function BoardInsightsModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="board-insights-title"
         className="w-full max-w-lg rounded-2xl border border-slate-700/80 bg-slate-900/95 shadow-2xl overflow-hidden text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
@@ -49,16 +59,19 @@ export function BoardInsightsModal({
               <Activity className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">ADHDboardV1 — Rust Board Insights</h2>
+              <h2 id="board-insights-title" className="text-sm font-bold text-white">
+                VeloCanvas — Board Insights
+              </h2>
               <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
                 <Cpu className="w-3 h-3 text-emerald-400" />
-                Engine: {backend === "rust-wasm" ? "Rust/WASM Native" : "Rust-Parity TS Worker"}
+                Engine: {backend === "rust-wasm" ? "Rust/WASM Native" : backend}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close Board Insights modal"
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
@@ -66,7 +79,6 @@ export function BoardInsightsModal({
         </div>
 
         <div className="p-5 space-y-4">
-          {/* Primary Metric Grid */}
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
               <div className="text-[11px] text-slate-400">Cards / Edges</div>
@@ -91,7 +103,6 @@ export function BoardInsightsModal({
             </div>
           </div>
 
-          {/* DAG & Graph Health */}
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-300 flex items-center gap-1.5">
@@ -114,7 +125,6 @@ export function BoardInsightsModal({
             </div>
           </div>
 
-          {/* Task Velocity */}
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-300">Task Velocity</span>
@@ -123,7 +133,14 @@ export function BoardInsightsModal({
                 {Math.round(analytics.completion_pct)}%)
               </span>
             </div>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              role="progressbar"
+              aria-valuenow={Math.round(analytics.completion_pct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Board task completion"
+              className="h-2 rounded-full bg-slate-800 overflow-hidden"
+            >
               <div
                 className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all"
                 style={{ width: `${Math.round(analytics.completion_pct)}%` }}
@@ -137,26 +154,27 @@ export function BoardInsightsModal({
             </div>
           </div>
 
-          {/* One-Click Rust Actions */}
           <div className="flex items-center gap-2.5 pt-1">
             <button
               type="button"
+              disabled={readOnly}
               onClick={() => {
                 onResolveOverlaps();
                 onClose();
               }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300 transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-amber-300 transition-colors"
             >
               <Layers className="w-3.5 h-3.5" />
-              Resolve Overlaps (Rust)
+              Resolve Overlaps (WASM)
             </button>
             <button
               type="button"
+              disabled={readOnly}
               onClick={() => {
                 onAutoOrganize();
                 onClose();
               }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-xs font-semibold text-slate-950 transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5" />
               Auto-Organize DAG

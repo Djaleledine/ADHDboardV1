@@ -1,83 +1,91 @@
-# Launching ADHDboardV1 Locally & Publishing to GitHub
+# Launching VeloCanvas Locally & Publishing to GitHub
 
-Follow this step-by-step guide to run **ADHDboardV1** on your machine and publish it cleanly to GitHub with automated Rust/WASM CI.
+Follow this guide to run **VeloCanvas** locally (including its mandatory Rust/WASM engine) and work with GitHub Actions CI.
 
 ---
 
 ## 1. Prerequisites
-- **Node.js 20+** (`node -v`)
-- **pnpm** (`npm install -g pnpm`)
-- **Git** (`git --version`)
-- **Optional (for native Rust/WASM speed)**:
-  - Rust toolchain via [rustup.rs](https://rustup.rs)
-  - `wasm-pack`: `cargo install wasm-pack`
-  - WebAssembly target: `rustup target add wasm32-unknown-unknown`
 
-> **Note:** ADHDboardV1 works out-of-the-box even if you skip Rust/WASM compilation—the worker automatically runs the 1:1 TypeScript parity engine (`rust-parity.ts`) until `apps/web/src/wasm/` is built.
+- **Node.js 22+** (`node -v`)
+- **pnpm 9.12+** (`corepack enable && corepack prepare pnpm@9.12.0 --activate`)
+- **Git** (`git --version`)
+- **Rust toolchain & `wasm-pack` (required for compiling `crates/canvas-core`)**:
+  - Install Rust via [rustup.rs](https://rustup.rs)
+  - Add WebAssembly target: `rustup target add wasm32-unknown-unknown`
+  - Install `wasm-pack`: `cargo install wasm-pack`
+
+> **Note:** VeloCanvas compiles its spatial, camera, layout, routing, workflow, search, and cue-matching engine to mandatory Rust/WASM under `apps/web/public/wasm/`. There is no TypeScript parity fallback.
 
 ---
 
 ## 2. Run Locally (Windows, macOS, Linux)
 
-### Step A — Unzip & Install Dependencies
+### Step A — Install Dependencies
 ```bash
-cd ADHDboardV1
 pnpm install
 ```
 
-### Step B — Build Rust/WASM Core (Recommended)
+### Step B — Build the Rust/WASM Core
 ```bash
 pnpm build:wasm
 ```
-*(Skip this step if you don't have Rust installed yet—you can compile it anytime later.)*
 
-### Step C — Verify Everything Passes
+### Step C — Run Tests & Typechecks
 ```bash
-node scripts/verify-core.mjs
+cargo test --manifest-path crates/canvas-core/Cargo.toml
+pnpm test
+pnpm typecheck
 ```
-You should see `=== ALL ADHDBOARDV1 CHECKS PASSED ===`.
 
-### Step D — Start the App + Live Sync Server
+### Step D — Start Web App + Sync Server
 ```bash
 pnpm dev
 ```
-This launches both services concurrently:
-- **Web & Mobile App**: `http://localhost:3000`
+This launches both local services:
+- **Web & Mobile PWA**: `http://localhost:3000`
 - **Multiplayer WebSocket Sync Server**: `http://localhost:4444` (health check: `http://localhost:4444/health`)
 
 #### Testing on Your Phone on the Same Wi-Fi
-1. Find your computer's local IP (`ipconfig` on Windows, `ifconfig` on macOS/Linux — e.g., `192.168.1.15`).
-2. Open `http://192.168.1.15:3000` on your phone browser.
-3. Tap **Add to Home Screen** to install ADHDboardV1 as a standalone offline PWA.
+1. Find your computer's local IP (e.g., `192.168.1.15`).
+2. Open `http://192.168.1.15:3000` on your phone browser and add it to your home screen as an offline PWA.
+3. Add that origin to `ALLOWED_ORIGINS` when connecting to the sync server.
 
 ---
 
-## 3. Push ADHDboardV1 to GitHub
+## 3. Running the Self-Hosted Appliance Locally
 
-### Step A — Create a New Empty Repository on GitHub
-1. Go to [github.com/new](https://github.com/new).
-2. Name it **`ADHDboardV1`** (leave "Add a README" and ".gitignore" unchecked since this project already includes them).
-3. Copy your repository URL (e.g., `https://github.com/<your-username>/ADHDboardV1.git`).
+To test the full PostgreSQL 16 + MinIO + Caddy + Sync Server + Web stack:
 
-### Step B — Initialize Git & Push
-Run these commands inside your `ADHDboardV1` folder:
 ```bash
-git init
-git branch -M main
-git add .
-git commit -m "feat: initial release of ADHDboardV1 (Rust-first infinite whiteboard)"
-git remote add origin https://github.com/<your-username>/ADHDboardV1.git
-git push -u origin main
+docker compose up -d
+./scripts/backup-appliance.sh --verify
 ```
 
-### Step C — Watch GitHub Actions Build Your Rust/WASM Automatically
-As soon as you push, open the **Actions** tab on GitHub. `.github/workflows/ci.yml` will automatically:
-1. Install Rust + `wasm32-unknown-unknown` + `wasm-pack`
-2. Run `cargo test` on all 11 Rust files in `crates/canvas-core`
-3. Compile the release WebAssembly bundle
-4. Run `node scripts/verify-core.mjs` and TypeScript checks
+To include Redis Pub/Sub for HA fanout testing:
+```bash
+docker compose --profile ha up -d
+```
 
 ---
 
-## 4. Go Live for Free & Share With Friends
-Once your repo is on GitHub, follow **`HOSTING_FREE.md`** to connect it to **Vercel** (frontend) + **Render** (free WebSocket sync server) in under 5 minutes.
+## 4. Publishing to GitHub & CI
+
+1. Push your branch to your GitHub repository:
+   ```bash
+   git add .
+   git commit -m "feat: VeloCanvas core release"
+   git push -u origin main
+   ```
+2. GitHub Actions (`.github/workflows/ci.yml`) validates:
+   - Rust unit tests & release WASM compilation (`crates/canvas-core`)
+   - TypeScript builds, linting, and Vitest unit/integration tests
+   - Core-without-`ee/` open-core isolation check
+   - Container build smoke & Helm chart validation (`helm lint` / `helm template`)
+
+---
+
+## 5. Next Steps
+
+- **[HOSTING_FREE.md](./HOSTING_FREE.md)** — Cloud starter (Vercel + Render), Docker Compose appliance, and Kubernetes Helm deployment.
+- **[GAME_CHANGERS.md](./GAME_CHANGERS.md)** — Positioning, workspace modes, Live Call Cue Deck, and B2B playbooks.
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Full technical architecture.

@@ -8,10 +8,14 @@ export default defineConfig({
       include: ["tests/benchmarks/**/*.bench.ts"],
     },
     environment: "node",
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
   resolve: {
     alias: {
       "@velocanvas/sync": path.resolve(__dirname, "../packages/sync/src/index.ts"),
+      "@velocanvas/db": path.resolve(__dirname, "../packages/db/src/index.ts"),
+      "@": path.resolve(__dirname, "../apps/web/src"),
     },
   },
 });

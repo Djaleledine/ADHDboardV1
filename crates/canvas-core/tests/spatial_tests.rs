@@ -259,8 +259,8 @@ fn test_rust_render_buffer_diff_and_data_flow() {
         &mut idx,
         SpatialDiffBatch {
             upserts: vec![
-                SpatialRect::new("n1".into(), 0.0, 0.0, 200.0, 100.0, 1),
-                SpatialRect::new("n2".into(), 300.0, 0.0, 200.0, 100.0, 2),
+                SpatialRect::new("n1".into(), 0.0, 0.0, 200.0, 100.0, 1).with_meta(2, 0x38BDF8),
+                SpatialRect::new("n2".into(), 300.0, 0.0, 200.0, 100.0, 2).with_meta(5, 0xF59E0B),
             ],
             removes: vec![],
         },
@@ -268,8 +268,12 @@ fn test_rust_render_buffer_diff_and_data_flow() {
     assert_eq!(summary.total_indexed, 2);
 
     let buf = build_render_buffer(&idx, -50.0, -50.0, 600.0, 200.0, 0.8);
-    assert_eq!(buf.len(), 12); // 2 nodes * stride 6
+    assert_eq!(buf.len(), 16); // 2 nodes * stride 8
     assert_eq!(buf[5], 0.0); // LOD 0 at zoom 0.8
+    assert_eq!(buf[6], 2.0); // node_type_id
+    assert_eq!(buf[7] as u32, 0x38BDF8); // color_packed exact in IEEE-754 f32
+    assert_eq!(buf[14], 5.0);
+    assert_eq!(buf[15] as u32, 0xF59E0B);
 
     let updates = propagate_data_flow(
         &[
@@ -303,4 +307,42 @@ fn test_rust_gamification_engine() {
     assert!(st.level >= 2);
     assert!(st.combo_multiplier >= 2.0);
     assert_eq!(st.unlocked_count, 6);
+}
+
+#[test]
+fn test_apply_spatial_diff_10k_incremental() {
+    use canvas_core::render_buf::{apply_spatial_diff, SpatialDiffBatch};
+
+    let mut idx = SpatialIndex::new();
+    let rects: Vec<SpatialRect> = (0..10_000)
+        .map(|i| {
+            let col = (i % 100) as f64;
+            let row = (i / 100) as f64;
+            SpatialRect::new(format!("node-{i}"), col * 320.0, row * 240.0, 260.0, 180.0, i as i32)
+                .with_meta((i % 9) as u32, 0x38BDF8)
+        })
+        .collect();
+    idx.bulk_load(rects);
+    assert_eq!(idx.len(), 10_000);
+
+    let upserts: Vec<SpatialRect> = (0..50)
+        .map(|i| {
+            SpatialRect::new(format!("node-{i}"), i as f64 * 10.0, 50.0, 260.0, 180.0, i as i32)
+                .with_meta(1, 0x10B981)
+        })
+        .collect();
+    let removes: Vec<String> = (100..110).map(|i| format!("node-{i}")).collect();
+
+    let start = Instant::now();
+    let summary = apply_spatial_diff(&mut idx, SpatialDiffBatch { upserts, removes });
+    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+
+    assert_eq!(summary.upserted, 50);
+    assert_eq!(summary.removed, 10);
+    assert_eq!(summary.total_indexed, 9_990);
+    let budget_ms = if cfg!(debug_assertions) { 20.0 } else { 5.0 };
+    assert!(
+        elapsed_ms < budget_ms,
+        "apply_spatial_diff(50 upserts + 10 removes on 10k) took {elapsed_ms:.2}ms (budget {budget_ms}ms)"
+    );
 }

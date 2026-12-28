@@ -21,9 +21,10 @@ import {
 } from "lucide-react";
 import type { AlignMode, DistributeAxis } from "../canvas/organize";
 
-interface InspectorProps {
+export interface InspectorProps {
   selectedNodes: CanvasNode[];
   selectedEdge: CanvasEdge | null;
+  readOnly?: boolean;
   onPatchNode: (id: string, patch: Partial<CanvasNode>) => void;
   onDeleteNodes: (ids: string[]) => void;
   onDuplicateNodes: (ids: string[]) => void;
@@ -50,6 +51,7 @@ const ANIM_OPTIONS: { id: EdgeAnimationStyle; label: string }[] = [
 export function Inspector({
   selectedNodes,
   selectedEdge,
+  readOnly = false,
   onPatchNode,
   onDeleteNodes,
   onDuplicateNodes,
@@ -64,7 +66,6 @@ export function Inspector({
 }: InspectorProps) {
   if (selectedNodes.length === 0 && !selectedEdge) return null;
 
-  // Edge / Arrow Inspector
   if (selectedEdge && selectedNodes.length === 0) {
     const arrowHead: ArrowHeadStyle = selectedEdge.arrowHead ?? "end";
     const strokeWidth = selectedEdge.strokeWidth ?? 2;
@@ -73,48 +74,57 @@ export function Inspector({
 
     return (
       <aside
+        role="region"
+        aria-label="Arrow inspector"
         onPointerDown={(e) => e.stopPropagation()}
         className="fixed right-3 top-20 z-40 w-72 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl p-4 text-slate-200 space-y-3.5 vc-animate-slide-right"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
           <span className="inline-flex items-center gap-2 text-xs font-semibold text-white">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
+            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
             Arrow Inspector
           </span>
-          <button
-            type="button"
-            onClick={() => onDeleteEdge(selectedEdge.id)}
-            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400"
-            title="Delete arrow"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              aria-label="Delete arrow"
+              onClick={() => onDeleteEdge(selectedEdge.id)}
+              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400"
+              title="Delete arrow"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          <label htmlFor="edge-label-input" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Label
           </label>
           <input
+            id="edge-label-input"
             type="text"
+            readOnly={readOnly}
+            disabled={readOnly}
             value={selectedEdge.label}
             onChange={(e) => onUpdateEdge({ ...selectedEdge, label: e.target.value })}
             placeholder="e.g. depends on..."
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500 disabled:opacity-60"
           />
         </div>
 
-        {/* Over-the-line Animation */}
         <div className="space-y-1.5">
           <label className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            <Sparkles className="w-3 h-3 text-violet-400" />
+            <Sparkles className="w-3 h-3 text-violet-400" aria-hidden="true" />
             Line Animation
           </label>
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Line animation">
             {ANIM_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
+                disabled={readOnly}
+                aria-pressed={animStyle === opt.id}
                 onClick={() =>
                   onUpdateEdge({
                     ...selectedEdge,
@@ -122,7 +132,7 @@ export function Inspector({
                     animated: opt.id !== "none",
                   })
                 }
-                className={`py-1.5 rounded-lg text-[10px] font-semibold border transition-colors ${
+                className={`py-1.5 rounded-lg text-[10px] font-semibold border transition-colors disabled:opacity-50 ${
                   animStyle === opt.id
                     ? "bg-violet-500/20 border-violet-400 text-violet-200"
                     : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
@@ -138,13 +148,15 @@ export function Inspector({
           <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Path Style
           </label>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-3 gap-1" role="group" aria-label="Path style">
             {(["orthogonal", "curved", "straight"] as const).map((style) => (
               <button
                 key={style}
                 type="button"
+                disabled={readOnly}
+                aria-pressed={selectedEdge.style === style}
                 onClick={() => onUpdateEdge({ ...selectedEdge, style })}
-                className={`py-1.5 rounded-lg text-[10px] font-semibold capitalize border ${
+                className={`py-1.5 rounded-lg text-[10px] font-semibold capitalize border disabled:opacity-50 ${
                   selectedEdge.style === style
                     ? "bg-sky-500/20 border-sky-400 text-sky-300"
                     : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
@@ -160,7 +172,7 @@ export function Inspector({
           <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Arrowhead
           </label>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-3 gap-1" role="group" aria-label="Arrowhead style">
             {(
               [
                 { id: "end", label: "End →" },
@@ -171,8 +183,10 @@ export function Inspector({
               <button
                 key={opt.id}
                 type="button"
+                disabled={readOnly}
+                aria-pressed={arrowHead === opt.id}
                 onClick={() => onUpdateEdge({ ...selectedEdge, arrowHead: opt.id })}
-                className={`py-1.5 rounded-lg text-[10px] font-semibold border ${
+                className={`py-1.5 rounded-lg text-[10px] font-semibold border disabled:opacity-50 ${
                   arrowHead === opt.id
                     ? "bg-sky-500/20 border-sky-400 text-sky-300"
                     : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
@@ -187,8 +201,10 @@ export function Inspector({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
+            disabled={readOnly}
+            aria-pressed={selectedEdge.dashed}
             onClick={() => onUpdateEdge({ ...selectedEdge, dashed: !selectedEdge.dashed })}
-            className={`py-1.5 rounded-xl text-[11px] font-medium border ${
+            className={`py-1.5 rounded-xl text-[11px] font-medium border disabled:opacity-50 ${
               selectedEdge.dashed
                 ? "bg-sky-500/20 border-sky-400 text-sky-300"
                 : "bg-slate-950 border-slate-800 text-slate-300"
@@ -198,6 +214,7 @@ export function Inspector({
           </button>
           <button
             type="button"
+            disabled={readOnly}
             onClick={() =>
               onUpdateEdge({
                 ...selectedEdge,
@@ -207,9 +224,9 @@ export function Inspector({
                 toSide: selectedEdge.fromSide,
               })
             }
-            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-medium bg-slate-950 border border-slate-800 text-slate-300 hover:text-white"
+            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-medium bg-slate-950 border border-slate-800 text-slate-300 hover:text-white disabled:opacity-50"
           >
-            <ArrowLeftRight className="w-3 h-3" />
+            <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
             Reverse
           </button>
         </div>
@@ -218,13 +235,15 @@ export function Inspector({
           <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Thickness
           </label>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-3 gap-1" role="group" aria-label="Arrow thickness">
             {[2, 3, 4].map((w) => (
               <button
                 key={w}
                 type="button"
+                disabled={readOnly}
+                aria-pressed={strokeWidth === w}
                 onClick={() => onUpdateEdge({ ...selectedEdge, strokeWidth: w })}
-                className={`py-1 rounded-lg text-[10px] font-mono border ${
+                className={`py-1 rounded-lg text-[10px] font-mono border disabled:opacity-50 ${
                   strokeWidth === w
                     ? "bg-sky-500/20 border-sky-400 text-sky-300"
                     : "bg-slate-950 border-slate-800 text-slate-400"
@@ -240,14 +259,17 @@ export function Inspector({
           <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Color
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" role="group" aria-label="Arrow color">
             {ARROW_COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
+                disabled={readOnly}
+                aria-pressed={selectedEdge.color === c}
+                aria-label={`Set arrow color ${c}`}
                 onClick={() => onUpdateEdge({ ...selectedEdge, color: c })}
                 style={{ backgroundColor: c }}
-                className={`w-5 h-5 rounded-full border-2 ${
+                className={`w-5 h-5 rounded-full border-2 disabled:opacity-50 ${
                   selectedEdge.color === c ? "border-white scale-110" : "border-slate-900"
                 }`}
               />
@@ -263,44 +285,49 @@ export function Inspector({
 
   return (
     <aside
+      role="region"
+      aria-label="Selection inspector"
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed right-3 top-20 z-40 w-72 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl p-4 text-slate-200 space-y-3.5 vc-animate-slide-right"
     >
       <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
         <span className="inline-flex items-center gap-2 text-xs font-semibold text-white">
-          <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
+          <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
           {selectedNodes.length === 1
             ? `${primary.type.toUpperCase()} Inspector`
             : `${selectedNodes.length} Selected`}
         </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onDuplicateNodes(ids)}
-            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white"
-            title="Duplicate (Cmd/Ctrl+D)"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeleteNodes(ids)}
-            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400"
-            title="Delete selected"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Duplicate selected cards"
+              onClick={() => onDuplicateNodes(ids)}
+              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-white"
+              title="Duplicate (Cmd/Ctrl+D)"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Delete selected cards"
+              onClick={() => onDeleteNodes(ids)}
+              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400"
+              title="Delete selected"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Multi-Select Organize Tools */}
-      {selectedNodes.length >= 2 && (
+      {selectedNodes.length >= 2 && !readOnly && (
         <div className="space-y-3">
           <div className="space-y-1.5">
             <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Align
             </label>
-            <div className="grid grid-cols-6 gap-1">
+            <div className="grid grid-cols-6 gap-1" role="group" aria-label="Align selected nodes">
               {(
                 [
                   { mode: "left", icon: AlignStartVertical, title: "Align Left" },
@@ -314,6 +341,7 @@ export function Inspector({
                 <button
                   key={mode}
                   type="button"
+                  aria-label={title}
                   onClick={() => onAlign(mode)}
                   title={title}
                   className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:border-sky-400 text-slate-300 hover:text-white flex items-center justify-center"
@@ -335,7 +363,7 @@ export function Inspector({
                   onClick={() => onDistribute("horizontal")}
                   className="inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-400 text-[11px] text-slate-200"
                 >
-                  <MoveHorizontal className="w-3.5 h-3.5 text-sky-400" />
+                  <MoveHorizontal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
                   Horizontal
                 </button>
                 <button
@@ -343,7 +371,7 @@ export function Inspector({
                   onClick={() => onDistribute("vertical")}
                   className="inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-400 text-[11px] text-slate-200"
                 >
-                  <ArrowUpDown className="w-3.5 h-3.5 text-sky-400" />
+                  <ArrowUpDown className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
                   Vertical
                 </button>
               </div>
@@ -356,15 +384,15 @@ export function Inspector({
               onClick={onAutoArrange}
               className="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[11px] font-semibold text-sky-300"
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              Rust DAG
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+              WASM DAG
             </button>
             <button
               type="button"
               onClick={onWrapInFrame}
               className="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-[11px] font-semibold text-violet-300"
             >
-              <Frame className="w-3.5 h-3.5" />
+              <Frame className="w-3.5 h-3.5" aria-hidden="true" />
               Wrap Frame
             </button>
           </div>
@@ -374,68 +402,94 @@ export function Inspector({
       {selectedNodes.length === 1 && (
         <>
           <div className="space-y-1.5">
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <label htmlFor="node-title-input" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Title
             </label>
             <input
+              id="node-title-input"
               type="text"
+              readOnly={readOnly}
+              disabled={readOnly}
               value={primary.title}
               onChange={(e) => onPatchNode(primary.id, { title: e.target.value })}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500 disabled:opacity-60"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] uppercase tracking-wider text-slate-400">X</label>
+              <label htmlFor="node-x-input" className="text-[10px] uppercase tracking-wider text-slate-400">
+                X
+              </label>
               <input
+                id="node-x-input"
                 type="number"
+                readOnly={readOnly}
+                disabled={readOnly}
                 value={Math.round(primary.x)}
                 onChange={(e) => onPatchNode(primary.id, { x: Number(e.target.value) })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono disabled:opacity-60"
               />
             </div>
             <div>
-              <label className="text-[10px] uppercase tracking-wider text-slate-400">Y</label>
+              <label htmlFor="node-y-input" className="text-[10px] uppercase tracking-wider text-slate-400">
+                Y
+              </label>
               <input
+                id="node-y-input"
                 type="number"
+                readOnly={readOnly}
+                disabled={readOnly}
                 value={Math.round(primary.y)}
                 onChange={(e) => onPatchNode(primary.id, { y: Number(e.target.value) })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono disabled:opacity-60"
               />
             </div>
             <div>
-              <label className="text-[10px] uppercase tracking-wider text-slate-400">Width</label>
+              <label htmlFor="node-w-input" className="text-[10px] uppercase tracking-wider text-slate-400">
+                Width
+              </label>
               <input
+                id="node-w-input"
                 type="number"
                 min={140}
+                readOnly={readOnly}
+                disabled={readOnly}
                 value={Math.round(primary.width)}
                 onChange={(e) =>
                   onPatchNode(primary.id, { width: Math.max(140, Number(e.target.value)) })
                 }
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono disabled:opacity-60"
               />
             </div>
             <div>
-              <label className="text-[10px] uppercase tracking-wider text-slate-400">Height</label>
+              <label htmlFor="node-h-input" className="text-[10px] uppercase tracking-wider text-slate-400">
+                Height
+              </label>
               <input
+                id="node-h-input"
                 type="number"
                 min={100}
+                readOnly={readOnly}
+                disabled={readOnly}
                 value={Math.round(primary.height)}
                 onChange={(e) =>
                   onPatchNode(primary.id, { height: Math.max(100, Number(e.target.value)) })
                 }
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono disabled:opacity-60"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <label htmlFor="node-tags-input" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Tags (comma separated)
             </label>
             <input
+              id="node-tags-input"
               type="text"
+              readOnly={readOnly}
+              disabled={readOnly}
               value={primary.tags.join(", ")}
               onChange={(e) =>
                 onPatchNode(primary.id, {
@@ -445,7 +499,7 @@ export function Inspector({
                     .filter(Boolean),
                 })
               }
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 outline-none"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-60"
             />
           </div>
 
@@ -454,14 +508,17 @@ export function Inspector({
               <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Color
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" role="group" aria-label="Sticky note color">
                 {STICKY_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
+                    disabled={readOnly}
+                    aria-pressed={primary.color === c}
+                    aria-label={`Set color ${c}`}
                     onClick={() => onPatchNode(primary.id, { color: c })}
                     style={{ backgroundColor: c }}
-                    className={`w-5 h-5 rounded-full border-2 ${
+                    className={`w-5 h-5 rounded-full border-2 disabled:opacity-50 ${
                       primary.color === c ? "border-white scale-110" : "border-slate-900"
                     }`}
                   />
@@ -470,22 +527,24 @@ export function Inspector({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={() => onBringToFront(primary.id)}
-              className="py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-400 text-[11px] text-slate-300"
-            >
-              Bring Front
-            </button>
-            <button
-              type="button"
-              onClick={() => onSendToBack(primary.id)}
-              className="py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-400 text-[11px] text-slate-300"
-            >
-              Send Back
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => onBringToFront(primary.id)}
+                className="py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-400 text-[11px] text-slate-300"
+              >
+                Bring Front
+              </button>
+              <button
+                type="button"
+                onClick={() => onSendToBack(primary.id)}
+                className="py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-sky-400 text-[11px] text-slate-300"
+              >
+                Send Back
+              </button>
+            </div>
+          )}
         </>
       )}
     </aside>

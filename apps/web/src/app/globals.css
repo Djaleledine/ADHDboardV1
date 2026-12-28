@@ -10,6 +10,8 @@
   --os-text: #f8fafc;
   --os-muted: #94a3b8;
   --os-dot: rgba(148, 163, 184, 0.22);
+  --vc-focus-ring: #38bdf8;
+  --vc-focus-ring-offset: #090d16;
 }
 
 html.light {
@@ -20,6 +22,8 @@ html.light {
   --os-text: #0f172a;
   --os-muted: #475569;
   --os-dot: rgba(100, 116, 139, 0.26);
+  --vc-focus-ring: #0284c7;
+  --vc-focus-ring-offset: #f1f5f9;
 }
 
 html,
@@ -31,6 +35,24 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   transition: background-color 220ms ease, color 220ms ease;
+}
+
+/* Allow natural vertical scrolling on the Workspace Hub landing page */
+html:has(.vc-hub-scroll),
+body:has(.vc-hub-scroll) {
+  overflow-y: auto;
+}
+
+/* High-contrast WCAG 2.1 AA keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--vc-focus-ring);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role="tab"]:focus:not(:focus-visible) {
+  outline: none;
 }
 
 /* Spatial OS Adaptive Glass & Surface Tokens */
@@ -87,7 +109,7 @@ html.light .os-divider {
   background-color: rgba(203, 213, 225, 0.85) !important;
 }
 
-/* GSAP-inspired spring entrance & micro-interaction animations */
+/* GPU-composited spring & cue entrance animations (transform + opacity only) */
 @keyframes vc-pop-in {
   0% {
     opacity: 0;
@@ -103,36 +125,58 @@ html.light .os-divider {
   }
 }
 
-@keyframes vc-slide-left {
+@keyframes vc-cue-enter {
   0% {
     opacity: 0;
-    transform: translateX(-20px) scale(0.98);
+    transform: translate3d(16px, 0, 0) scale(0.985);
   }
   100% {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vc-cue-enter-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vc-slide-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-20px, 0, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes vc-slide-right {
   0% {
     opacity: 0;
-    transform: translateX(20px) scale(0.98);
+    transform: translate3d(20px, 0, 0) scale(0.98);
   }
   100% {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes vc-slide-up {
   0% {
     opacity: 0;
-    transform: translateY(18px) scale(0.97);
+    transform: translate3d(0, 18px, 0) scale(0.97);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -159,6 +203,16 @@ html.light .os-divider {
   animation: vc-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.vc-cue-enter {
+  animation: vc-cue-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.vc-cue-enter-prev {
+  animation: vc-cue-enter-left 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 .vc-animate-slide-left {
   animation: vc-slide-left 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -173,6 +227,47 @@ html.light .os-divider {
 
 .vc-xp-float {
   animation: xp-float 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Low-Power Mode (4 GB Chromebooks / budget laptops): zero blur, zero animations, solid surfaces */
+html.low-power *,
+html.low-power *::before,
+html.low-power *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.low-power .os-glass,
+html.low-power .os-popover {
+  background: var(--os-surface-solid) !important;
+}
+
+html.low-power .vc-cue-enter,
+html.low-power .vc-cue-enter-prev {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+/* Respect OS-level reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .vc-cue-enter,
+  .vc-cue-enter-prev {
+    animation: none !important;
+    will-change: auto !important;
+  }
 }
 
 /* Custom OS scrollbars */

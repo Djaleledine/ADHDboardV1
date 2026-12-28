@@ -10,6 +10,10 @@ pub struct SpatialRect {
     pub max_x: f64,
     pub max_y: f64,
     pub z_index: i32,
+    #[serde(default)]
+    pub node_type_id: u32,
+    #[serde(default)]
+    pub color_packed: u32,
 }
 
 impl SpatialRect {
@@ -25,7 +29,15 @@ impl SpatialRect {
             max_x,
             max_y,
             z_index,
+            node_type_id: 0,
+            color_packed: 0,
         }
+    }
+
+    pub fn with_meta(mut self, node_type_id: u32, color_packed: u32) -> Self {
+        self.node_type_id = node_type_id;
+        self.color_packed = color_packed;
+        self
     }
 
     pub fn contains_point(&self, px: f64, py: f64) -> bool {

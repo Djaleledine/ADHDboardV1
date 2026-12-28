@@ -1,11 +1,19 @@
 services:
   - type: web
-    name: adhdboard-sync-server
+    name: velocanvas-sync-server
     runtime: docker
     dockerfilePath: ./apps/sync-server/Dockerfile
     dockerContext: .
     plan: free
     healthCheckPath: /health
+    # NOTE: Render's `free` plan uses an ephemeral filesystem — rooms and blobs
+    # are wiped on restart/redeploy. For durable single-node persistence on
+    # Render, upgrade to `starter` (or higher) and attach a persistent disk:
+    # disk:
+    #   name: velocanvas-data
+    #   mountPath: /data
+    #   sizeGB: 10
+    # Or set STORAGE_BACKEND=postgres with DATABASE_URL and BLOB_BACKEND=s3.
     envVars:
       - key: NODE_ENV
         value: production
@@ -15,5 +23,13 @@ services:
         value: 10000
       - key: DATA_DIR
         value: /data
+      - key: STORAGE_BACKEND
+        value: disk
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: TICKET_SECRET
+        generateValue: true
+      - key: ALLOW_ANONYMOUS_ROOMS
+        value: "false"
       - key: MAX_BLOB_BYTES
         value: 52428800

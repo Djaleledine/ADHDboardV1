@@ -35,13 +35,17 @@ pub fn apply_spatial_diff(spatial: &mut SpatialIndex, batch: SpatialDiffBatch) -
     }
 }
 
+pub const RENDER_BUF_STRIDE: usize = 8;
+
 /// Queries the R-Tree viewport and packs all visible rectangles into a flat Float32Array-ready
-/// command buffer with stride 6: `[x, y, width, height, z_index, lod_level]`.
+/// command buffer with stride 8: `[x, y, width, height, z_index, lod_level, node_type_id, color_packed]`.
 ///
 /// LOD levels:
 /// - `0.0`: Full detail (`zoom >= 0.45`)
 /// - `1.0`: Simplified card (`0.22 <= zoom < 0.45`)
 /// - `2.0`: Color block / heatmap LOD (`zoom < 0.22`)
+///
+/// `color_packed` is masked to 24-bit RGB (`0x00RRGGBB`), which is represented exactly in IEEE-754 `f32`.
 pub fn build_render_buffer(
     spatial: &SpatialIndex,
     min_x: f64,
@@ -61,7 +65,7 @@ pub fn build_render_buffer(
         0.0
     };
 
-    let mut buf = Vec::with_capacity(visible.len() * 6);
+    let mut buf = Vec::with_capacity(visible.len() * RENDER_BUF_STRIDE);
     for r in visible {
         buf.push(r.min_x as f32);
         buf.push(r.min_y as f32);
@@ -69,6 +73,8 @@ pub fn build_render_buffer(
         buf.push((r.max_y - r.min_y) as f32);
         buf.push(r.z_index as f32);
         buf.push(lod);
+        buf.push(r.node_type_id as f32);
+        buf.push((r.color_packed & 0x00FF_FFFF) as f32);
     }
     buf
 }

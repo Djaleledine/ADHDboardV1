@@ -1,0 +1,15 @@
+apiVersion: v2
+name: velocanvas
+description: VeloCanvas — Local-first Rust/WASM infinite canvas, Live Call Cue Deck, and multiplayer Yjs sync cluster
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://github.com/Djaleledine/ADHDboardV1
+keywords:
+  - velocanvas
+  - whiteboard
+  - crdt
+  - yjs
+  - collaboration
+maintainers:
+  - name: VeloCanvas Contributors

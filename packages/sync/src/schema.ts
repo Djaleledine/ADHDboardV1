@@ -1,3 +1,165 @@
+export const CRDT_SCHEMA_VERSION = 2;
+
+export type CompanySegment =
+  | "sales"
+  | "engineering"
+  | "product_ops"
+  | "agencies"
+  | "regulated_enterprise";
+
+export type CueTriggerType = "keyword" | "time" | "both";
+
+export type CueVisibility = "team" | "private";
+
+export type CueAction =
+  | "switch_card"
+  | "queue_up_next"
+  | "highlight_node"
+  | "show_private_note";
+
+export interface CallCueRule {
+  id: string;
+  label: string;
+  targetNodeId: string;
+  visibility: CueVisibility;
+  triggerType: CueTriggerType;
+  action?: CueAction;
+  phrases: string[];
+  synonyms: string[];
+  triggerAtSec: number | null;
+  priority: number;
+  cooldownMs: number;
+  autoSwitch: boolean;
+  enabled: boolean;
+  privateNotes?: string;
+  createdBy: string;
+  updatedAt: number;
+}
+
+export interface CueQueueItem {
+  ruleId: string;
+  targetNodeId: string;
+  label: string;
+  reason: string;
+  score: number;
+  matchedPhrase?: string;
+  triggeredAtMs: number;
+}
+
+export interface CueRuleStoreAdapter {
+  list(roomId: string, userId: string): Promise<CallCueRule[]>;
+  upsert(roomId: string, userId: string, rule: CallCueRule): Promise<void>;
+  remove(roomId: string, userId: string, ruleId: string): Promise<void>;
+  clear(roomId: string, userId: string): Promise<void>;
+}
+
+const VALID_CUE_VISIBILITIES: ReadonlySet<string> = new Set<CueVisibility>(["team", "private"]);
+const VALID_CUE_TRIGGERS: ReadonlySet<string> = new Set<CueTriggerType>(["keyword", "time", "both"]);
+const VALID_CUE_ACTIONS: ReadonlySet<string> = new Set<CueAction>([
+  "switch_card",
+  "queue_up_next",
+  "highlight_node",
+  "show_private_note",
+]);
+
+function normalizePhraseList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/**
+ * Validates and normalizes an untrusted or LLM-generated `CallCueRule`.
+ * Clamps priority to [-100, 100], cooldownMs >= 500, and rejects missing targetNodeId.
+ */
+export function validateCueRule(raw: unknown): CallCueRule | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const targetNodeId = typeof obj.targetNodeId === "string" ? obj.targetNodeId.trim() : "";
+  if (!targetNodeId) return null;
+
+  const id =
+    typeof obj.id === "string" && obj.id.trim().length > 0
+      ? obj.id.trim()
+      : `cue-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const label =
+    typeof obj.label === "string" && obj.label.trim().length > 0
+      ? obj.label.trim().slice(0, 120)
+      : "Cue Rule";
+  const visibility: CueVisibility =
+    typeof obj.visibility === "string" && VALID_CUE_VISIBILITIES.has(obj.visibility)
+      ? (obj.visibility as CueVisibility)
+      : "team";
+  const triggerType: CueTriggerType =
+    typeof obj.triggerType === "string" && VALID_CUE_TRIGGERS.has(obj.triggerType)
+      ? (obj.triggerType as CueTriggerType)
+      : "keyword";
+  const action: CueAction | undefined =
+    typeof obj.action === "string" && VALID_CUE_ACTIONS.has(obj.action)
+      ? (obj.action as CueAction)
+      : undefined;
+
+  const phrases = normalizePhraseList(obj.phrases);
+  const synonyms = normalizePhraseList(obj.synonyms);
+
+  let triggerAtSec: number | null = null;
+  if (typeof obj.triggerAtSec === "number" && Number.isFinite(obj.triggerAtSec)) {
+    triggerAtSec = Math.max(0, Math.floor(obj.triggerAtSec));
+  }
+
+  const rawPriority = typeof obj.priority === "number" && Number.isFinite(obj.priority) ? obj.priority : 0;
+  const priority = Math.max(-100, Math.min(100, Math.round(rawPriority)));
+
+  const rawCooldown =
+    typeof obj.cooldownMs === "number" && Number.isFinite(obj.cooldownMs) ? obj.cooldownMs : 5000;
+  const cooldownMs = Math.max(500, Math.round(rawCooldown));
+
+  const autoSwitch = typeof obj.autoSwitch === "boolean" ? obj.autoSwitch : true;
+  const enabled = typeof obj.enabled === "boolean" ? obj.enabled : true;
+  const createdBy =
+    typeof obj.createdBy === "string" && obj.createdBy.trim().length > 0
+      ? obj.createdBy.trim()
+      : "local";
+  const updatedAt =
+    typeof obj.updatedAt === "number" && Number.isFinite(obj.updatedAt) ? obj.updatedAt : Date.now();
+
+  const rule: CallCueRule = {
+    id,
+    label,
+    targetNodeId,
+    visibility,
+    triggerType,
+    phrases,
+    synonyms,
+    triggerAtSec,
+    priority,
+    cooldownMs,
+    autoSwitch,
+    enabled,
+    createdBy,
+    updatedAt,
+  };
+  if (action !== undefined) {
+    rule.action = action;
+  }
+  if (typeof obj.privateNotes === "string" && obj.privateNotes.length > 0) {
+    rule.privateNotes = obj.privateNotes;
+  }
+  return rule;
+}
+
 export type NodeType =
   | "sticky"
   | "markdown"
@@ -25,6 +187,89 @@ export interface NodeComment {
   text: string;
   createdAt: number;
   resolved?: boolean;
+  parentId?: string;
+  authorUserId?: string;
+  mentions?: string[];
+  updatedAt?: number;
+}
+
+export interface CommentThread {
+  root: NodeComment;
+  replies: NodeComment[];
+}
+
+/**
+ * Extracts unique `@mention` handles from comment text (excluding email addresses).
+ */
+export function extractMentions(text: string): string[] {
+  if (!text) return [];
+  const matches = text.matchAll(/(^|[^\w@])@([a-zA-Z0-9][a-zA-Z0-9._-]*)/g);
+  const seen = new Set<string>();
+  const mentions: string[] = [];
+  for (const match of matches) {
+    const raw = match[2];
+    if (!raw) continue;
+    const cleaned = raw.replace(/[.,;:!?)]+$/, "");
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      mentions.push(cleaned);
+    }
+  }
+  return mentions;
+}
+
+/**
+ * Groups flat `NodeComment[]` into top-level thread roots and chronologically sorted replies.
+ * Replies referencing another reply are attached under the thread's top-level ancestor.
+ */
+export function groupCommentThreads(comments: NodeComment[]): CommentThread[] {
+  const byId = new Map<string, NodeComment>();
+  for (const c of comments) {
+    byId.set(c.id, c);
+  }
+
+  const resolveRootId = (comment: NodeComment): string => {
+    const visited = new Set<string>([comment.id]);
+    let current = comment;
+    while (current.parentId && byId.has(current.parentId) && !visited.has(current.parentId)) {
+      visited.add(current.parentId);
+      current = byId.get(current.parentId)!;
+    }
+    return current.id;
+  };
+
+  const roots: NodeComment[] = [];
+  const repliesByRoot = new Map<string, NodeComment[]>();
+
+  for (const comment of comments) {
+    if (!comment.parentId || !byId.has(comment.parentId)) {
+      roots.push(comment);
+      if (!repliesByRoot.has(comment.id)) {
+        repliesByRoot.set(comment.id, []);
+      }
+      continue;
+    }
+    const rootId = resolveRootId(comment);
+    if (rootId === comment.id) {
+      roots.push(comment);
+      if (!repliesByRoot.has(comment.id)) {
+        repliesByRoot.set(comment.id, []);
+      }
+    } else {
+      const list = repliesByRoot.get(rootId) ?? [];
+      list.push(comment);
+      repliesByRoot.set(rootId, list);
+    }
+  }
+
+  roots.sort((a, b) => a.createdAt - b.createdAt);
+  return roots.map((root) => {
+    const replies = repliesByRoot.get(root.id) ?? [];
+    replies.sort((a, b) => a.createdAt - b.createdAt);
+    return { root, replies };
+  });
 }
 
 export interface BaseNode {

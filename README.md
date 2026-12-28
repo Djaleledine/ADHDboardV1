@@ -1,53 +1,85 @@
-# ADHDboardV1 — Rust-First 60 FPS Infinite Whiteboard & Hyperfocus Studio
+# VeloCanvas — Local-First Rust/WASM Infinite Canvas & Live Meeting OS
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust/WASM Core](https://img.shields.io/badge/Core-Rust%20%2F%20WASM-orange?logo=rust)](crates/canvas-core)
-[![Local-First CRDT](https://img.shields.io/badge/Sync-Yjs%20CRDT%20%2B%20IndexedDB-38bdf8)](packages/sync)
-[![Offline PWA](https://img.shields.io/badge/Mobile-Offline%20PWA%20%2B%20Voice-10b981)](apps/web/public/manifest.json)
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-8b5cf6)](.github/workflows/ci.yml)
+[![Local-First CRDT](https://img.shields.io/badge/Sync-Yjs%20CRDT%20v2%20%2B%20IndexedDB-38bdf8)](packages/sync)
+[![Self-Hosted](https://img.shields.io/badge/Deploy-Docker%20Compose%20%2B%20Helm-10b981)](docker-compose.yml)
 
-**Think spatially. Stay in flow. Never lose a thought.**
+**Think spatially. Stay in flow. Run live calls from your canvas.**
 
-**ADHDboardV1** is a blazing-fast, local-first multiplayer infinite whiteboard engineered with a **Rust/WebAssembly spatial core**, **1-click Hyperfocus Pomodoro mode**, **mobile Voice-to-Card capture**, **live data-flow arrows**, and **true offline PWA sync**.
+**VeloCanvas** is an open-core, local-first multiplayer infinite whiteboard built on a **mandatory Rust/WebAssembly engine**, **nested Yjs CRDT v2 sync**, **workspace modes** (including a respectful, distraction-free **Focus / ADHD Mode** toggle), **5 Company-Type Tabs**, and a deterministic **Live Call Cue Deck**—engineered to stay responsive on modest hardware (including 4 GB RAM Chromebooks and VDI sessions).
 
-> **New here?** Read **[LAUNCH_AND_GITHUB.md](./LAUNCH_AND_GITHUB.md)** to run locally & push to GitHub, **[HOSTING_FREE.md](./HOSTING_FREE.md)** to host free with friends, and **[PRODUCT_PITCH.md](./PRODUCT_PITCH.md)** for the full positioning & launch kit.
+> **Positioning & Transparency:** Read **[GAME_CHANGERS.md](./GAME_CHANGERS.md)** for competitive differentiation, milestone transparency, and B2B playbooks.
 
 ---
 
-## Why ADHDboardV1?
-- **Instant Brain Dump → Instant Order**: Drop sticky notes, checklists, Kanban boards, code cells, PDFs, or videos anywhere—then hit **Rust DAG Auto-Organize** or **Resolve Overlaps** to spring-glide chaos into structure.
-- **1-Click Hyperfocus Mode**: Hide every distracting toolbar and lock onto your active card with a floating 25-minute Pomodoro sprint timer.
-- **Mobile Companion Built for Speed**: Install on your phone as an offline PWA with **Voice-to-Card dictation**, **Swipe-to-Complete tasks**, **Rust Smart Sketch Pad** (draw shapes with your finger → convert to board cards), and two-finger pinch-zoom + 2-finger tap Undo.
-- **Live Data-Flow Workflows**: Connect Checklists, Counters, and scientific Rust-parsed Calculators with animated arrows (`flow`, `pulse`, `spark`) and propagate live numbers across your board automatically.
-- **Multiplayer Without Friction**: Live cursors, **Follow Me** peer spotlight, threaded `@mention` comments, Time-Travel checkpoints, `?mode=view` read-only share links, optional room passcodes, and WebSocket rate-limiting.
+## Core Capabilities
+
+- **Mandatory Rust/WASM Spatial Core (`crates/canvas-core`)**: All R-Tree culling, incremental spatial diffs, stride-8 render buffers, camera/Follow-Me math, DAG auto-layout, orthogonal routing, ink smoothing, hybrid BM25+vector search, workflow math, and cue matching execute in compiled Rust/WASM inside a dedicated Web Worker—with zero duplicated TypeScript fallback engines.
+- **Workspace Modes & Low-Power Toggle**:
+  - **Corporate Mode**: Clean spatial collaboration toolbar with minimal visual noise.
+  - **Focus / ADHD Mode**: First-class distraction-reduction toggle that dims peripheral cards, locks focus onto the active task, and offers a Pomodoro sprint timer with optional XP HUD.
+  - **Meeting Mode**: Activates the Live Call Cue Deck, docked Call Bar, and presenter quick-switch controls.
+  - **Low-Power Mode**: Auto-detects constrained devices (`hardwareConcurrency <= 4`, `deviceMemory <= 4`, or sustained >20 ms frames), caps DPR at `1.0`, lowers mounted DOM cap (`120 -> 40`), and disables blur/spring animations.
+- **5 Company-Type Tabs**: Tailored starter templates, toolbar ordering, and cue-pack defaults for **Sales**, **Engineering**, **Product Ops**, **Agencies**, and **Regulated Enterprise**.
+- **Live Call Cue Deck (Bot-Free)**: Deterministic Rust/WASM keyword, synonym, and elapsed-call timer triggers (`cue_engine.rs`) with:
+  - GPU-composited **Cue Stage**, quick switcher (`1–9`, `←/→`), and Pin / `"Up Next"` anti-interruption queuing.
+  - **Screen-share-safe Private Pop-Out HUD** (`Document Picture-in-Picture` with popup fallback); private battlecards stay strictly in per-user storage and never enter shared Yjs CRDT rooms.
+  - Pluggable transcript sources including local mic, BYOK streaming STT, dry-run simulator, and a lightweight **Manifest V3 Chrome Extension** (`apps/caption-extension/`) reading Google Meet and Microsoft Teams live captions without meeting bots.
+- **Hardened Multiplayer & Self-Hosting**:
+  - Signed short-lived WebSocket tickets (no `?pass=` or `?mode=view` bypasses), `ALLOWED_ORIGINS` validation, server-side RBAC enforcement (`owner`, `admin`, `editor`, `commenter`, `viewer`), and revocable expiring viewer `?share=` links.
+  - Content-addressed blob storage with magic-byte MIME verification, streaming SHA-256, `X-Content-Type-Options: nosniff`, and attachment disposition.
+  - Self-hosted Docker Compose appliance (`docker-compose.yml` with Caddy, Nginx config, PostgreSQL 16, MinIO, optional Redis HA profile) and Kubernetes Helm v2 chart (`deploy/helm/velocanvas/`).
+
+> **Security Note:** Cryptographic end-to-end encryption (E2EE) is currently deferred and is **not** claimed. No SOC 2 or ISO 27001 certification is claimed prior to independent audit.
 
 ---
 
 ## Rust-First Engine (`crates/canvas-core`)
-All heavy geometry, layout, gesture, math, analytics, and render-buffer work lives in Rust/WASM inside a dedicated Web Worker (with automatic 1:1 TypeScript parity if WASM isn't pre-compiled):
 
 | Rust Module | Responsibility |
 | :--- | :--- |
-| `rtree.rs` | `rstar` 2D R-Tree spatial index (`0.09ms` culling across 10,000 nodes) |
-| `render_buf.rs` | Flat `Float32Array` stride-6 render command buffer + $O(k \log n)$ incremental R-Tree diffing |
-| `geometry.rs` | Obstacle-aware orthogonal connector routing + single-call batch routing |
-| `layout.rs` | Arrow- & label-aware DAG auto-organize, align/distribute, and magnetic smart snap guides |
-| `workflow.rs` | Sandboxed recursive-descent math parser (zero `eval`), critical-path DAG stats, and live `propagate_data_flow` |
-| `gesture.rs` | Freehand shape recognizer (`circle`, `rectangle`, `triangle`, `line`), two-finger pinch-zoom solver, swipe classifier |
-| `analytics.rs` | Single-pass BFS cluster analyzer, task velocity/overdue tracker, and iterative AABB collision resolver |
-| `ink.rs` & `search.rs` | Douglas-Peucker + Catmull-Rom ink pipeline & offline hybrid BM25 + vector search |
+| `rtree.rs` | `rstar` 2D R-Tree spatial index with incremental `apply_spatial_diff` updates |
+| `render_buf.rs` | Flat stride-8 `Float32Array` render command buffer transferred zero-copy from worker |
+| `camera.rs` | Affine transforms, zoom clamping (`[0.05, 4.0]`), spring fly-to, and safe Follow-Me math |
+| `cue_engine.rs` | Deterministic word-boundary keyword/synonym matcher, cooldowns, priority ranker, and timer wheel |
+| `geometry.rs` | Obstacle-aware orthogonal connector routing and batch edge routing |
+| `layout.rs` | Arrow- and label-aware DAG auto-organize, alignment, distribution, and snap guides |
+| `workflow.rs` | Sandboxed recursive-descent expression parser (zero `eval`), DAG sort, and live data-flow propagation |
+| `gesture.rs` | Freehand shape recognizer, two-finger pinch-zoom solver, and swipe classifier |
+| `analytics.rs` | Single-pass BFS cluster analysis and iterative AABB overlap resolution |
+| `ink.rs` & `search.rs` | Douglas-Peucker + Catmull-Rom ink pipeline and offline hybrid BM25 + vector search |
 
 ---
 
-## Quick Start (60 Seconds)
+## Open-Core Licensing
+
+- **Core (MIT License — [`LICENSE`](./LICENSE))**: `apps/web`, `apps/sync-server`, `apps/caption-extension`, `packages/sync`, `packages/db`, `crates/canvas-core`, and deployment configs. Core builds, tests, and runs cleanly with `ee/` deleted.
+- **Enterprise (`ee/enterprise/` — [`LICENSE-EE`](./ee/enterprise/LICENSE-EE))**: Standalone proprietary package providing offline Ed25519 license verification, SAML 2.0 SSO (with XSW/XXE guards), SCIM 2.0 provisioning (with live WebSocket revocation), and SIEM audit log export (JSONL, ArcSight CEF, signed webhooks).
+
+---
+
+## Quick Start
+
 ```bash
 pnpm install
-pnpm build:wasm              # Optional: compile Rust/WASM core (falls back to TS parity if skipped)
-node scripts/verify-core.mjs # Verify all 73 core files, RPC contracts & 10k-node culling
-pnpm dev                     # Web app at http://localhost:3000 + Sync server at :4444
+pnpm build:wasm     # Required: compiles crates/canvas-core to apps/web/public/wasm
+pnpm dev            # Web app (http://localhost:3000) + Sync server (http://localhost:4444)
 ```
 
+For production self-hosting:
+```bash
+docker compose up -d                 # Single-node appliance (Caddy + Web + Sync + Postgres + MinIO)
+docker compose --profile ha up -d    # Adds Redis Pub/Sub for horizontal sync fanout
+./scripts/backup-appliance.sh --verify
+```
+
+---
+
 ## Documentation Map
-- **[LAUNCH_AND_GITHUB.md](./LAUNCH_AND_GITHUB.md)** — Local setup (Windows/Mac/Linux), phone testing, and pushing to GitHub with CI.
-- **[PRODUCT_PITCH.md](./PRODUCT_PITCH.md)** — Sales pitch, feature comparison matrix, monetization ideas, and launch posts (Product Hunt, Reddit, X).
-- **[HOSTING_FREE.md](./HOSTING_FREE.md)** — Deploy live for $0 on Vercel + Render and share room links with friends.
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Deep dive into the monorepo, Yjs CRDT protocol, and Rust/WASM worker bridge.
+
+- **[GAME_CHANGERS.md](./GAME_CHANGERS.md)** — Differentiators, milestone transparency, and B2B playbooks.
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — Deep dive into the Rust/WASM worker, CRDT v2, multi-tenant Postgres/S3/Redis backend, and open-core `ee/` boundary.
+- **[LAUNCH_AND_GITHUB.md](./LAUNCH_AND_GITHUB.md)** — Local setup (Windows/Mac/Linux), Rust/WASM build, and CI pipeline.
+- **[HOSTING_FREE.md](./HOSTING_FREE.md)** — Low-cost / free starter hosting on Vercel + Render and self-hosted Docker Compose deployment.
+- **[PRODUCT_PITCH.md](./PRODUCT_PITCH.md)** — Positioning, competitive comparison, and transparent launch copy.

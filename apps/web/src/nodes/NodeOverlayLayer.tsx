@@ -12,15 +12,20 @@ import { VideoNode } from "./VideoNode";
 import { CodeCellNode } from "./CodeCellNode";
 import { KanbanNode } from "./KanbanNode";
 import { FrameNode } from "./FrameNode";
-import { MiniAppNode } from "./MiniAppNode";
+import { MiniAppNode, type ExpressionEvaluator } from "./MiniAppNode";
 
-interface NodeOverlayLayerProps {
+export interface NodeOverlayLayerProps {
   camera: CameraState;
   nodesById: Map<string, CanvasNode>;
   visibleNodeIds: string[];
   selectedNodeIds: Set<string>;
   blobStore: ContentAddressedBlobStore;
   taskFocusMode: boolean;
+  focusTargetNodeId?: string | null;
+  readOnly?: boolean;
+  maxMountedDomNodes?: number;
+  allowCodeExecution?: boolean;
+  evaluateExpression?: ExpressionEvaluator;
   arrowSourceNodeId: string | null;
   arrowToolActive: boolean;
   onSelect: (id: string, additive: boolean) => void;
@@ -39,20 +44,24 @@ interface NodeOverlayLayerProps {
 
 function isTaskBearingNode(node: CanvasNode): boolean {
   if (node.type === "checklist" || node.type === "kanban") return true;
-  if (node.type === "miniapp" && node.appKind === "workflow") return true;
   if (node.type === "markdown") {
     return /- \[[ xX]\] /.test(node.markdown);
   }
   return false;
 }
 
-export function NodeOverlayLayer({
+function NodeOverlayLayerInner({
   camera,
   nodesById,
   visibleNodeIds,
   selectedNodeIds,
   blobStore,
   taskFocusMode,
+  focusTargetNodeId = null,
+  readOnly = false,
+  maxMountedDomNodes = MAX_MOUNTED_DOM_NODES,
+  allowCodeExecution = false,
+  evaluateExpression,
   arrowSourceNodeId,
   arrowToolActive,
   onSelect,
@@ -68,9 +77,11 @@ export function NodeOverlayLayer({
   onInspectChecklistTask,
   onInspectKanbanCard,
 }: NodeOverlayLayerProps) {
-  if (camera.zoom < DOM_LOD_THRESHOLD || visibleNodeIds.length > MAX_MOUNTED_DOM_NODES) {
+  if (camera.zoom < DOM_LOD_THRESHOLD || visibleNodeIds.length > maxMountedDomNodes) {
     return null;
   }
+
+  const singleCardFocus = Boolean(focusTargetNodeId);
 
   return (
     <div
@@ -87,28 +98,39 @@ export function NodeOverlayLayer({
         const node = nodesById.get(id);
         if (!node) return null;
         const selected = selectedNodeIds.has(node.id);
+        const focusDimmed = singleCardFocus && node.id !== focusTargetNodeId;
+        const taskDimmed = !singleCardFocus && taskFocusMode && !isTaskBearingNode(node);
 
         if (node.type === "frame") {
           return (
-            <FrameNode
+            <div
               key={node.id}
-              node={node}
-              selected={selected}
-              onSelect={onSelect}
-              onMoveStart={onMoveStart}
-              onResizeStart={onResizeStart}
-              onPatch={onPatch}
-            />
+              style={{
+                opacity: focusDimmed ? 0.12 : 1,
+                pointerEvents: focusDimmed ? "none" : "auto",
+                transition: "opacity 180ms ease",
+              }}
+            >
+              <FrameNode
+                node={node}
+                selected={selected}
+                readOnly={readOnly}
+                onSelect={onSelect}
+                onMoveStart={onMoveStart}
+                onResizeStart={onResizeStart}
+                onPatch={onPatch}
+              />
+            </div>
           );
         }
 
         let body: React.ReactNode = null;
         switch (node.type) {
           case "sticky":
-            body = <StickyNode node={node} onPatch={onPatch} />;
+            body = <StickyNode node={node} onPatch={onPatch} readOnly={readOnly} />;
             break;
           case "markdown":
-            body = <MarkdownNode node={node} onPatch={onPatch} />;
+            body = <MarkdownNode node={node} onPatch={onPatch} readOnly={readOnly} />;
             break;
           case "checklist":
             body = (
@@ -116,17 +138,39 @@ export function NodeOverlayLayer({
                 node={node}
                 onPatch={onPatch}
                 onInspectTask={onInspectChecklistTask}
+                readOnly={readOnly}
               />
             );
             break;
           case "pdf":
-            body = <PdfNode node={node} blobStore={blobStore} onPatch={onPatch} />;
+            body = (
+              <PdfNode
+                node={node}
+                blobStore={blobStore}
+                onPatch={onPatch}
+                readOnly={readOnly}
+              />
+            );
             break;
           case "video":
-            body = <VideoNode node={node} blobStore={blobStore} onPatch={onPatch} />;
+            body = (
+              <VideoNode
+                node={node}
+                blobStore={blobStore}
+                onPatch={onPatch}
+                readOnly={readOnly}
+              />
+            );
             break;
           case "code":
-            body = <CodeCellNode node={node} onPatch={onPatch} />;
+            body = (
+              <CodeCellNode
+                node={node}
+                onPatch={onPatch}
+                allowCodeExecution={allowCodeExecution}
+                readOnly={readOnly}
+              />
+            );
             break;
           case "kanban":
             body = (
@@ -134,27 +178,34 @@ export function NodeOverlayLayer({
                 node={node}
                 onPatch={onPatch}
                 onInspectCard={onInspectKanbanCard}
+                readOnly={readOnly}
               />
             );
             break;
           case "miniapp":
-            body = <MiniAppNode node={node} onPatch={onPatch} />;
+            body = (
+              <MiniAppNode
+                node={node}
+                onPatch={onPatch}
+                evaluateExpression={evaluateExpression}
+                readOnly={readOnly}
+              />
+            );
             break;
         }
 
-        const dimmed = taskFocusMode && !isTaskBearingNode(node);
         const isArrowSrc = arrowSourceNodeId === node.id;
 
         return (
           <div
             key={node.id}
             style={{
-              pointerEvents: "auto",
-              opacity: dimmed ? 0.24 : 1,
+              pointerEvents: focusDimmed ? "none" : "auto",
+              opacity: focusDimmed ? 0.12 : taskDimmed ? 0.24 : 1,
               transition: "opacity 180ms ease",
             }}
             onPointerDownCapture={
-              arrowToolActive
+              arrowToolActive && !readOnly && !focusDimmed
                 ? (e) => {
                     e.stopPropagation();
                     e.preventDefault();
@@ -167,6 +218,7 @@ export function NodeOverlayLayer({
               node={node}
               selected={selected || isArrowSrc}
               zoom={camera.zoom}
+              readOnly={readOnly}
               onSelect={onSelect}
               onMoveStart={onMoveStart}
               onResizeStart={onResizeStart}
@@ -185,3 +237,5 @@ export function NodeOverlayLayer({
     </div>
   );
 }
+
+export const NodeOverlayLayer = React.memo(NodeOverlayLayerInner);

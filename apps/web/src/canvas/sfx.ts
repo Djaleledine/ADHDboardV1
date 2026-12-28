@@ -1,6 +1,6 @@
 /**
- * Zero-dependency Web Audio API micro-sound synthesizer for ADHDboardV1 Spatial OS.
- * Produces gentle, dopamine-friendly tactile audio feedback when sound is enabled.
+ * Zero-dependency Web Audio API micro-sound synthesizer for VeloCanvas Spatial OS.
+ * Produces gentle tactile audio feedback when sound is enabled.
  */
 export type SoundEffect = "xp" | "levelup" | "pop" | "click" | "focus";
 

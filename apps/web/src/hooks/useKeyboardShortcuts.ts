@@ -17,24 +17,36 @@ interface KeyboardShortcutHandlers {
   onResetZoom: () => void;
   onStartPresentation: () => void;
   onEscape: () => void;
+  onCycleMode?: () => void;
+  meetingMode?: boolean;
+  onSelectCueIndex?: (index: number) => void;
+  onStepCue?: (delta: -1 | 1) => void;
+  readOnly?: boolean;
 }
 
 export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const isTyping =
+      const isTyping = Boolean(
         target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
+      );
 
       const mod = e.metaKey || e.ctrlKey;
 
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         handlers.onOpenCommandPalette();
+        return;
+      }
+
+      if (mod && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        handlers.onCycleMode?.();
         return;
       }
 
@@ -51,7 +63,27 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers) {
 
       if (isTyping) return;
 
+      // Meeting Mode quick-switcher shortcuts (1-9 and ArrowLeft/ArrowRight)
+      if (handlers.meetingMode && !mod && !e.altKey) {
+        if (/^[1-9]$/.test(e.key) && handlers.onSelectCueIndex) {
+          e.preventDefault();
+          handlers.onSelectCueIndex(Number(e.key) - 1);
+          return;
+        }
+        if (e.key === "ArrowLeft" && handlers.onStepCue) {
+          e.preventDefault();
+          handlers.onStepCue(-1);
+          return;
+        }
+        if (e.key === "ArrowRight" && handlers.onStepCue) {
+          e.preventDefault();
+          handlers.onStepCue(1);
+          return;
+        }
+      }
+
       if (mod && e.key.toLowerCase() === "z") {
+        if (handlers.readOnly) return;
         e.preventDefault();
         if (e.shiftKey) handlers.onRedo();
         else handlers.onUndo();
@@ -59,12 +91,14 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers) {
       }
 
       if (mod && e.key.toLowerCase() === "d") {
+        if (handlers.readOnly) return;
         e.preventDefault();
         handlers.onDuplicateSelected();
         return;
       }
 
       if (e.key === "Delete" || e.key === "Backspace") {
+        if (handlers.readOnly) return;
         e.preventDefault();
         handlers.onDeleteSelected();
         return;
@@ -88,45 +122,50 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers) {
         return;
       }
 
+      const selectTool = (tool: ToolMode) => {
+        if (handlers.readOnly && tool !== "select" && tool !== "pan") return;
+        handlers.onSetTool(tool);
+      };
+
       switch (e.key.toLowerCase()) {
         case "v":
-          handlers.onSetTool("select");
+          selectTool("select");
           break;
         case "h":
-          handlers.onSetTool("pan");
+          selectTool("pan");
           break;
         case "a":
-          handlers.onSetTool("arrow");
+          selectTool("arrow");
           break;
         case "d":
-          handlers.onSetTool("ink");
+          selectTool("ink");
           break;
         case "s":
-          handlers.onSetTool("sticky");
+          selectTool("sticky");
           break;
         case "m":
-          handlers.onSetTool("markdown");
+          selectTool("markdown");
           break;
         case "l":
-          handlers.onSetTool("checklist");
+          selectTool("checklist");
           break;
         case "w":
-          handlers.onSetTool("miniapp");
+          selectTool("miniapp");
           break;
         case "p":
-          handlers.onSetTool("pdf");
+          selectTool("pdf");
           break;
         case "i":
-          handlers.onSetTool("video");
+          selectTool("video");
           break;
         case "c":
-          handlers.onSetTool("code");
+          selectTool("code");
           break;
         case "k":
-          handlers.onSetTool("kanban");
+          selectTool("kanban");
           break;
         case "f":
-          handlers.onSetTool("frame");
+          selectTool("frame");
           break;
         case "t":
           handlers.onToggleTaskMode();

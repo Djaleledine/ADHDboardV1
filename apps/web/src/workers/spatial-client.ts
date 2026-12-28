@@ -1,76 +1,153 @@
-import type {
-  BoardAnalytics,
-  BoardTopoResult,
-  ExprEvalResult,
-  RecognizedShape,
-  DataFlowNode,
-  DataFlowUpdate,
-  SpatialDiffBatch,
-  SpatialDiffSummary,
-  TaskSummaryInput,
-} from "../canvas/rust-parity";
+export * from "./engine-types";
+
 import type {
   BatchEdgeRequest,
   BatchEdgeResult,
+  BoardAnalytics,
+  BoardTopoResult,
+  CameraSpringResult,
+  CameraState,
+  CueEngineRuleInput,
+  CueMatchResult,
+  DataFlowNode,
+  DataFlowUpdate,
+  ExprEvalResult,
+  GamificationInput,
+  GamificationState,
   InkPoint,
   InkProcessResult,
   LayoutEdgeInput,
   LayoutNodeInput,
   LayoutPosition,
+  PinchCameraResult,
+  Point2D,
+  RecognizedShape,
   RoutedConnector,
   SearchDocument,
   SearchHit,
+  SnapGuidesOutput,
+  SpatialDiffBatch,
+  SpatialDiffSummary,
   SpatialRect,
-} from "./fallback-engine";
-import { FallbackSpatialEngine } from "./fallback-engine";
+  SwipeGesture,
+  TaskSummaryInput,
+  WorldBounds,
+} from "./engine-types";
 
 interface PendingCall {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
 }
 
+export const MAX_RESTARTS = 3;
+
+const DEFAULT_SPRING_STIFFNESS = 180.0;
+const DEFAULT_SPRING_DAMPING = 26.832815729997478; // 2 * sqrt(180)
+
 /**
- * Typed RPC client communicating with `spatial.worker.ts` (Rust/WASM + TS fallback) off the 60 FPS UI thread.
+ * Mandatory Rust/WASM RPC client communicating with `spatial.worker.ts` off the main thread.
+ * Includes crash recovery (`worker.onerror` / `worker.onmessageerror`) rejecting all pending
+ * RPCs immediately and restarting up to `MAX_RESTARTS` times.
  */
 export class SpatialWorkerClient {
+  public readonly backend = "rust-wasm" as const;
+  public onRestart?: () => void;
+
   private worker: Worker | null = null;
-  private localFallback: FallbackSpatialEngine | null = null;
   private nextId = 1;
   private pending = new Map<number, PendingCall>();
-  public backend: "rust-wasm" | "ts-fallback" = "ts-fallback";
+  private restartCount = 0;
+  private destroyed = false;
+  private initialized = false;
 
   constructor() {
-    if (typeof window !== "undefined" && typeof Worker !== "undefined") {
-      try {
-        this.worker = new Worker(new URL("./spatial.worker.ts", import.meta.url), {
-          type: "module",
-        });
-        this.worker.onmessage = (event: MessageEvent) => {
-          const { id, ok, result, error, backend } = event.data as {
-            id: number;
-            ok: boolean;
-            result: unknown;
-            error?: string;
-            backend?: "rust-wasm" | "ts-fallback";
-          };
-          if (backend) this.backend = backend;
-          const call = this.pending.get(id);
-          if (!call) return;
-          this.pending.delete(id);
-          if (ok) call.resolve(result);
-          else call.reject(new Error(error ?? "Spatial worker error"));
-        };
-      } catch {
-        this.localFallback = new FallbackSpatialEngine();
-      }
-    } else {
-      this.localFallback = new FallbackSpatialEngine();
+    if (typeof Worker !== "undefined") {
+      this.spawnWorker();
     }
   }
 
+  private spawnWorker(): void {
+    if (this.destroyed || typeof Worker === "undefined") return;
+    const worker = new Worker(new URL("./spatial.worker.ts", import.meta.url), {
+      type: "module",
+    });
+
+    worker.onmessage = (event: MessageEvent) => {
+      const data = event.data as {
+        id: number;
+        ok: boolean;
+        result: unknown;
+        error?: string;
+      };
+      const call = this.pending.get(data.id);
+      if (!call) return;
+      this.pending.delete(data.id);
+      if (data.ok) {
+        call.resolve(data.result);
+      } else {
+        call.reject(new Error(data.error ?? "Spatial worker error"));
+      }
+    };
+
+    worker.onerror = (event: ErrorEvent) => {
+      const msg = event?.message ? `Spatial worker crashed: ${event.message}` : "Spatial worker crashed";
+      this.handleWorkerCrash(new Error(msg));
+    };
+
+    worker.onmessageerror = () => {
+      this.handleWorkerCrash(new Error("Spatial worker message deserialization failed"));
+    };
+
+    this.worker = worker;
+  }
+
+  private rejectAllPending(error: Error): void {
+    if (this.pending.size === 0) return;
+    const entries = Array.from(this.pending.values());
+    this.pending.clear();
+    for (const call of entries) {
+      call.reject(error);
+    }
+  }
+
+  private handleWorkerCrash(error: Error): void {
+    const crashed = this.worker;
+    this.worker = null;
+    try {
+      crashed?.terminate();
+    } catch {
+      // ignore termination errors on already-dead worker
+    }
+    this.rejectAllPending(error);
+
+    if (this.destroyed) return;
+    if (this.restartCount < MAX_RESTARTS) {
+      this.restartCount += 1;
+      this.spawnWorker();
+      if (this.initialized && this.worker) {
+        void this.rpc<{ backend: "rust-wasm" }>({ type: "init" })
+          .then(() => {
+            if (!this.destroyed) {
+              this.onRestart?.();
+            }
+          })
+          .catch(() => {
+            // Subsequent crash/error handler or caller handles failure
+          });
+      }
+    }
+  }
+
+  public getRestartCount(): number {
+    return this.restartCount;
+  }
+
   private rpc<T>(payload: Record<string, unknown>): Promise<T> {
+    if (this.destroyed) {
+      return Promise.reject(new Error("Spatial worker client has been destroyed"));
+    }
     if (!this.worker) {
-      return Promise.reject(new Error("Worker unavailable"));
+      return Promise.reject(new Error("Rust/WASM spatial worker unavailable"));
     }
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
@@ -79,18 +156,13 @@ export class SpatialWorkerClient {
     });
   }
 
-  public async init(): Promise<"rust-wasm" | "ts-fallback"> {
-    if (this.localFallback) return "ts-fallback";
-    const res = await this.rpc<{ backend: "rust-wasm" | "ts-fallback" }>({ type: "init" });
-    this.backend = res.backend;
+  public async init(): Promise<"rust-wasm"> {
+    const res = await this.rpc<{ backend: "rust-wasm" }>({ type: "init" });
+    this.initialized = true;
     return res.backend;
   }
 
   public async bulkLoad(rects: SpatialRect[]): Promise<void> {
-    if (this.localFallback) {
-      this.localFallback.bulk_load(rects);
-      return;
-    }
     await this.rpc({ type: "bulkLoad", rects });
   }
 
@@ -102,31 +174,28 @@ export class SpatialWorkerClient {
     height: number,
     zIndex: number
   ): Promise<void> {
-    if (this.localFallback) {
-      this.localFallback.upsert_rect(idKey, x, y, width, height, zIndex);
-      return;
-    }
     await this.rpc({ type: "upsertRect", idKey, x, y, width, height, zIndex });
   }
 
   public async removeRect(idKey: string): Promise<boolean> {
-    if (this.localFallback) return this.localFallback.remove_rect(idKey);
     return this.rpc<boolean>({ type: "removeRect", idKey });
   }
 
-  public async viewportCull(minX: number, minY: number, maxX: number, maxY: number): Promise<string[]> {
-    if (this.localFallback) return this.localFallback.viewport_cull(minX, minY, maxX, maxY);
+  public async viewportCull(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ): Promise<string[]> {
     return this.rpc<string[]>({ type: "viewportCull", minX, minY, maxX, maxY });
   }
 
   public async hitTest(x: number, y: number): Promise<string | null> {
-    if (this.localFallback) return this.localFallback.hit_test_point(x, y) ?? null;
     return this.rpc<string | null>({ type: "hitTest", x, y });
   }
 
-  public async worldBounds(): Promise<{ min_x: number; min_y: number; max_x: number; max_y: number } | null> {
-    if (this.localFallback) return this.localFallback.world_bounds();
-    return this.rpc({ type: "worldBounds" });
+  public async worldBounds(): Promise<WorldBounds | null> {
+    return this.rpc<WorldBounds | null>({ type: "worldBounds" });
   }
 
   public async routeConnector(
@@ -136,9 +205,6 @@ export class SpatialWorkerClient {
     toSide: string,
     stubMargin = 24
   ): Promise<RoutedConnector | null> {
-    if (this.localFallback) {
-      return this.localFallback.route_connector(fromId, toId, fromSide, toSide, stubMargin);
-    }
     return this.rpc<RoutedConnector | null>({
       type: "routeConnector",
       fromId,
@@ -149,12 +215,9 @@ export class SpatialWorkerClient {
     });
   }
 
-  /** Routes all orthogonal edges in a single Worker/Rust-WASM batch call for 60 FPS performance. */
+  /** Routes all orthogonal edges in a single Worker/Rust-WASM batch call. */
   public async routeEdgesBatch(edges: BatchEdgeRequest[]): Promise<BatchEdgeResult[]> {
     if (edges.length === 0) return [];
-    if (this.localFallback) {
-      return this.localFallback.route_edges_batch(edges);
-    }
     return this.rpc<BatchEdgeResult[]>({ type: "routeEdgesBatch", edges });
   }
 
@@ -166,9 +229,6 @@ export class SpatialWorkerClient {
     baseGapY = 36
   ): Promise<LayoutPosition[]> {
     if (nodes.length === 0) return [];
-    if (this.localFallback) {
-      return this.localFallback.auto_organize_dag(nodes, edges, baseGapX, baseGapY);
-    }
     return this.rpc<LayoutPosition[]>({
       type: "autoOrganizeDag",
       nodes,
@@ -178,15 +238,41 @@ export class SpatialWorkerClient {
     });
   }
 
+  public async alignNodes(nodes: LayoutNodeInput[], mode: string): Promise<LayoutPosition[]> {
+    if (nodes.length < 2) return [];
+    return this.rpc<LayoutPosition[]>({ type: "alignNodes", nodes, mode });
+  }
+
+  public async distributeNodes(nodes: LayoutNodeInput[], axis: string): Promise<LayoutPosition[]> {
+    if (nodes.length < 3) return [];
+    return this.rpc<LayoutPosition[]>({ type: "distributeNodes", nodes, axis });
+  }
+
+  public async computeSnapGuides(
+    dragX: number,
+    dragY: number,
+    dragW: number,
+    dragH: number,
+    siblings: LayoutNodeInput[],
+    threshold = 6
+  ): Promise<SnapGuidesOutput> {
+    return this.rpc<SnapGuidesOutput>({
+      type: "computeSnapGuides",
+      dragX,
+      dragY,
+      dragW,
+      dragH,
+      siblings,
+      threshold,
+    });
+  }
+
   public async processInk(
     points: InkPoint[],
     epsilon = 1.4,
     subdivisions = 4,
     baseWidth = 5
   ): Promise<InkProcessResult> {
-    if (this.localFallback) {
-      return this.localFallback.process_ink_stroke(points, epsilon, subdivisions, baseWidth);
-    }
     return this.rpc<InkProcessResult>({
       type: "processInk",
       points,
@@ -197,29 +283,19 @@ export class SpatialWorkerClient {
   }
 
   public async indexDocument(doc: SearchDocument): Promise<void> {
-    if (this.localFallback) {
-      this.localFallback.index_document(doc);
-      return;
-    }
     await this.rpc({ type: "indexDocument", doc });
   }
 
   public async removeDocument(idKey: string): Promise<void> {
-    if (this.localFallback) {
-      this.localFallback.remove_document(idKey);
-      return;
-    }
     await this.rpc({ type: "removeDocument", idKey });
   }
 
   public async search(query: string, limit = 12): Promise<SearchHit[]> {
-    if (this.localFallback) return this.localFallback.search_documents(query, null, limit);
     return this.rpc<SearchHit[]>({ type: "search", query, limit });
   }
 
   /** Pure-Rust geometric stroke recognizer (circle, rectangle, triangle, line, freehand). */
   public async recognizeShape(points: InkPoint[]): Promise<RecognizedShape> {
-    if (this.localFallback) return this.localFallback.recognize_shape(points);
     return this.rpc<RecognizedShape>({ type: "recognizeShape", points });
   }
 
@@ -229,20 +305,17 @@ export class SpatialWorkerClient {
     edges: LayoutEdgeInput[],
     tasks: TaskSummaryInput[]
   ): Promise<BoardAnalytics> {
-    if (this.localFallback) return this.localFallback.analyze_board(nodes, edges, tasks);
     return this.rpc<BoardAnalytics>({ type: "analyzeBoard", nodes, edges, tasks });
   }
 
   /** Pure-Rust iterative AABB overlap/collision resolver. */
   public async resolveOverlaps(nodes: LayoutNodeInput[], padding = 24): Promise<LayoutPosition[]> {
     if (nodes.length <= 1) return nodes.map((n) => ({ id: n.id, x: n.x, y: n.y }));
-    if (this.localFallback) return this.localFallback.resolve_overlaps(nodes, padding);
     return this.rpc<LayoutPosition[]>({ type: "resolveOverlaps", nodes, padding });
   }
 
   /** Pure-Rust sandboxed math expression evaluator. */
   public async evaluateExpression(expr: string): Promise<ExprEvalResult> {
-    if (this.localFallback) return this.localFallback.evaluate_expression(expr);
     return this.rpc<ExprEvalResult>({ type: "evaluateExpression", expr });
   }
 
@@ -251,17 +324,15 @@ export class SpatialWorkerClient {
     nodes: LayoutNodeInput[],
     edges: LayoutEdgeInput[]
   ): Promise<BoardTopoResult> {
-    if (this.localFallback) return this.localFallback.topological_sort_board(nodes, edges);
     return this.rpc<BoardTopoResult>({ type: "topologicalSortBoard", nodes, edges });
   }
 
-  /** Incremental R-Tree diffing in Rust/WASM. */
+  /** Incremental R-Tree diffing in Rust/WASM (`O(k log n)`). */
   public async applySpatialDiff(batch: SpatialDiffBatch): Promise<SpatialDiffSummary> {
-    if (this.localFallback) return this.localFallback.apply_spatial_diff(batch);
     return this.rpc<SpatialDiffSummary>({ type: "applySpatialDiff", batch });
   }
 
-  /** Flat Float32Array render command buffer built directly in Rust/WASM. */
+  /** Stride-8 Float32Array render command buffer built in Rust/WASM and transferred zero-copy. */
   public async buildRenderBuffer(
     minX: number,
     minY: number,
@@ -269,7 +340,6 @@ export class SpatialWorkerClient {
     maxY: number,
     zoom: number
   ): Promise<Float32Array> {
-    if (this.localFallback) return this.localFallback.build_render_buffer(minX, minY, maxX, maxY, zoom);
     return this.rpc<Float32Array>({ type: "buildRenderBuffer", minX, minY, maxX, maxY, zoom });
   }
 
@@ -278,13 +348,147 @@ export class SpatialWorkerClient {
     nodes: DataFlowNode[],
     edges: LayoutEdgeInput[]
   ): Promise<DataFlowUpdate[]> {
-    if (this.localFallback) return this.localFallback.propagate_data_flow(nodes, edges);
     return this.rpc<DataFlowUpdate[]>({ type: "propagateDataFlow", nodes, edges });
   }
 
+  /** Pure-Rust Focus XP curve, combo multiplier, and badge evaluation. */
+  public async computeGamificationState(input: GamificationInput): Promise<GamificationState> {
+    return this.rpc<GamificationState>({ type: "computeGamificationState", input });
+  }
+
+  /** Fixed Follow-Me camera math centering a peer's world coordinate in the viewport. */
+  public async followPeerCamera(
+    peerX: number,
+    peerY: number,
+    viewportW: number,
+    viewportH: number,
+    zoom: number
+  ): Promise<CameraState> {
+    return this.rpc<CameraState>({
+      type: "followPeerCamera",
+      peerX,
+      peerY,
+      viewportW,
+      viewportH,
+      zoom,
+    });
+  }
+
+  /** Advances a critically damped camera spring transition in Rust/WASM. */
+  public async springStepCamera(
+    curr: CameraState,
+    target: CameraState,
+    vel: CameraState,
+    dtS: number,
+    stiffness = DEFAULT_SPRING_STIFFNESS,
+    damping = DEFAULT_SPRING_DAMPING
+  ): Promise<CameraSpringResult> {
+    return this.rpc<CameraSpringResult>({
+      type: "springStepCamera",
+      curr,
+      target,
+      vel,
+      dtS,
+      stiffness,
+      damping,
+    });
+  }
+
+  /** Computes a camera framing the given world bounds within the viewport. */
+  public async computeFitCamera(
+    bounds: WorldBounds,
+    viewportW: number,
+    viewportH: number,
+    paddingPx = 80
+  ): Promise<CameraState> {
+    return this.rpc<CameraState>({
+      type: "computeFitCamera",
+      bounds,
+      viewportW,
+      viewportH,
+      paddingPx,
+    });
+  }
+
+  /** Zooms around a screen pixel anchor using Rust camera math. */
+  public async zoomAtPoint(
+    cam: CameraState,
+    screenPt: Point2D,
+    factor: number
+  ): Promise<CameraState> {
+    return this.rpc<CameraState>({
+      type: "zoomAtPoint",
+      cam,
+      screenX: screenPt.x,
+      screenY: screenPt.y,
+      factor,
+    });
+  }
+
+  /** Two-finger pinch-zoom solver in Rust/WASM. */
+  public async solvePinchZoom(
+    p1Prev: Point2D,
+    p2Prev: Point2D,
+    p1Curr: Point2D,
+    p2Curr: Point2D,
+    camX: number,
+    camY: number,
+    camZoom: number,
+    minZoom = 0.05,
+    maxZoom = 4.0
+  ): Promise<PinchCameraResult> {
+    return this.rpc<PinchCameraResult>({
+      type: "solvePinchZoom",
+      p1PrevX: p1Prev.x,
+      p1PrevY: p1Prev.y,
+      p2PrevX: p2Prev.x,
+      p2PrevY: p2Prev.y,
+      p1CurrX: p1Curr.x,
+      p1CurrY: p1Curr.y,
+      p2CurrX: p2Curr.x,
+      p2CurrY: p2Curr.y,
+      camX,
+      camY,
+      camZoom,
+      minZoom,
+      maxZoom,
+    });
+  }
+
+  /** Swipe velocity & direction classifier in Rust/WASM. */
+  public async classifySwipe(dx: number, dy: number, dtMs: number): Promise<SwipeGesture> {
+    return this.rpc<SwipeGesture>({ type: "classifySwipe", dx, dy, dtMs });
+  }
+
+  /** Replaces the active cue rules in the deterministic Rust/WASM Cue Engine. */
+  public async loadCueRules(rules: CueEngineRuleInput[]): Promise<number> {
+    return this.rpc<number>({ type: "loadCueRules", rules });
+  }
+
+  /** Matches a normalized transcript chunk against loaded cue rules (`< 0.1 ms` over 200 rules). */
+  public async matchTranscriptChunk(text: string, nowMs = Date.now()): Promise<CueMatchResult[]> {
+    return this.rpc<CueMatchResult[]>({ type: "matchTranscriptChunk", text, nowMs });
+  }
+
+  /** Advances the elapsed-call timer wheel and returns any due cue rules. */
+  public async tickCueClock(elapsedSec: number, nowMs = Date.now()): Promise<CueMatchResult[]> {
+    return this.rpc<CueMatchResult[]>({ type: "tickCueClock", elapsedSec, nowMs });
+  }
+
+  /** Resets cue cooldowns and fired timer state without unloading the rule set. */
+  public async resetCueEngine(): Promise<void> {
+    await this.rpc({ type: "resetCueEngine" });
+  }
+
   public destroy(): void {
-    this.worker?.terminate();
+    this.destroyed = true;
+    const worker = this.worker;
     this.worker = null;
-    this.pending.clear();
+    try {
+      worker?.terminate();
+    } catch {
+      // ignore
+    }
+    this.rejectAllPending(new Error("Spatial worker client destroyed"));
   }
 }

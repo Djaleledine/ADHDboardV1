@@ -1,70 +1,45 @@
-# ADHDboardV1 — Product Pitch, Positioning & Launch Kit
+# VeloCanvas — Product Pitch & Positioning
 
 ## The One-Liner
-**ADHDboardV1** is a Rust-first, 60 FPS infinite whiteboard built for fast, non-linear brains—combining spatial thinking, 1-click Hyperfocus Pomodoro mode, mobile voice capture, and live data-flow workflows in one offline-first workspace.
+**VeloCanvas** is an open-core, local-first infinite canvas powered by a **mandatory Rust/WASM engine**, **switchable workspace modes** (Corporate, Focus/ADHD Mode, and Meeting), **5 company-type presets**, and a **bot-free Live Call Cue Deck**—designed to stay smooth on modest corporate laptops and self-host cleanly in your own infrastructure.
+
+> For milestone-by-milestone transparency and competitive playbooks, see **[GAME_CHANGERS.md](./GAME_CHANGERS.md)**.
 
 ---
 
 ## The Problem
-Most productivity apps punish how creative and neurodivergent brains actually work:
-- **Document tools (Notion, Docs)** force rigid linear hierarchies before your ideas are ready.
-- **Whiteboards (Miro, FigJam)** lag with large boards, lock you behind paywalls, and have clunky mobile experiences when inspiration strikes away from your desk.
-- **Task managers** disconnect your to-do list from the visual context of your project.
+Modern teams split spatial thinking, live calls, and execution across fragmented tools:
+- **Linear document apps** force rigid hierarchies before ideas and architecture diagrams are ready.
+- **Heavy browser whiteboards** struggle on 4 GB Chromebooks, older laptops, and VDI sessions when boards grow.
+- **AI meeting-notetaker bots** introduce visible third-party participants, legal pushback, and multi-second cloud trigger delays.
+- **Cloud-only SaaS platforms** complicate data residency and sovereignty requirements for regulated European and enterprise teams.
 
-## The Solution: ADHDboardV1
-1. **Zero Friction, Zero Lag (Rust/WASM Core)**: 10,000+ cards cull in `< 0.1ms` via a Rust `rstar` R-Tree and flat `Float32Array` render buffers. Your board never stutters when you're in flow.
-2. **Hyperfocus Mode (1-Click Zen)**: Hide every toolbar, dim peripheral noise, and lock onto a single card with a floating 25-minute Pomodoro timer.
-3. **Capture Before You Forget (Mobile PWA + Voice)**: Pull out your phone, tap the mic, speak your thought, or sketch a rough box—Rust classifies the shape and syncs it straight onto your desktop board, even offline.
-4. **Chaos → Clarity in One Click**: Dump cards anywhere, connect them with arrows, and hit **Rust DAG Auto-Organize** or **Resolve Overlaps** to spring-glide everything into a clean, readable layout.
-5. **Live Data-Flow & Mini-Apps**: Connect Checklists to Counters or scientific Rust-parsed Calculators—checking off tasks updates downstream metrics automatically.
-
----
-
-## Competitive Comparison
-
-| Capability | ADHDboardV1 | Miro / FigJam | Notion | Obsidian Canvas |
-| :--- | :--- | :--- | :--- | :--- |
-| **Rust/WASM 10k-node Spatial Core** | Yes (`< 0.1ms`) | No (JS/WebGL) | No | No |
-| **Local-First & Offline PWA** | Yes (IndexedDB + SW) | No (Cloud-only) | Limited | Local only |
-| **Built-in Hyperfocus Pomodoro Mode** | Yes (1-click) | No | No | Plugin |
-| **Mobile Voice-to-Card + Shape Sketch** | Yes (Native) | Limited | No | No |
-| **Live Arrow Data-Flow & Mini-Apps** | Yes (Rust DAG) | No | Databases only | No |
-| **Self-Hostable / Free Forever** | Yes (MIT-ready) | Paid tiers | Paid tiers | Sync paid |
+## The VeloCanvas Approach
+1. **Rust/WASM Core Built for Modest Hardware**: R-Tree spatial indexing (`rstar`), incremental diffs, zero-copy stride-8 render buffers, DAG layout, routing, hybrid search, and cue matching execute in compiled Rust/WASM inside a Web Worker. Automatic **Low-Power Mode** caps DPR and DOM mounts when constrained hardware is detected.
+2. **Respectful Focus / ADHD Mode Toggle**: Switch between **Corporate**, **Focus**, and **Meeting** modes in one click. Focus Mode hides peripheral noise, dims non-active cards, and pairs cleanly with a Pomodoro sprint timer—without consumer gimmicks or stigma.
+3. **Bot-Free Live Call Cue Deck**: Deterministic Rust/WASM keyword, synonym, and timer triggers surface relevant cards and private battlecards (inside a screen-share-safe Document Picture-in-Picture HUD) right during live calls—with a lightweight MV3 Chrome Extension reading Google Meet and MS Teams live captions.
+4. **5 Company-Type Tabs**: Out-of-the-box templates, toolbar defaults, and cue packs tailored for **Sales**, **Engineering**, **Product Ops**, **Agencies**, and **Regulated Enterprise**.
+5. **Local-First & Sovereign Self-Hosting**: Nested Yjs CRDT v2 + IndexedDB keeps boards editable offline. Deploy on your own infrastructure with a single `docker compose up -d` appliance (Caddy/Nginx, PostgreSQL 16, MinIO, optional Redis HA) or Kubernetes Helm chart.
 
 ---
 
-## Monetization & Growth Ideas
-1. **Open-Core SaaS (Freemium)**:
-   - **Free**: Unlimited local boards, offline PWA, self-hosted sync, JSON export.
-   - **Pro ($6–$9/mo)**: Hosted zero-sleep sync rooms, cloud media/PDF storage (R2/S3), unlimited cloud Time-Travel history, and custom team domains.
-2. **Creator & Student Template Packs ($9–$29 one-time)**:
-   - Sell pre-built ADHDboardV1 workspaces (Thesis Planner, Startup Launch OS, Exam Sprint Board, Content Pipeline) as `.json` templates.
-3. **B2B / Agency Self-Hosted License**:
-   - Dockerized `apps/sync-server` with SSO, room passcodes, and audit checkpoints for privacy-conscious teams.
+## Honest Scope & Transparency
+- **Open-Core Model**: MIT-licensed core (`apps/web`, `apps/sync-server`, `apps/caption-extension`, `packages/sync`, `packages/db`, `crates/canvas-core`). Optional commercial `ee/enterprise/` package for offline-licensed SAML 2.0, SCIM 2.0, and SIEM Audit Logs (JSONL / ArcSight CEF).
+- **Performance Figures**: Latency, memory (`< 150 MB` JS+WASM heap), and idle CPU (`< 1%`) values are architectural design budgets measured by repository benchmarks—not unverified third-party claims.
+- **Security Posture**: True client-side cryptographic E2EE is deferred (not claimed). No SOC 2 or ISO 27001 certification is claimed prior to independent audit.
 
 ---
 
-## Ready-to-Post Launch Copy
+## Packaging Concepts
+1. **Community / Self-Hosted Core (MIT, Free)**: Unlimited local boards, offline PWA, Rust/WASM engine, community sync server, single-node Docker deployment.
+2. **Team SaaS / Managed Self-Hosted**: Multi-tenant `Org -> Workspace -> Board`, OIDC/Magic-Link auth, RBAC, Postgres + S3/R2/MinIO storage, Redis HA sync, threaded comments, webhooks, and 2-way integrations.
+3. **Enterprise (`ee/enterprise/`)**: Commercial license enabling SAML 2.0 SSO, SCIM 2.0 provisioning with live WebSocket revocation, SIEM Audit Logs (JSONL, CEF, signed webhooks), and Kubernetes Helm HA support.
 
-### Product Hunt / Hacker News (Show HN)
-> **Show HN: ADHDboardV1 – A Rust-first 60 FPS infinite whiteboard with Hyperfocus mode, mobile voice capture, and live data-flow arrows**
->
-> I built ADHDboardV1 because existing whiteboards felt sluggish on big boards and terrible on mobile. All spatial indexing (R-Tree), DAG auto-layout (aware of arrow labels), freehand shape recognition, collision resolution, and math/data-flow evaluation run in Rust/WASM inside a Web Worker. It syncs via Yjs CRDTs, works offline as a mobile PWA with voice-to-card dictation, and has a 1-click Hyperfocus mode with a Pomodoro timer.
+---
 
-### Reddit (`r/ADHD`, `r/ADHD_Programmers`, `r/rust`)
-> I got tired of bouncing between 5 different apps (notes, tasks, whiteboard, Pomodoro timer, calculator) and losing my train of thought, so I built **ADHDboardV1** — a free, local-first infinite whiteboard powered by Rust/WASM.
-> - Dump ideas anywhere → 1-click **Rust Auto-Organize** cleans up the mess
-> - Hit **Focus** → hides every distraction + starts a 25m Pomodoro bar
-> - Open on your phone → **Voice-to-Card** dictation, swipe-to-complete tasks, and a finger sketch pad that turns rough boxes into cards
-> - Share live links (or view-only links) with friends for free.
+## Launch Summary Copy
 
-### X / Twitter Thread Opener
-> I built an infinite whiteboard in Rust + WebAssembly specifically for ADHD brains.
+### Show HN / Technical Community
+> **Show HN: VeloCanvas – An open-core Rust/WASM infinite canvas with workspace modes, Focus Mode, and a bot-free Live Call Cue Deck**
 >
-> - 10,000 cards at 60 FPS (`0.09ms` culling)
-> - 1-click Hyperfocus Zen mode + Pomodoro
-> - Mobile PWA with Voice-to-Card & Rust shape recognition
-> - Live arrows that pass numbers between cards
-> - 100% local-first & free to self-host
->
-> Meet **ADHDboardV1** (open-source repo + free deploy guide inside) 👇
+> VeloCanvas (evolved from the ADHDboardV1 prototype) runs spatial R-Tree indexing, incremental render buffers, DAG layout, routing, hybrid BM25+vector search, workflow math, and meeting cue matching in Rust/WASM inside a Web Worker, paired with a React-free Canvas2D loop and Low-Power Mode for modest hardware. Collaboration runs on nested Yjs CRDT v2 with IndexedDB offline queuing, hardened WebSocket tickets, self-hostable Docker Compose + Helm configs, and an isolated MIT core / commercial `ee/` boundary.

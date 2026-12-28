@@ -3,8 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AnchorSide,
+  CallCueRule,
   CanvasNode,
+  CheckpointMeta,
   ChecklistNodeData,
+  CompanySegment,
   FrameNodeData,
   KanbanNodeData,
   MarkdownNodeData,
@@ -12,18 +15,18 @@ import type {
   NodeType,
   TaskPriority,
 } from "@velocanvas/sync";
-import { Cpu } from "lucide-react";
+import { Cpu, Gauge, X } from "lucide-react";
 import {
   computeFitCamera,
+  followPeerCameraLocal,
   getVisibleWorldBounds,
-  lerpCamera,
   panByScreenDelta,
   screenToWorld,
   zoomAtPoint,
   type CameraState,
   type Point2D,
 } from "./camera";
-import { renderCanvasFrame } from "./renderer";
+import { CanvasEngineController } from "./engine-controller";
 import { animateNodesToPositions } from "./animations";
 import {
   alignNodes,
@@ -40,11 +43,13 @@ import {
 import {
   BOARD_TEMPLATES,
   buildTemplatePayload,
+  getCompanyProfile,
   isValidTemplateId,
   type TemplateId,
 } from "./templates";
+import { playOsSound } from "./sfx";
 import { NodeOverlayLayer } from "../nodes/NodeOverlayLayer";
-import { Toolbar, type ToolMode } from "../components/Toolbar";
+import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
 import { Inspector } from "../components/Inspector";
 import { CommandPalette, type CommandAction } from "../components/CommandPalette";
@@ -56,19 +61,19 @@ import { MobileWorkspace } from "../components/MobileWorkspace";
 import { Minimap } from "../components/Minimap";
 import { Toast, type ToastMessage } from "../components/Toast";
 import { BoardInsightsModal } from "../components/BoardInsightsModal";
-import { TimeTravelModal, type BoardCheckpoint } from "../components/TimeTravelModal";
+import { TimeTravelModal } from "../components/TimeTravelModal";
 import { CommentsDrawer } from "../components/CommentsDrawer";
 import { HyperfocusOverlay } from "../components/HyperfocusOverlay";
 import { QuestHudModal } from "../components/QuestHudModal";
-import { playOsSound } from "./sfx";
-import {
-  solvePinchZoomLocal,
-  type BoardAnalytics,
-  type BoardTopoResult,
-  computeGamificationLocal,
-  type DataFlowNode,
-} from "./rust-parity";
+import { ShareDialog } from "../components/ShareDialog";
+import { SandboxBanner } from "../components/SandboxBanner";
+import { CallDock, CueStage, PrivateCuePopout } from "../components/meeting";
+import { useCameraStore } from "../stores/useCameraStore";
+import { useSelectionStore } from "../stores/useSelectionStore";
+import { useModeStore } from "../stores/useModeStore";
+import { useMeetingStore } from "../stores/useMeetingStore";
 import { useWorkspace } from "../hooks/useWorkspace";
+import { useAutoDataFlow } from "../hooks/useAutoDataFlow";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import {
   downloadBlob,
@@ -78,34 +83,142 @@ import {
   exportBoardToSvg,
   parseBoardJson,
 } from "../export/exporter";
-import type { RoutedConnector } from "../workers/fallback-engine";
+import type {
+  BoardAnalytics,
+  BoardTopoResult,
+  CueEngineRuleInput,
+  GamificationState,
+  RoutedConnector,
+} from "../workers/spatial-client";
 
-interface CanvasViewportProps {
+export interface CanvasViewportProps {
   roomId: string;
+  initialShareToken?: string;
+  initialSegment?: CompanySegment;
 }
 
 type InspectingTaskRef =
   | { kind: "checklist"; nodeId: string; itemId: string }
   | { kind: "kanban"; nodeId: string; colId: string; cardId: string };
 
-export function CanvasViewport({ roomId }: CanvasViewportProps) {
-  // Read optional ?template=<id> query parameter when opened in a new window
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return typeof globalThis.btoa === "function" ? globalThis.btoa(binary) : "";
+}
+
+function toCueEngineRuleInput(rule: CallCueRule): CueEngineRuleInput {
+  return {
+    id: rule.id,
+    target_node_id: rule.targetNodeId,
+    label: rule.label,
+    trigger_type: rule.triggerType,
+    phrases: rule.phrases,
+    synonyms: rule.synonyms,
+    trigger_at_sec: rule.triggerAtSec,
+    priority: rule.priority,
+    cooldown_ms: rule.cooldownMs,
+    enabled: rule.enabled,
+  };
+}
+
+export function CanvasViewport({
+  roomId,
+  initialShareToken,
+  initialSegment,
+}: CanvasViewportProps) {
   const initialTemplate = useMemo<TemplateId | null>(() => {
     if (typeof window === "undefined") return null;
     const raw = new URLSearchParams(window.location.search).get("template");
     return isValidTemplateId(raw) ? raw : null;
   }, []);
 
+  const initialTicket = useMemo<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    return new URLSearchParams(window.location.search).get("ticket") ?? undefined;
+  }, []);
+
+  // Modular Zustand stores
+  const camera = useCameraStore((s) => s.camera);
+  const viewportSize = useCameraStore((s) => s.viewportSize);
+  const followingPeerId = useCameraStore((s) => s.followingPeerId);
+  const setCamera = useCameraStore((s) => s.setCamera);
+  const setFollowingPeerId = useCameraStore((s) => s.setFollowingPeerId);
+
+  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const selectedEdgeId = useSelectionStore((s) => s.selectedEdgeId);
+  const activeTool = useSelectionStore((s) => s.activeTool);
+  const selectNode = useSelectionStore((s) => s.selectNode);
+  const selectMultiple = useSelectionStore((s) => s.selectMultiple);
+  const clearSelection = useSelectionStore((s) => s.clearSelection);
+  const setSelectedEdgeId = useSelectionStore((s) => s.setSelectedEdgeId);
+  const setActiveTool = useSelectionStore((s) => s.setActiveTool);
+
+  const mode = useModeStore((s) => s.mode);
+  const companySegment = useModeStore((s) => s.companySegment);
+  const lowPower = useModeStore((s) => s.lowPower);
+  const autoDetectedLowPower = useModeStore((s) => s.autoDetectedLowPower);
+  const lowPowerBannerDismissed = useModeStore((s) => s.lowPowerBannerDismissed);
+  const focusTargetNodeId = useModeStore((s) => s.focusTargetNodeId);
+  const xpHudEnabled = useModeStore((s) => s.xpHudEnabled);
+  const soundEnabled = useModeStore((s) => s.soundEnabled);
+  const theme = useModeStore((s) => s.theme);
+  const setMode = useModeStore((s) => s.setMode);
+  const cycleMode = useModeStore((s) => s.cycleMode);
+  const setCompanySegment = useModeStore((s) => s.setCompanySegment);
+  const setLowPower = useModeStore((s) => s.setLowPower);
+  const dismissLowPowerBanner = useModeStore((s) => s.dismissLowPowerBanner);
+  const detectHardwareLowPower = useModeStore((s) => s.detectHardwareLowPower);
+  const setFocusTargetNodeId = useModeStore((s) => s.setFocusTargetNodeId);
+  const setXpHudEnabled = useModeStore((s) => s.setXpHudEnabled);
+  const setSoundEnabled = useModeStore((s) => s.setSoundEnabled);
+  const setTheme = useModeStore((s) => s.setTheme);
+  const hydratePrefs = useModeStore((s) => s.hydratePrefs);
+  const getMaxMountedDomNodes = useModeStore((s) => s.getMaxMountedDomNodes);
+
+  const setMeetingRules = useMeetingStore((s) => s.setRules);
+  const setMeetingPrivateRules = useMeetingStore((s) => s.setPrivateRules);
+  const upsertMeetingRule = useMeetingStore((s) => s.upsertRule);
+  const deleteMeetingRule = useMeetingStore((s) => s.deleteRule);
+  const selectCue = useMeetingStore((s) => s.selectCue);
+  const popoutOpen = useMeetingStore((s) => s.popoutOpen);
+  const setPopoutOpen = useMeetingStore((s) => s.setPopoutOpen);
+
+  // Toast helper (defined early so workspace callbacks can report errors cleanly)
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((text: string, tone: ToastMessage["tone"] = "info") => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), text, tone });
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const [authExpired, setAuthExpired] = useState(false);
+
   const {
+    ready,
     snapshot,
+    teamCueRules,
     localUser,
     updateUserName,
     status,
     peers,
     workerBackend,
+    wasmError,
+    readOnly,
+    isSandboxMode,
     blobStore,
+    checkpointStore,
+    privateCueStore,
+    offlineQueue,
+    crdtDoc,
     spatialWorker,
     provider,
+    signalBridge,
     createNode,
     upsertNodesBatch,
     patchNode,
@@ -115,27 +228,44 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     upsertEdge,
     deleteEdge,
     addStroke,
+    upsertTeamCueRule,
+    deleteTeamCueRule,
+    replaceFromYjsSnapshot,
     undo,
     redo,
     spawnTenThousandStressNodes,
-  } = useWorkspace(roomId, initialTemplate);
+  } = useWorkspace(roomId, initialTemplate, {
+    ticket: initialTicket,
+    shareToken: initialShareToken,
+    segment: initialSegment,
+    onAuthError: (_code, reason) => showToast(reason || "Sync authentication rejected", "info"),
+    onAuthExpired: () => {
+      setAuthExpired(true);
+      showToast("Session expired — edits queued locally in IndexedDB", "info");
+    },
+  });
 
+  // 150ms debounced automatic Rust Data-Flow propagation with cycle guard
+  const { runNow: runAutoDataFlow } = useAutoDataFlow(
+    crdtDoc.current,
+    spatialWorker.current,
+    ready && !readOnly,
+    (cycleIds) => showToast(`Data-flow cycle detected (${cycleIds.length} nodes skipped)`, "info")
+  );
+
+  // Refs & UI modal state
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controllerRef = useRef<CanvasEngineController | null>(null);
   const jsonImportRef = useRef<HTMLInputElement | null>(null);
 
-  const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [viewModeOverride, setViewModeOverride] = useState<"auto" | "mobile" | "desktop">("auto");
-  const [camera, setCamera] = useState<CameraState>({ x: -120, y: -120, zoom: 1 });
-  const [activeTool, setActiveTool] = useState<ToolMode>("select");
   const [inkColor, setInkColor] = useState("#38bdf8");
   const [snapEnabled, setSnapEnabled] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [visibleNodeIds, setVisibleNodeIds] = useState<string[]>([]);
   const [routedEdges, setRoutedEdges] = useState<Map<string, RoutedConnector>>(new Map());
-  const [frameTimeMs, setFrameTimeMs] = useState(3.8);
+  const [frameTimeMs, setFrameTimeMs] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [taskModeOpen, setTaskModeOpen] = useState(false);
   const [taskFocusMode, setTaskFocusMode] = useState(false);
@@ -143,31 +273,23 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
   const [arrowSourceNodeId, setArrowSourceNodeId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<InspectingTaskRef | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [insightsOpen, setInsightsOpen] = useState(false);
   const [boardAnalytics, setBoardAnalytics] = useState<BoardAnalytics | null>(null);
   const [boardTopo, setBoardTopo] = useState<BoardTopoResult | null>(null);
-  const pinchRef = useRef<{ p1: { x: number; y: number }; p2: { x: number; y: number } } | null>(null);
-  const multiTapRef = useRef<{ count: number; startedAt: number; moved: boolean } | null>(null);
-  const [readOnlyMode, setReadOnlyMode] = useState(false);
-  const [followingPeerId, setFollowingPeerId] = useState<number | null>(null);
-  const [hyperfocusActive, setHyperfocusActive] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [timeTravelOpen, setTimeTravelOpen] = useState(false);
-  const [checkpoints, setCheckpoints] = useState<BoardCheckpoint[]>([]);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<CheckpointMeta[]>([]);
+  const [pendingQueuedCount, setPendingQueuedCount] = useState(0);
   const [autoShapeInk, setAutoShapeInk] = useState(true);
   const [stylusOnlyInk, setStylusOnlyInk] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [soundEnabled, setSoundEnabled] = useState(true);
   const [questsOpen, setQuestsOpen] = useState(false);
+  const [focusTargetLocked, setFocusTargetLocked] = useState(false);
   const [streakActions, setStreakActions] = useState(0);
   const [focusMinutes, setFocusMinutes] = useState(0);
-  const [xpPop, setXpPop] = useState<{ id: number; text: string } | null>(null);
-  const prevLevelRef = useRef<number>(1);
-  const [animTimeSec, setAnimTimeSec] = useState(0);
-  const [, setRenderTick] = useState(0);
+  const [gamification, setGamification] = useState<GamificationState | null>(null);
 
-  // Interactive gesture refs
+  // Interactive gesture refs (updated imperatively into CanvasEngineController without React re-renders)
   const panStateRef = useRef<{ lastX: number; lastY: number } | null>(null);
   const dragNodesRef = useRef<{
     startScreenX: number;
@@ -186,125 +308,20 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
   const marqueeRef = useRef<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
   const pointerWorldRef = useRef<Point2D | null>(null);
   const snapGuidesRef = useRef<SnapGuideLine[]>([]);
-  const flyAnimRef = useRef<number | null>(null);
+  const pinchRef = useRef<{ p1: Point2D; p2: Point2D } | null>(null);
+  const multiTapRef = useRef<{ count: number; startedAt: number; moved: boolean } | null>(null);
   const cancelLayoutAnimRef = useRef<(() => void) | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
+  // Hydrate persisted mode/theme/lowPower prefs once on mount and run hardware detection
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const savedTheme = window.localStorage.getItem("adhdboard_theme");
-      if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
-      const savedSfx = window.localStorage.getItem("adhdboard_sfx");
-      if (savedSfx === "false") setSoundEnabled(false);
-    } catch {
-      // ignore
+    hydratePrefs();
+    detectHardwareLowPower();
+    if (initialSegment) {
+      setCompanySegment(initialSegment);
     }
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("mode") === "view") setReadOnlyMode(true);
-    try {
-      const raw = window.localStorage.getItem(`adhdboard_checkpoints_${roomId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as BoardCheckpoint[];
-        if (Array.isArray(parsed)) setCheckpoints(parsed.slice(0, 15));
-      }
-    } catch {
-      // ignore
-    }
-  }, [roomId]);
+  }, [hydratePrefs, detectHardwareLowPower, initialSegment, setCompanySegment]);
 
-  // Live "Follow Me" Peer Spotlight camera tracking
-  useEffect(() => {
-    if (followingPeerId === null) return;
-    const peer = peers.find((p) => p.clientId === followingPeerId);
-    if (!peer || !peer.cursor) return;
-    setCamera((cam) => ({
-      ...cam,
-      x: viewportSize.width * 0.5 - peer.cursor!.x * cam.zoom,
-      y: viewportSize.height * 0.5 - peer.cursor!.y * cam.zoom,
-    }));
-  }, [followingPeerId, peers, viewportSize.width, viewportSize.height]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.classList.remove("dark", "light");
-    document.documentElement.classList.add(theme);
-    try {
-      window.localStorage.setItem("adhdboard_theme", theme);
-    } catch {
-      // ignore
-    }
-  }, [theme]);
-
-  // Track Hyperfocus minutes for Rust XP engine
-  useEffect(() => {
-    if (!hyperfocusActive) return;
-    const id = window.setInterval(() => setFocusMinutes((m) => m + 1), 60000);
-    return () => window.clearInterval(id);
-  }, [hyperfocusActive]);
-
-  const triggerXpPop = useCallback(
-    (label: string, sfx: "xp" | "pop" | "levelup" = "xp") => {
-      setStreakActions((s) => Math.min(20, s + 1));
-      setXpPop({ id: Date.now(), text: label });
-      playOsSound(sfx, soundEnabled);
-      window.setTimeout(() => setXpPop(null), 1400);
-    },
-    [soundEnabled]
-  );
-
-  // Live Rust-parity ADHD Gamification State
-  const gamification = useMemo(() => {
-    let completedTasks = 0;
-    let highPrioDone = 0;
-    for (const n of snapshot.nodes) {
-      if (n.type === "checklist") {
-        for (const item of n.items) {
-          if (item.done) {
-            completedTasks++;
-            if (item.priority === "high") highPrioDone++;
-          }
-        }
-      } else if (n.type === "kanban") {
-        for (const col of n.columns) {
-          for (const card of col.cards) {
-            const done = card.done ?? /done|shipped|complete/i.test(col.title);
-            if (done) {
-              completedTasks++;
-              if (card.priority === "high") highPrioDone++;
-            }
-          }
-        }
-      }
-    }
-    return computeGamificationLocal({
-      completed_tasks: completedTasks,
-      high_priority_done: highPrioDone,
-      total_nodes: snapshot.nodes.length,
-      total_edges: snapshot.edges.length,
-      focus_minutes: focusMinutes,
-      streak_actions: streakActions,
-      rust_wasm_active: workerBackend === "rust-wasm",
-    });
-  }, [snapshot.nodes, snapshot.edges.length, focusMinutes, streakActions, workerBackend]);
-
-  // Level-up celebration chime & toast
-  useEffect(() => {
-    if (gamification.level > prevLevelRef.current) {
-      playOsSound("levelup", soundEnabled);
-      setXpPop({ id: Date.now(), text: `LEVEL UP! Lv.${gamification.level} ${gamification.rank_title}` });
-      window.setTimeout(() => setXpPop(null), 1800);
-    }
-    prevLevelRef.current = gamification.level;
-  }, [gamification.level, gamification.rank_title, soundEnabled]);
-
-  const showToast = useCallback((text: string, tone: ToastMessage["tone"] = "info") => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setToast({ id: Date.now(), text, tone });
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
-  }, []);
-
-  // Track recent rooms in localStorage for the v4 Workspace Hub
+  // Track recent rooms in localStorage
   useEffect(() => {
     if (typeof window === "undefined" || roomId.startsWith("e2e-")) return;
     try {
@@ -317,6 +334,62 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       // ignore storage quota errors
     }
   }, [roomId]);
+
+  // Refresh queued offline count when auth expires or board mounts
+  useEffect(() => {
+    void offlineQueue.count(roomId).then(setPendingQueuedCount).catch(() => undefined);
+  }, [offlineQueue, roomId, authExpired, status]);
+
+  // Load binary Yjs checkpoints from IndexedDB
+  const refreshCheckpoints = useCallback(async () => {
+    try {
+      const list = await checkpointStore.list(roomId);
+      setCheckpoints(list);
+    } catch {
+      // ignore
+    }
+  }, [checkpointStore, roomId]);
+
+  useEffect(() => {
+    void refreshCheckpoints();
+  }, [refreshCheckpoints]);
+
+  // Sync team cue rules + per-user private cue rules into store & Rust CueEngine
+  useEffect(() => {
+    setMeetingRules(teamCueRules);
+  }, [teamCueRules, setMeetingRules]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void privateCueStore
+      .list(roomId, localUser.id)
+      .then((list) => {
+        if (!cancelled) setMeetingPrivateRules(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [privateCueStore, roomId, localUser.id, setMeetingPrivateRules]);
+
+  const allCueRules = useMeetingStore((s) => s.rules);
+  const allPrivateRules = useMeetingStore((s) => s.privateRules);
+
+  useEffect(() => {
+    if (!ready) return;
+    const worker = spatialWorker.current;
+    if (!worker) return;
+    const merged = [...allCueRules, ...allPrivateRules].map(toCueEngineRuleInput);
+    void worker.loadCueRules(merged).catch(() => undefined);
+  }, [ready, allCueRules, allPrivateRules, spatialWorker]);
+
+  // Detect mobile viewport
+  useEffect(() => {
+    const check = () => setIsMobileViewport(window.innerWidth < 768);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   const showMobileMode =
     viewModeOverride === "mobile" || (viewModeOverride === "auto" && isMobileViewport);
@@ -332,6 +405,14 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         .filter((n): n is FrameNodeData => n.type === "frame")
         .sort((a, b) => a.order - b.order),
     [snapshot.nodes]
+  );
+
+  const selectedNodes = useMemo(
+    () =>
+      Array.from(selectedIds)
+        .map((id) => nodesById.get(id))
+        .filter((n): n is CanvasNode => Boolean(n)),
+    [selectedIds, nodesById]
   );
 
   const selectedEdge = useMemo(
@@ -356,7 +437,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         count += (node as ChecklistNodeData).items.filter((i) => !i.done).length;
       } else if (node.type === "markdown") {
         const lines = (node as MarkdownNodeData).markdown.split("\n");
-        count += lines.filter((l) => l.startsWith("- [ ] ")).length;
+        count += lines.filter((l) => /^-\s\[ \]\s/.test(l)).length;
       } else if (node.type === "kanban") {
         for (const col of (node as KanbanNodeData).columns) {
           const isDoneCol = /done|shipped|complete/i.test(col.title);
@@ -369,59 +450,209 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     return count;
   }, [snapshot.nodes]);
 
-  // Detect mobile viewport
-  useEffect(() => {
-    const check = () => setIsMobileViewport(window.innerWidth < 768);
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  }, []);
+  const openCommentCount = useMemo(
+    () =>
+      snapshot.nodes.reduce(
+        (sum, n) => sum + (n.comments?.filter((c) => !c.resolved).length ?? 0),
+        0
+      ),
+    [snapshot.nodes]
+  );
 
-  // Observe container resize
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const obs = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect) setViewportSize({ width: rect.width, height: rect.height });
-    });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [showMobileMode]);
+  const companyProfile = useMemo(() => getCompanyProfile(companySegment), [companySegment]);
 
-  // Over-the-line 60 FPS animation clock
-  useEffect(() => {
-    if (showMobileMode || (!hasAnimatedEdges && !arrowSourceNodeId)) return;
-    let rafId = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      setAnimTimeSec((now - start) / 1000);
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [showMobileMode, hasAnimatedEdges, arrowSourceNodeId]);
-
-  // Viewport culling via Rust/WASM R-tree Web Worker
+  // Mount imperative React-free CanvasEngineController (zero idle rAF, ResizeObserver-only sizing)
   useEffect(() => {
     if (showMobileMode) return;
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const controller = new CanvasEngineController({
+      onTelemetry: (ms) => setFrameTimeMs(ms),
+    });
+    controllerRef.current = controller;
+    controller.attach(container, canvas);
+
+    return () => {
+      controller.detach();
+      controllerRef.current = null;
+    };
+  }, [showMobileMode]);
+
+  // Push render inputs imperatively into controller (never triggers React animation loops)
+  useEffect(() => {
+    controllerRef.current?.updateRenderInputs({
+      nodesById,
+      visibleNodeIds,
+      edges: snapshot.edges,
+      routedEdges,
+      strokes: snapshot.strokes,
+      activeStrokeColor: inkColor,
+      taskFocusMode: taskModeOpen && taskFocusMode,
+      peers,
+      connectingFrom: connectRef.current
+        ? { nodeId: connectRef.current.fromNodeId, side: connectRef.current.fromSide }
+        : arrowSourceNodeId
+          ? { nodeId: arrowSourceNodeId, side: "auto" }
+          : null,
+    });
+  }, [
+    nodesById,
+    visibleNodeIds,
+    snapshot.edges,
+    routedEdges,
+    snapshot.strokes,
+    inkColor,
+    taskModeOpen,
+    taskFocusMode,
+    peers,
+    arrowSourceNodeId,
+  ]);
+
+  useEffect(() => {
+    controllerRef.current?.setActiveAnimations(Boolean(hasAnimatedEdges || arrowSourceNodeId));
+  }, [hasAnimatedEdges, arrowSourceNodeId]);
+
+  // Propagate Focus Mode dimming predicate to Canvas2D LOD renderer
+  useEffect(() => {
+    if (mode === "focus" && focusTargetNodeId) {
+      controllerRef.current?.setDimmedPredicate((nodeId) => nodeId !== focusTargetNodeId);
+    } else {
+      controllerRef.current?.setDimmedPredicate(null);
+    }
+  }, [mode, focusTargetNodeId]);
+
+  // Sync focusTargetNodeId with current selection when entering Focus Mode (unless locked)
+  useEffect(() => {
+    if (mode !== "focus") {
+      setFocusTargetLocked(false);
+      return;
+    }
+    if (!focusTargetLocked && !focusTargetNodeId && selectedNodes[0]) {
+      setFocusTargetNodeId(selectedNodes[0].id);
+    }
+  }, [mode, focusTargetLocked, focusTargetNodeId, selectedNodes, setFocusTargetNodeId]);
+
+  // Track Focus minutes only while in Focus Mode
+  useEffect(() => {
+    if (mode !== "focus") return;
+    const id = window.setInterval(() => setFocusMinutes((m) => m + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, [mode]);
+
+  // Compute opt-in WASM Gamification State only when user opts into XP HUD in Focus mode
+  useEffect(() => {
+    if (mode !== "focus" || !xpHudEnabled || !ready) return;
+    const worker = spatialWorker.current;
+    if (!worker) return;
+
+    let cancelled = false;
+    let completedTasks = 0;
+    let highPrioDone = 0;
+    for (const n of snapshot.nodes) {
+      if (n.type === "checklist") {
+        for (const item of n.items) {
+          if (item.done) {
+            completedTasks += 1;
+            if (item.priority === "high") highPrioDone += 1;
+          }
+        }
+      } else if (n.type === "kanban") {
+        for (const col of n.columns) {
+          for (const card of col.cards) {
+            if (card.done ?? /done|shipped|complete/i.test(col.title)) {
+              completedTasks += 1;
+              if (card.priority === "high") highPrioDone += 1;
+            }
+          }
+        }
+      }
+    }
+
+    void worker
+      .computeGamificationState({
+        completed_tasks: completedTasks,
+        high_priority_done: highPrioDone,
+        total_nodes: snapshot.nodes.length,
+        total_edges: snapshot.edges.length,
+        focus_minutes: focusMinutes,
+        streak_actions: streakActions,
+        rust_wasm_active: true,
+      })
+      .then((res) => {
+        if (!cancelled) setGamification(res);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, xpHudEnabled, ready, snapshot.nodes, snapshot.edges.length, focusMinutes, streakActions, spatialWorker]);
+
+  // Live "Follow Me" Peer Spotlight camera tracking via Rust/WASM `followPeerCamera`
+  useEffect(() => {
+    if (followingPeerId === null) return;
+    const peer = peers.find((p) => p.clientId === followingPeerId);
+    if (!peer || !peer.cursor) return;
+
+    let cancelled = false;
+    const worker = spatialWorker.current;
+    const { width, height } = viewportSize;
+    const zoom = useCameraStore.getState().camera.zoom;
+
+    if (worker && ready) {
+      void worker
+        .followPeerCamera(peer.cursor.x, peer.cursor.y, width, height, zoom)
+        .then((nextCam) => {
+          if (!cancelled && nextCam) {
+            setCamera(nextCam);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCamera(followPeerCameraLocal(peer.cursor!.x, peer.cursor!.y, width, height, zoom));
+          }
+        });
+    } else {
+      setCamera(followPeerCameraLocal(peer.cursor.x, peer.cursor.y, width, height, zoom));
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [followingPeerId, peers, viewportSize, ready, spatialWorker, setCamera]);
+
+  // Viewport culling + zero-copy stride-8 render buffer from Rust/WASM worker
+  useEffect(() => {
+    if (showMobileMode || !ready) return;
     let cancelled = false;
     const worker = spatialWorker.current;
     if (!worker) return;
 
     const bounds = getVisibleWorldBounds(camera, viewportSize.width, viewportSize.height, 140);
-    void worker.viewportCull(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY).then((ids) => {
-      if (!cancelled) setVisibleNodeIds(ids);
-    });
+    void Promise.all([
+      worker.viewportCull(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY),
+      worker.buildRenderBuffer(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, camera.zoom),
+    ])
+      .then(([ids, buf]) => {
+        if (cancelled) return;
+        setVisibleNodeIds(ids);
+        controllerRef.current?.updateRenderInputs({
+          visibleNodeIds: ids,
+          renderBuffer: buf,
+        });
+      })
+      .catch(() => undefined);
 
     return () => {
       cancelled = true;
     };
-  }, [showMobileMode, camera, viewportSize, snapshot.nodes, spatialWorker]);
+  }, [showMobileMode, ready, camera, viewportSize, snapshot.nodes, spatialWorker]);
 
-  // Batched single-RPC orthogonal connector routing in Rust/WASM (exact schema match: id, stub_margin, routed)
+  // Batched single-RPC orthogonal connector routing in Rust/WASM
   useEffect(() => {
-    if (showMobileMode) return;
+    if (showMobileMode || !ready) return;
     let cancelled = false;
     const worker = spatialWorker.current;
     if (!worker) return;
@@ -441,21 +672,22 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       stub_margin: 24,
     }));
 
-    void worker.routeEdgesBatch(reqs).then((results) => {
-      if (cancelled) return;
-      const next = new Map<string, RoutedConnector>();
-      for (const r of results) {
-        if (r && r.id && r.routed) {
-          next.set(r.id, r.routed);
+    void worker
+      .routeEdgesBatch(reqs)
+      .then((results) => {
+        if (cancelled) return;
+        const next = new Map<string, RoutedConnector>();
+        for (const r of results) {
+          if (r && r.id && r.routed) next.set(r.id, r.routed);
         }
-      }
-      setRoutedEdges(next);
-    });
+        setRoutedEdges(next);
+      })
+      .catch(() => undefined);
 
     return () => {
       cancelled = true;
     };
-  }, [showMobileMode, snapshot.edges, snapshot.nodes, spatialWorker]);
+  }, [showMobileMode, ready, snapshot.edges, snapshot.nodes, spatialWorker]);
 
   // Sync local selection to multiplayer awareness
   useEffect(() => {
@@ -466,76 +698,20 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     if (activeTool !== "arrow") setArrowSourceNodeId(null);
   }, [activeTool]);
 
-  // 60 FPS Canvas2D render loop
-  useEffect(() => {
-    if (showMobileMode) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.floor(viewportSize.width * dpr);
-    canvas.height = Math.floor(viewportSize.height * dpr);
-
-    const connectingFrom = connectRef.current
-      ? { nodeId: connectRef.current.fromNodeId, side: connectRef.current.fromSide }
-      : arrowSourceNodeId
-        ? { nodeId: arrowSourceNodeId, side: "auto" as AnchorSide }
-        : null;
-
-    const t0 = performance.now();
-    renderCanvasFrame({
-      ctx,
-      width: viewportSize.width,
-      height: viewportSize.height,
-      dpr,
-      camera,
-      nodesById,
-      visibleNodeIds,
-      edges: snapshot.edges,
-      routedEdges,
-      strokes: snapshot.strokes,
-      activeStrokePoints: activeStrokeRef.current,
-      activeStrokeColor: inkColor,
-      activeStrokeWidth: 5,
-      selectedNodeIds: selectedIds,
-      selectedEdgeId,
-      taskFocusMode: taskModeOpen && taskFocusMode,
-      marquee: marqueeRef.current,
-      peers,
-      connectingFrom,
-      pointerWorld: pointerWorldRef.current,
-      animTimeSec,
-      snapGuides: snapGuidesRef.current,
-      theme,
-    });
-    const elapsed = performance.now() - t0;
-    setFrameTimeMs((prev) => prev * 0.85 + elapsed * 0.15);
-  });
-
   const flyTo = useCallback(
     (target: CameraState, durationMs = 420) => {
-      if (flyAnimRef.current) cancelAnimationFrame(flyAnimRef.current);
-      const startCam = camera;
-      const startTime = performance.now();
-
-      const step = (now: number) => {
-        const t = Math.min(1, (now - startTime) / durationMs);
-        setCamera(lerpCamera(startCam, target, t));
-        if (t < 1) {
-          flyAnimRef.current = requestAnimationFrame(step);
-        } else {
-          flyAnimRef.current = null;
-        }
-      };
-      flyAnimRef.current = requestAnimationFrame(step);
+      if (controllerRef.current) {
+        controllerRef.current.flyTo(target, lowPower ? 0 : durationMs);
+      } else {
+        setCamera(target);
+      }
     },
-    [camera]
+    [lowPower, setCamera]
   );
 
   const zoomToFit = useCallback(async () => {
-    const bounds = await spatialWorker.current?.worldBounds();
+    const worker = spatialWorker.current;
+    const bounds = await worker?.worldBounds().catch(() => null);
     if (!bounds) return;
     const target = computeFitCamera(
       { minX: bounds.min_x, minY: bounds.min_y, maxX: bounds.max_x, maxY: bounds.max_y },
@@ -554,11 +730,18 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         viewportSize.height,
         140
       );
-      setSelectedEdgeId(null);
-      setSelectedIds(new Set([node.id]));
+      selectNode(node.id, false);
       flyTo(target);
     },
-    [viewportSize, flyTo]
+    [viewportSize, selectNode, flyTo]
+  );
+
+  const handleFlyToNodeId = useCallback(
+    (nodeId: string) => {
+      const node = nodesById.get(nodeId);
+      if (node) jumpToNode(node);
+    },
+    [nodesById, jumpToNode]
   );
 
   useEffect(() => {
@@ -574,7 +757,6 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     flyTo(target, 500);
   }, [presentIdx, frames, viewportSize, flyTo]);
 
-  // New Window & Template-in-New-Window launchers
   const handleOpenNewWindow = useCallback(() => {
     const id = `blank-${crypto.randomUUID().slice(0, 6)}`;
     window.open(`/room/${encodeURIComponent(id)}`, "_blank", "noopener");
@@ -590,16 +772,51 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
   }, []);
 
   const handleDuplicateSelected = useCallback(() => {
-    if (selectedIds.size === 0) return;
+    if (readOnly || selectedIds.size === 0) return;
     const clonedIds = duplicateNodes(Array.from(selectedIds));
     if (clonedIds.length > 0) {
-      setSelectedEdgeId(null);
-      setSelectedIds(new Set(clonedIds));
+      selectMultiple(clonedIds);
       showToast(`Duplicated ${clonedIds.length} card${clonedIds.length > 1 ? "s" : ""}`, "info");
     }
-  }, [selectedIds, duplicateNodes, showToast]);
+  }, [readOnly, selectedIds, duplicateNodes, selectMultiple, showToast]);
+
+  const handleSelectCueIndex = useCallback(
+    (idx: number) => {
+      const enabled = allCueRules.filter((r) => r.enabled);
+      const target = enabled[idx];
+      if (!target) return;
+      selectCue(target.id);
+      handleFlyToNodeId(target.targetNodeId);
+    },
+    [allCueRules, selectCue, handleFlyToNodeId]
+  );
+
+  const handleStepCue = useCallback(
+    (delta: -1 | 1) => {
+      const enabled = allCueRules.filter((r) => r.enabled);
+      if (enabled.length === 0) return;
+      const activeId = useMeetingStore.getState().activeCueId;
+      const currIdx = Math.max(0, enabled.findIndex((r) => r.id === activeId));
+      const nextIdx = (currIdx + delta + enabled.length) % enabled.length;
+      const target = enabled[nextIdx];
+      if (target) {
+        selectCue(target.id);
+        handleFlyToNodeId(target.targetNodeId);
+      }
+    },
+    [allCueRules, selectCue, handleFlyToNodeId]
+  );
 
   useKeyboardShortcuts({
+    readOnly,
+    meetingMode: mode === "meeting",
+    onCycleMode: () => {
+      cycleMode();
+      const next = useModeStore.getState().mode;
+      showToast(`Switched to ${next.charAt(0).toUpperCase() + next.slice(1)} mode`, "info");
+    },
+    onSelectCueIndex: handleSelectCueIndex,
+    onStepCue: handleStepCue,
     onSetTool: setActiveTool,
     onOpenCommandPalette: () => setSearchOpen((o) => !o),
     onToggleTaskMode: () => setTaskModeOpen((o) => !o),
@@ -613,13 +830,14 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     onUndo: undo,
     onRedo: redo,
     onDeleteSelected: () => {
+      if (readOnly) return;
       if (selectedEdgeId) {
         deleteEdge(selectedEdgeId);
         setSelectedEdgeId(null);
       }
       if (selectedIds.size > 0) {
         deleteNodes(Array.from(selectedIds));
-        setSelectedIds(new Set());
+        clearSelection();
       }
     },
     onZoomToFit: () => void zoomToFit(),
@@ -633,10 +851,10 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       setInspectingTask(null);
       setPresentIdx(null);
       setActiveTool("select");
-      setSelectedIds(new Set());
-      setSelectedEdgeId(null);
+      clearSelection();
       setArrowSourceNodeId(null);
       connectRef.current = null;
+      controllerRef.current?.updateRenderInputs({ connectingFrom: null });
     },
   });
 
@@ -646,7 +864,9 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     if (!rect) return;
     if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 4) {
       const factor = Math.exp(-e.deltaY * 0.0016);
-      setCamera((c) => zoomAtPoint(c, { x: e.clientX - rect.left, y: e.clientY - rect.top }, factor));
+      setCamera((c) =>
+        zoomAtPoint(c, { x: e.clientX - rect.left, y: e.clientY - rect.top }, factor)
+      );
     } else {
       setCamera((c) => panByScreenDelta(c, -e.deltaX, -e.deltaY));
     }
@@ -659,7 +879,6 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     const world = screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, camera);
     const hitEdge = hitTestEdge(world, snapshot.edges, nodesById, routedEdges, 10 / camera.zoom);
     if (hitEdge) {
-      setSelectedIds(new Set());
       setSelectedEdgeId(hitEdge.id);
       setContextMenu({ kind: "edge", screenX: e.clientX, screenY: e.clientY, edge: hitEdge });
       return;
@@ -674,14 +893,12 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (e.button === 2) return; // handled by onContextMenu
+    if (e.button === 2) return;
     setContextMenu(null);
 
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const world = screenToWorld({ x: sx, y: sy }, camera);
+    const world = screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, camera);
     pointerWorldRef.current = world;
 
     if (e.button === 1 || activeTool === "pan") {
@@ -695,9 +912,13 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     }
 
     if (activeTool === "ink") {
-      if (readOnlyMode) return;
+      if (readOnly) return;
       if (stylusOnlyInk && e.pointerType === "touch") return;
       activeStrokeRef.current = [{ x: world.x, y: world.y, pressure: e.pressure || 0.5 }];
+      controllerRef.current?.updateRenderInputs({
+        activeStrokePoints: activeStrokeRef.current,
+        pointerWorld: world,
+      });
       return;
     }
 
@@ -713,35 +934,34 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       "frame",
     ];
     if (creationTools.includes(activeTool as NodeType)) {
+      if (readOnly) {
+        setActiveTool("select");
+        return;
+      }
       const x = snapEnabled ? snapToGrid(world.x - 140) : world.x - 140;
       const y = snapEnabled ? snapToGrid(world.y - 100) : world.y - 100;
       const created = createNode(activeTool as NodeType, x, y);
-      setSelectedEdgeId(null);
-      setSelectedIds(new Set([created.id]));
+      if (created) selectNode(created.id, false);
       setActiveTool("select");
       return;
     }
 
     const hitEdge = hitTestEdge(world, snapshot.edges, nodesById, routedEdges, 10 / camera.zoom);
     if (hitEdge) {
-      setSelectedIds(new Set());
       setSelectedEdgeId(hitEdge.id);
       return;
     }
 
-    setSelectedIds(new Set());
-    setSelectedEdgeId(null);
+    clearSelection();
     marqueeRef.current = { startX: world.x, startY: world.y, endX: world.x, endY: world.y };
+    controllerRef.current?.updateRenderInputs({ marquee: marqueeRef.current });
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const world = screenToWorld({ x: sx, y: sy }, camera);
+    const world = screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, camera);
     pointerWorldRef.current = world;
-
     provider.current?.updateCursor(world);
 
     if (panStateRef.current) {
@@ -752,19 +972,16 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       return;
     }
 
-    if (dragNodesRef.current) {
+    if (dragNodesRef.current && !readOnly) {
       const d = dragNodesRef.current;
       const dx = (e.clientX - d.startScreenX) / camera.zoom;
       const dy = (e.clientY - d.startScreenY) / camera.zoom;
 
-      // Single-card magnetic Smart Alignment Guides (when grid-snap is off)
       if (d.items.length === 1 && !snapEnabled) {
         const item = d.items[0]!;
         const dragged = nodesById.get(item.id);
         if (dragged) {
-          const siblings = snapshot.nodes.filter(
-            (n) => n.id !== item.id && n.type !== "frame"
-          );
+          const siblings = snapshot.nodes.filter((n) => n.id !== item.id && n.type !== "frame");
           const snapRes = computeSnapGuides(
             item.origX + dx,
             item.origY + dy,
@@ -774,22 +991,25 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             6 / Math.max(0.5, camera.zoom)
           );
           snapGuidesRef.current = snapRes.guides;
+          controllerRef.current?.updateRenderInputs({ snapGuides: snapRes.guides });
           patchNodesPositions([{ id: item.id, x: snapRes.snappedX, y: snapRes.snappedY }]);
           return;
         }
       }
 
       snapGuidesRef.current = [];
-      const updates = d.items.map((item) => ({
-        id: item.id,
-        x: snapEnabled ? snapToGrid(item.origX + dx) : item.origX + dx,
-        y: snapEnabled ? snapToGrid(item.origY + dy) : item.origY + dy,
-      }));
-      patchNodesPositions(updates);
+      controllerRef.current?.updateRenderInputs({ snapGuides: [] });
+      patchNodesPositions(
+        d.items.map((item) => ({
+          id: item.id,
+          x: snapEnabled ? snapToGrid(item.origX + dx) : item.origX + dx,
+          y: snapEnabled ? snapToGrid(item.origY + dy) : item.origY + dy,
+        }))
+      );
       return;
     }
 
-    if (resizeNodeRef.current) {
+    if (resizeNodeRef.current && !readOnly) {
       const r = resizeNodeRef.current;
       const dw = (e.clientX - r.startScreenX) / camera.zoom;
       const dh = (e.clientY - r.startScreenY) / camera.zoom;
@@ -804,19 +1024,22 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
 
     if (activeStrokeRef.current) {
       activeStrokeRef.current.push({ x: world.x, y: world.y, pressure: e.pressure || 0.5 });
-      setRenderTick((t) => t + 1);
+      controllerRef.current?.updateRenderInputs({
+        activeStrokePoints: activeStrokeRef.current,
+        pointerWorld: world,
+      });
       return;
     }
 
     if (connectRef.current || arrowSourceNodeId) {
-      setRenderTick((t) => t + 1);
+      controllerRef.current?.updateRenderInputs({ pointerWorld: world });
       return;
     }
 
     if (marqueeRef.current) {
       marqueeRef.current.endX = world.x;
       marqueeRef.current.endY = world.y;
-      setRenderTick((t) => t + 1);
+      controllerRef.current?.updateRenderInputs({ marquee: marqueeRef.current });
     }
   };
 
@@ -826,18 +1049,19 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     resizeNodeRef.current = null;
     if (snapGuidesRef.current.length > 0) {
       snapGuidesRef.current = [];
-      setRenderTick((t) => t + 1);
+      controllerRef.current?.updateRenderInputs({ snapGuides: [] });
     }
     if (connectRef.current) {
       connectRef.current = null;
-      setRenderTick((t) => t + 1);
+      controllerRef.current?.updateRenderInputs({ connectingFrom: null });
     }
 
     if (activeStrokeRef.current) {
       const raw = activeStrokeRef.current;
       activeStrokeRef.current = null;
-      if (raw.length >= 2) {
-        const processed = await spatialWorker.current?.processInk(raw, 1.4, 3, 5);
+      controllerRef.current?.updateRenderInputs({ activeStrokePoints: null });
+      if (!readOnly && raw.length >= 2) {
+        const processed = await spatialWorker.current?.processInk(raw, 1.4, 3, 5).catch(() => null);
         addStroke({
           id: `stroke-${crypto.randomUUID().slice(0, 8)}`,
           color: inkColor,
@@ -848,19 +1072,29 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           createdAt: Date.now(),
         });
         if (raw.length >= 5) {
-          const shape = await spatialWorker.current?.recognizeShape(raw);
+          const shape = await spatialWorker.current?.recognizeShape(raw).catch(() => null);
           if (shape && shape.kind !== "freehand" && shape.confidence >= 0.72) {
-            if (autoShapeInk && shape.kind === "rectangle" && shape.width >= 60 && shape.height >= 40) {
+            if (
+              autoShapeInk &&
+              shape.kind === "rectangle" &&
+              shape.width >= 60 &&
+              shape.height >= 40
+            ) {
               const card = createNode("sticky", shape.x, shape.y);
-              patchNode(card.id, {
-                width: Math.max(180, Math.round(shape.width)),
-                height: Math.max(120, Math.round(shape.height)),
-                title: "Auto-Shape Card",
-              });
-              showToast(`Rust converted rectangle → Card (${Math.round(shape.confidence * 100)}%)`, "success");
+              if (card) {
+                patchNode(card.id, {
+                  width: Math.max(180, Math.round(shape.width)),
+                  height: Math.max(120, Math.round(shape.height)),
+                  title: "Auto-Shape Card",
+                });
+                showToast(
+                  `Converted rectangle → Card (${Math.round(shape.confidence * 100)}%)`,
+                  "success"
+                );
+              }
             } else if (autoShapeInk && shape.kind === "line") {
-              const fromHit = await spatialWorker.current?.hitTest(shape.start.x, shape.start.y);
-              const toHit = await spatialWorker.current?.hitTest(shape.end.x, shape.end.y);
+              const fromHit = await spatialWorker.current?.hitTest(shape.start.x, shape.start.y).catch(() => null);
+              const toHit = await spatialWorker.current?.hitTest(shape.end.x, shape.end.y).catch(() => null);
               if (fromHit && toHit && fromHit !== toHit) {
                 upsertEdge({
                   id: `edge-${crypto.randomUUID().slice(0, 8)}`,
@@ -877,12 +1111,8 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
                   animationStyle: "flow",
                   label: "",
                 });
-                showToast("Rust snapped line → Animated Arrow!", "success");
-              } else {
-                showToast(`Rust recognized ${shape.kind} (${Math.round(shape.confidence * 100)}%)`, "accent");
+                showToast("Snapped line → Animated Arrow", "success");
               }
-            } else {
-              showToast(`Rust recognized ${shape.kind} (${Math.round(shape.confidence * 100)}%)`, "accent");
             }
           }
         }
@@ -892,54 +1122,51 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     if (marqueeRef.current) {
       const m = marqueeRef.current;
       marqueeRef.current = null;
-      const ids = await spatialWorker.current?.viewportCull(
-        Math.min(m.startX, m.endX),
-        Math.min(m.startY, m.endY),
-        Math.max(m.startX, m.endX),
-        Math.max(m.startY, m.endY)
-      );
+      controllerRef.current?.updateRenderInputs({ marquee: null });
+      const ids = await spatialWorker.current
+        ?.viewportCull(
+          Math.min(m.startX, m.endX),
+          Math.min(m.startY, m.endY),
+          Math.max(m.startX, m.endX),
+          Math.max(m.startY, m.endY)
+        )
+        .catch(() => []);
       if (ids && ids.length > 0) {
-        setSelectedEdgeId(null);
-        setSelectedIds(new Set(ids));
+        selectMultiple(ids);
       }
-      setRenderTick((t) => t + 1);
     }
   };
 
-  const selectedNodes = useMemo(
-    () =>
-      Array.from(selectedIds)
-        .map((id) => nodesById.get(id))
-        .filter((n): n is CanvasNode => Boolean(n)),
-    [selectedIds, nodesById]
-  );
-
-  // Organize actions (powered by Rust/WASM DAG + GSAP-style staggered glide)
+  // Layout & organize actions
   const animateUpdates = useCallback(
     (targets: CanvasNode[], nextPositions: { id: string; x: number; y: number }[]) => {
+      if (readOnly) return;
       cancelLayoutAnimRef.current?.();
       const targetMap = new Map(nextPositions.map((p) => [p.id, p]));
       const transitions = targets
         .map((n) => {
           const dest = targetMap.get(n.id);
-          if (!dest) return null;
-          return { id: n.id, fromX: n.x, fromY: n.y, toX: dest.x, toY: dest.y };
+          return dest ? { id: n.id, fromX: n.x, fromY: n.y, toX: dest.x, toY: dest.y } : null;
         })
         .filter((t): t is NonNullable<typeof t> => Boolean(t));
 
       if (transitions.length === 0) return;
+      if (lowPower) {
+        patchNodesPositions(transitions.map((t) => ({ id: t.id, x: t.toX, y: t.toY })));
+        return;
+      }
       cancelLayoutAnimRef.current = animateNodesToPositions(
         transitions,
         (frameUpdates) => patchNodesPositions(frameUpdates),
-        { durationMs: 460, staggerMs: 24 }
+        { durationMs: 420, staggerMs: 20 }
       );
     },
-    [patchNodesPositions]
+    [readOnly, lowPower, patchNodesPositions]
   );
 
   const handleAlign = useCallback(
-    (mode: AlignMode) => {
-      animateUpdates(selectedNodes, alignNodes(selectedNodes, mode));
+    (alignMode: AlignMode) => {
+      animateUpdates(selectedNodes, alignNodes(selectedNodes, alignMode));
     },
     [selectedNodes, animateUpdates]
   );
@@ -952,6 +1179,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
   );
 
   const handleAutoArrange = useCallback(async () => {
+    if (readOnly) return;
     const targets =
       selectedNodes.length >= 2
         ? selectedNodes.filter((n) => n.type !== "frame")
@@ -959,57 +1187,54 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     if (targets.length === 0) return;
 
     const targetIds = new Set(targets.map((n) => n.id));
-    // Exact Rust LayoutEdgeInput schema: { from_id, to_id, label }
     const relevantEdges = snapshot.edges
       .filter((e) => targetIds.has(e.fromNodeId) && targetIds.has(e.toNodeId))
-      .map((e) => ({
-        from_id: e.fromNodeId,
-        to_id: e.toNodeId,
-        label: e.label ?? "",
-      }));
+      .map((e) => ({ from_id: e.fromNodeId, to_id: e.toNodeId, label: e.label ?? "" }));
 
     const worker = spatialWorker.current;
     if (worker) {
-      const positions = await worker.autoOrganizeDag(
-        targets.map((n) => ({
-          id: n.id,
-          x: n.x,
-          y: n.y,
-          width: n.width,
-          height: n.collapsed ? 38 : n.height,
-        })),
-        relevantEdges,
-        96,
-        44
-      );
+      const positions = await worker
+        .autoOrganizeDag(
+          targets.map((n) => ({
+            id: n.id,
+            x: n.x,
+            y: n.y,
+            width: n.width,
+            height: n.collapsed ? 38 : n.height,
+          })),
+          relevantEdges,
+          96,
+          44
+        )
+        .catch(() => []);
       if (positions.length > 0) {
         animateUpdates(targets, positions);
-        showToast(
-          `Organized ${targets.length} cards (${workerBackend === "rust-wasm" ? "Rust/WASM" : "Worker"} DAG)`,
-          "accent"
-        );
+        showToast(`Organized ${targets.length} cards (Rust/WASM DAG)`, "accent");
         return;
       }
     }
     animateUpdates(targets, autoArrangeGrid(targets, 32));
-  }, [selectedNodes, snapshot.nodes, snapshot.edges, spatialWorker, animateUpdates, showToast, workerBackend]);
+  }, [readOnly, selectedNodes, snapshot.nodes, snapshot.edges, spatialWorker, animateUpdates, showToast]);
 
   const handleWrapInFrame = useCallback(() => {
+    if (readOnly) return;
     const nonFrames = selectedNodes.filter((n) => n.type !== "frame");
     const bounds = computeWrapFrameBounds(nonFrames, 44);
     if (!bounds) return;
     const frame = createNode("frame", bounds.x, bounds.y);
+    if (!frame) return;
     patchNode(frame.id, {
       width: bounds.width,
       height: bounds.height,
       title: `Section ${frames.length + 1}`,
     });
-    setSelectedIds(new Set([frame.id]));
+    selectNode(frame.id, false);
     showToast("Wrapped selection in a new Frame", "success");
-  }, [selectedNodes, createNode, patchNode, frames.length, showToast]);
+  }, [readOnly, selectedNodes, createNode, patchNode, frames.length, selectNode, showToast]);
 
   const handleInsertTemplateHere = useCallback(
     (tplId: TemplateId) => {
+      if (readOnly) return;
       const center = screenToWorld(
         { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
         camera
@@ -1024,14 +1249,15 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       );
       upsertNodesBatch(nodes);
       for (const edge of edges) upsertEdge(edge);
-      setSelectedIds(new Set(nodes.map((n) => n.id)));
+      selectMultiple(nodes.map((n) => n.id));
       showToast(`Inserted template (${nodes.length} cards)`, "success");
     },
-    [viewportSize, camera, snapshot.nodes, frames.length, upsertNodesBatch, upsertEdge, showToast]
+    [readOnly, viewportSize, camera, snapshot.nodes, frames.length, upsertNodesBatch, upsertEdge, selectMultiple, showToast]
   );
 
   const handleQuickAddTask = useCallback(
     (text: string, priority: TaskPriority) => {
+      if (readOnly) return;
       const existingChecklist = snapshot.nodes.find(
         (n): n is ChecklistNodeData => n.type === "checklist"
       );
@@ -1048,35 +1274,42 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           camera
         );
         const created = createNode("checklist", center.x - 150, center.y - 140);
-        patchNode(created.id, {
-          title: "Board Tasks",
-          items: [{ id: crypto.randomUUID(), text, done: false, priority }],
-        });
+        if (created) {
+          patchNode(created.id, {
+            title: "Board Tasks",
+            items: [{ id: crypto.randomUUID(), text, done: false, priority }],
+          });
+        }
       }
+      setStreakActions((s) => Math.min(20, s + 1));
     },
-    [snapshot.nodes, patchNode, viewportSize, camera, createNode]
+    [readOnly, snapshot.nodes, patchNode, viewportSize, camera, createNode]
   );
 
   const handleQuickCaptureNote = useCallback(
     (title: string, text: string) => {
+      if (readOnly) return;
       const offset = (snapshot.nodes.length % 6) * 40;
       const created = createNode("sticky", 120 + offset, 120 + offset);
-      patchNode(created.id, { title, text });
+      if (created) patchNode(created.id, { title, text });
     },
-    [snapshot.nodes.length, createNode, patchNode]
+    [readOnly, snapshot.nodes.length, createNode, patchNode]
   );
 
   const handleSpawnMiniApp = useCallback(
     (kind: MiniAppKind) => {
+      if (readOnly) return;
       const center = screenToWorld(
         { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
         camera
       );
       const created = createNode("miniapp", center.x - 155, center.y - 175, kind);
-      setSelectedIds(new Set([created.id]));
-      showToast(`Spawned ${created.title}`, "accent");
+      if (created) {
+        selectNode(created.id, false);
+        showToast(`Spawned ${created.title}`, "accent");
+      }
     },
-    [viewportSize, camera, createNode, showToast]
+    [readOnly, viewportSize, camera, createNode, selectNode, showToast]
   );
 
   const handleExportJson = useCallback(() => {
@@ -1089,26 +1322,24 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       e.target.value = "";
-      if (!file) return;
+      if (!file || readOnly) return;
       const text = await file.text();
       const parsed = parseBoardJson(text);
       if (!parsed) {
-        showToast("Invalid ADHDboardV1 JSON backup file", "info");
+        showToast("Invalid VeloCanvas JSON backup file", "info");
         return;
       }
       upsertNodesBatch(parsed.nodes);
       for (const edge of parsed.edges) upsertEdge(edge);
       for (const stroke of parsed.strokes) addStroke(stroke);
-      showToast(
-        `Imported ${parsed.nodes.length} cards & ${parsed.edges.length} arrows`,
-        "success"
-      );
+      showToast(`Imported ${parsed.nodes.length} cards & ${parsed.edges.length} arrows`, "success");
     },
-    [upsertNodesBatch, upsertEdge, addStroke, showToast]
+    [readOnly, upsertNodesBatch, upsertEdge, addStroke, showToast]
   );
 
   const handleArrowNodeClick = useCallback(
     (nodeId: string) => {
+      if (readOnly) return;
       if (!arrowSourceNodeId) {
         setArrowSourceNodeId(nodeId);
         return;
@@ -1134,14 +1365,15 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         strokeWidth: 2,
       });
       setArrowSourceNodeId(null);
-      setSelectedIds(new Set());
       setSelectedEdgeId(newEdgeId);
       setActiveTool("select");
     },
-    [arrowSourceNodeId, upsertEdge]
+    [readOnly, arrowSourceNodeId, upsertEdge, setSelectedEdgeId, setActiveTool]
   );
 
   const handleOpenInsights = useCallback(async () => {
+    const worker = spatialWorker.current;
+    if (!worker) return;
     const layoutNodes = snapshot.nodes.map((n) => ({
       id: n.id,
       x: n.x,
@@ -1178,143 +1410,178 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       }
     }
     const [analytics, topo] = await Promise.all([
-      spatialWorker.current?.analyzeBoard(layoutNodes, layoutEdges, taskInputs),
-      spatialWorker.current?.topologicalSortBoard(layoutNodes, layoutEdges),
+      worker.analyzeBoard(layoutNodes, layoutEdges, taskInputs).catch(() => null),
+      worker.topologicalSortBoard(layoutNodes, layoutEdges).catch(() => null),
     ]);
     if (analytics) setBoardAnalytics(analytics);
     if (topo) setBoardTopo(topo);
     setInsightsOpen(true);
-  }, [snapshot.nodes, snapshot.edges]);
+  }, [snapshot.nodes, snapshot.edges, spatialWorker]);
 
   const handleResolveOverlaps = useCallback(async () => {
+    if (readOnly) return;
     const targets = snapshot.nodes.filter((n) => n.type !== "frame");
     if (targets.length <= 1) return;
-    const layoutNodes = targets.map((n) => ({
-      id: n.id,
-      x: n.x,
-      y: n.y,
-      width: n.width,
-      height: n.collapsed ? 38 : n.height,
-    }));
-    const resolved = await spatialWorker.current?.resolveOverlaps(layoutNodes, 24);
+    const resolved = await spatialWorker.current
+      ?.resolveOverlaps(
+        targets.map((n) => ({
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          width: n.width,
+          height: n.collapsed ? 38 : n.height,
+        })),
+        24
+      )
+      .catch(() => []);
     if (resolved && resolved.length > 0) {
       animateUpdates(targets, resolved);
-      showToast(`Rust separated overlapping cards (${resolved.length})`, "success");
+      showToast(`Separated overlapping cards (${resolved.length})`, "success");
     }
-  }, [snapshot.nodes, animateUpdates, showToast]);
+  }, [readOnly, snapshot.nodes, spatialWorker, animateUpdates, showToast]);
 
+  // Exact binary Yjs Time-Travel checkpoint handlers (IndexedDB only)
   const handleSaveCheckpoint = useCallback(
-    (label: string) => {
-      const cp: BoardCheckpoint = {
-        id: `cp-${crypto.randomUUID().slice(0, 8)}`,
-        label,
-        createdAt: Date.now(),
-        nodeCount: snapshot.nodes.length,
-        edgeCount: snapshot.edges.length,
-        snapshot: JSON.parse(JSON.stringify(snapshot)),
-      };
-      setCheckpoints((prev) => {
-        const next = [cp, ...prev].slice(0, 15);
-        try {
-          window.localStorage.setItem(`adhdboard_checkpoints_${roomId}`, JSON.stringify(next));
-        } catch {
-          // ignore storage quota
-        }
-        return next;
-      });
-      showToast(`Saved checkpoint: ${label}`, "success");
+    async (label: string) => {
+      const doc = crdtDoc.current;
+      if (!doc) return;
+      try {
+        const update = doc.encodeStateAsUpdate();
+        await checkpointStore.save(roomId, label, update, {
+          nodes: snapshot.nodes.length,
+          edges: snapshot.edges.length,
+          strokes: snapshot.strokes.length,
+        });
+        await refreshCheckpoints();
+        showToast(`Saved checkpoint: ${label}`, "success");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to save checkpoint", "info");
+      }
     },
-    [snapshot, roomId, showToast]
+    [crdtDoc, checkpointStore, roomId, snapshot, refreshCheckpoints, showToast]
   );
 
   const handleRestoreCheckpoint = useCallback(
-    (cp: BoardCheckpoint) => {
-      if (readOnlyMode) {
-        showToast("View-only mode: restore disabled", "info");
+    async (cp: CheckpointMeta) => {
+      if (readOnly) {
+        showToast("Read-only mode: restore disabled", "info");
         return;
       }
-      upsertNodesBatch(cp.snapshot.nodes);
-      for (const edge of cp.snapshot.edges) upsertEdge(edge);
-      showToast(`Restored checkpoint: ${cp.label}`, "accent");
+      try {
+        const bytes = await checkpointStore.loadBinary(cp.id);
+        if (!bytes) {
+          showToast("Checkpoint binary not found in IndexedDB", "info");
+          return;
+        }
+        replaceFromYjsSnapshot(bytes);
+        showToast(`Restored checkpoint: ${cp.label}`, "accent");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to restore checkpoint", "info");
+      }
     },
-    [readOnlyMode, upsertNodesBatch, upsertEdge, showToast]
+    [readOnly, checkpointStore, replaceFromYjsSnapshot, showToast]
   );
 
   const handleDeleteCheckpoint = useCallback(
-    (id: string) => {
-      setCheckpoints((prev) => {
-        const next = prev.filter((c) => c.id !== id);
-        try {
-          window.localStorage.setItem(`adhdboard_checkpoints_${roomId}`, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        return next;
-      });
+    async (id: string) => {
+      if (readOnly) return;
+      await checkpointStore.remove(id);
+      await refreshCheckpoints();
     },
-    [roomId]
+    [readOnly, checkpointStore, refreshCheckpoints]
   );
 
   const handlePropagateDataFlow = useCallback(async () => {
-    const dfNodes: DataFlowNode[] = snapshot.nodes.map((n) => {
-      if (n.type === "checklist") {
-        const total = n.items.length;
-        const done = n.items.filter((i) => i.done).length;
-        return { id: n.id, kind: "checklist", value: total === 0 ? 0 : Math.round((done / total) * 100) };
-      }
-      if (n.type === "miniapp" && n.appKind === "counter") {
-        const st = n.state ?? {};
-        return { id: n.id, kind: "counter", value: Number(st.count ?? 0) };
-      }
-      if (n.type === "miniapp" && n.appKind === "calculator") {
-        const st = n.state ?? {};
-        return {
-          id: n.id,
-          kind: "calculator",
-          value: Number(st.result ?? 0) || 0,
-          expr: typeof st.expr === "string" ? st.expr : "sum",
-        };
-      }
-      return { id: n.id, kind: "other", value: 0 };
-    });
-    const dfEdges = snapshot.edges.map((e) => ({
-      from_id: e.fromNodeId,
-      to_id: e.toNodeId,
-      label: e.label ?? "",
-    }));
-    const updates = await spatialWorker.current?.propagateDataFlow(dfNodes, dfEdges);
-    if (!updates || updates.length === 0) {
-      showToast("Connect a Checklist/Counter → Counter/Calculator with an arrow to flow data", "info");
-      return;
+    if (readOnly) return;
+    const count = await runAutoDataFlow();
+    if (count > 0) {
+      showToast(`Data-Flow updated ${count} connected card${count === 1 ? "" : "s"}`, "success");
+    } else {
+      showToast("Connect a Checklist or Counter → Counter/Calculator to flow data", "info");
     }
-    for (const u of updates) {
-      const target = nodesById.get(u.id);
-      if (target && target.type === "miniapp") {
-        if (target.appKind === "counter") {
-          patchNode(target.id, { state: { ...(target.state ?? {}), count: u.value } });
-        } else if (target.appKind === "calculator") {
-          patchNode(target.id, { state: { ...(target.state ?? {}), result: u.formatted } });
+  }, [readOnly, runAutoDataFlow, showToast]);
+
+  const handleEvaluateExpression = useCallback(
+    async (expr: string): Promise<{ ok: boolean; formatted: string }> => {
+      const worker = spatialWorker.current;
+      if (!worker) return { ok: false, formatted: "Error" };
+      try {
+        const res = await worker.evaluateExpression(expr);
+        return { ok: res.ok, formatted: res.ok ? res.formatted : res.error ?? "Error" };
+      } catch {
+        return { ok: false, formatted: "Error" };
+      }
+    },
+    [spatialWorker]
+  );
+
+  // Cue rule handlers (team rules in Yjs, private rules exclusively in IndexedDB)
+  const handleSaveTeamRule = useCallback(
+    (rule: CallCueRule) => {
+      if (readOnly) return;
+      const teamRule: CallCueRule = { ...rule, visibility: "team" };
+      delete teamRule.privateNotes;
+      upsertTeamCueRule(teamRule);
+      upsertMeetingRule(teamRule);
+      void privateCueStore.remove(roomId, localUser.id, rule.id).catch(() => undefined);
+    },
+    [readOnly, upsertTeamCueRule, upsertMeetingRule, privateCueStore, roomId, localUser.id]
+  );
+
+  const handleDeleteTeamRule = useCallback(
+    (ruleId: string) => {
+      if (readOnly) return;
+      deleteTeamCueRule(ruleId);
+      deleteMeetingRule(ruleId);
+    },
+    [readOnly, deleteTeamCueRule, deleteMeetingRule]
+  );
+
+  const handleSavePrivateRule = useCallback(
+    async (rule: CallCueRule) => {
+      const privateRule: CallCueRule = { ...rule, visibility: "private" };
+      await privateCueStore.upsert(roomId, localUser.id, privateRule);
+      upsertMeetingRule(privateRule);
+      if (!readOnly) {
+        deleteTeamCueRule(rule.id);
+      }
+    },
+    [privateCueStore, roomId, localUser.id, upsertMeetingRule, readOnly, deleteTeamCueRule]
+  );
+
+  const handleDeletePrivateRule = useCallback(
+    async (ruleId: string) => {
+      await privateCueStore.remove(roomId, localUser.id, ruleId);
+      deleteMeetingRule(ruleId);
+    },
+    [privateCueStore, roomId, localUser.id, deleteMeetingRule]
+  );
+
+  const handleSpawnActionCards = useCallback(
+    (cards: CanvasNode[], rules?: CallCueRule[]) => {
+      if (readOnly) return;
+      if (cards.length > 0) upsertNodesBatch(cards);
+      if (rules && rules.length > 0) {
+        for (const r of rules) {
+          if (r.visibility === "private") {
+            void handleSavePrivateRule(r);
+          } else {
+            handleSaveTeamRule(r);
+          }
         }
       }
-    }
-    showToast(`Rust Data-Flow updated ${updates.length} connected card${updates.length === 1 ? "" : "s"}`, "success");
-    triggerXpPop("+20 XP · Data-Flow");
-  }, [snapshot.nodes, snapshot.edges, nodesById, patchNode, showToast]);
-
-  const handleCopyViewOnlyLink = useCallback(async () => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("mode", "view");
-    try {
-      await navigator.clipboard.writeText(url.toString());
-      showToast("Copied read-only link (?mode=view)", "success");
-    } catch {
-      window.prompt("Copy View-Only link:", url.toString());
-    }
-  }, [showToast]);
+      showToast(`Inserted ${cards.length} card${cards.length === 1 ? "" : "s"}`, "success");
+    },
+    [readOnly, upsertNodesBatch, handleSavePrivateRule, handleSaveTeamRule, showToast]
+  );
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2 || e.touches.length === 3) {
-      multiTapRef.current = { count: e.touches.length, startedAt: performance.now(), moved: false };
+      multiTapRef.current = {
+        count: e.touches.length,
+        startedAt: performance.now(),
+        moved: false,
+      };
     }
     if (e.touches.length === 2) {
       const t1 = e.touches[0]!;
@@ -1326,38 +1593,40 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
     }
   }, []);
 
-  const handleTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
-    if (multiTapRef.current) multiTapRef.current.moved = true;
-    if (e.touches.length === 2 && pinchRef.current) {
-      const t1 = e.touches[0]!;
-      const t2 = e.touches[1]!;
-      const currP1 = { x: t1.clientX, y: t1.clientY };
-      const currP2 = { x: t2.clientX, y: t2.clientY };
-      const prev = pinchRef.current;
-      pinchRef.current = { p1: currP1, p2: currP2 };
-      setCamera((cam) => {
-        const next = solvePinchZoomLocal(
-          prev.p1,
-          prev.p2,
-          currP1,
-          currP2,
-          cam.x,
-          cam.y,
-          cam.zoom,
-          0.15,
-          4.0
-        );
-        return { x: next.x, y: next.y, zoom: next.zoom };
-      });
-    }
-  }, []);
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (multiTapRef.current) multiTapRef.current.moved = true;
+      if (e.touches.length === 2 && pinchRef.current) {
+        const t1 = e.touches[0]!;
+        const t2 = e.touches[1]!;
+        const currP1 = { x: t1.clientX, y: t1.clientY };
+        const currP2 = { x: t2.clientX, y: t2.clientY };
+        const prev = pinchRef.current;
+        pinchRef.current = { p1: currP1, p2: currP2 };
+
+        const worker = spatialWorker.current;
+        const cam = useCameraStore.getState().camera;
+        if (worker && ready) {
+          void worker
+            .solvePinchZoom(prev.p1, prev.p2, currP1, currP2, cam.x, cam.y, cam.zoom, 0.05, 4.0)
+            .then((next) => {
+              if (next && Number.isFinite(next.zoom)) {
+                setCamera({ x: next.x, y: next.y, zoom: next.zoom });
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
+    },
+    [spatialWorker, ready, setCamera]
+  );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
       if (e.touches.length === 0 && multiTapRef.current) {
         const tap = multiTapRef.current;
         multiTapRef.current = null;
-        if (!tap.moved && performance.now() - tap.startedAt < 260) {
+        if (!readOnly && !tap.moved && performance.now() - tap.startedAt < 260) {
           if (tap.count === 2) {
             undo();
             showToast("2-Finger Tap: Undo", "info");
@@ -1367,89 +1636,96 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           }
         }
       }
-      if (e.touches.length < 2) {
-        pinchRef.current = null;
-      }
+      if (e.touches.length < 2) pinchRef.current = null;
     },
-    [undo, redo, showToast]
+    [readOnly, undo, redo, showToast]
   );
 
-  // Omni-Command Center actions
   const commandActions = useMemo<CommandAction[]>(
     () => [
       {
+        id: "mode-corporate",
+        label: "Switch to Corporate Clean Mode",
+        hint: "Distraction-free enterprise workspace",
+        run: () => setMode("corporate"),
+      },
+      {
+        id: "mode-focus",
+        label: "Switch to Focus Mode",
+        hint: "Dim other cards & start a Pomodoro sprint",
+        run: () => {
+          if (selectedNodes[0]) setFocusTargetNodeId(selectedNodes[0].id);
+          setMode("focus");
+        },
+      },
+      {
+        id: "mode-meeting",
+        label: "Switch to Meeting Co-Pilot Mode",
+        hint: "Live Call Dock, Cue Stage & Private Pop-Out HUD",
+        run: () => setMode("meeting"),
+      },
+      {
         id: "dag-organize",
-        label: "Rust DAG Auto-Organize",
-        hint: "Arrange cards by arrow flow & expand gaps for arrow labels",
+        label: "DAG Auto-Organize",
+        hint: "Arrange cards by arrow flow & label spacing (Rust/WASM)",
         run: () => void handleAutoArrange(),
       },
       {
         id: "rust-insights",
-        label: "Rust Board Insights & DAG Health",
+        label: "Board Insights & DAG Health",
         hint: "Analyze clusters, cycles, overlaps & task velocity in Rust",
         run: () => void handleOpenInsights(),
       },
       {
         id: "rust-overlaps",
-        label: "Resolve Card Overlaps (Rust)",
-        hint: "Smoothly separate overlapping cards with AABB physics",
+        label: "Resolve Card Overlaps",
+        hint: "Separate overlapping cards with AABB physics",
         run: () => void handleResolveOverlaps(),
       },
       {
-        id: "adhd-hyperfocus",
-        label: "Toggle ADHD Hyperfocus Mode",
-        hint: "Hide distractions + start 25-minute Pomodoro sprint",
-        run: () => setHyperfocusActive((v) => !v),
-      },
-      {
         id: "rust-dataflow",
-        label: "Run Live Node Data-Flow (Rust)",
+        label: "Run Data-Flow Propagation",
         hint: "Propagate Checklist % & Counter values along arrows",
         run: () => void handlePropagateDataFlow(),
       },
       {
         id: "time-travel",
         label: "Time-Travel Checkpoints",
-        hint: "Save or restore full board snapshots",
+        hint: "Save or restore exact binary Yjs snapshots",
         run: () => setTimeTravelOpen(true),
       },
       {
+        id: "share-dialog",
+        label: "Share Read-Only Link",
+        hint: "Create or revoke expiring viewer share links",
+        run: () => setShareOpen(true),
+      },
+      {
         id: "open-comments",
-        label: "Open Card Comments & @mentions",
-        hint: "Discuss or resolve threaded feedback on cards",
+        label: "Open Comments & @mentions",
+        hint: "Threaded discussions on cards",
         run: () => setCommentsOpen((o) => !o),
       },
       {
         id: "new-window",
         label: "Open Blank Board in New Window",
-        hint: "Create an empty room in a new browser tab",
         shortcut: "Shift+N",
         run: handleOpenNewWindow,
       },
       {
         id: "toggle-tasks",
         label: "Toggle Global Task Mode",
-        hint: "Inspect & cross off tasks across the entire board",
         shortcut: "T",
         run: () => setTaskModeOpen((o) => !o),
       },
       {
-        id: "spawn-workflow",
-        label: "Spawn Workflow Pipeline Runner",
-        hint: "Add an interactive step-by-step workflow mini-app",
-        shortcut: "W",
-        run: () => handleSpawnMiniApp("workflow"),
-      },
-      {
         id: "spawn-calc",
         label: "Spawn Calculator Mini-App",
-        hint: "Add a synced calculator with history",
         run: () => handleSpawnMiniApp("calculator"),
       },
       {
         id: "spawn-timer",
         label: "Spawn Focus Timer Mini-App",
-        hint: "Add a Pomodoro / focus countdown timer",
         run: () => handleSpawnMiniApp("timer"),
       },
       {
@@ -1461,21 +1737,26 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       {
         id: "export-json",
         label: "Export Lossless JSON Backup",
-        hint: "Download complete room snapshot (.velocanvas.json)",
         run: handleExportJson,
-      },
-      {
-        id: "import-json",
-        label: "Import JSON Backup",
-        hint: "Restore cards, arrows & strokes from a .json file",
-        run: () => jsonImportRef.current?.click(),
       },
       {
         id: "mobile-view",
         label: "Switch to Mobile Companion View",
-        hint: "Task & workflow-focused mobile layout",
         run: () => setViewModeOverride("mobile"),
       },
+      ...(mode === "meeting"
+        ? allCueRules
+            .filter((r) => r.enabled)
+            .map((rule, idx) => ({
+              id: `cue:${rule.id}`,
+              label: `Cue ${idx + 1}: ${rule.label}`,
+              hint: rule.phrases.slice(0, 3).join(", ") || "Timer trigger",
+              run: () => {
+                selectCue(rule.id);
+                handleFlyToNodeId(rule.targetNodeId);
+              },
+            }))
+        : []),
       ...BOARD_TEMPLATES.map((tpl) => ({
         id: `tpl:${tpl.id}`,
         label: `New Window: ${tpl.name}`,
@@ -1484,21 +1765,30 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       })),
     ],
     [
+      setMode,
+      selectedNodes,
+      setFocusTargetNodeId,
       handleAutoArrange,
+      handleOpenInsights,
+      handleResolveOverlaps,
+      handlePropagateDataFlow,
       handleOpenNewWindow,
       handleSpawnMiniApp,
       zoomToFit,
       handleExportJson,
+      mode,
+      allCueRules,
+      selectCue,
+      handleFlyToNodeId,
       handleOpenTemplateInNewWindow,
     ]
   );
 
-  // Resolve currently inspected TaskDetailDraft
+  // Task Detail Modal draft resolution
   const activeTaskDraft = useMemo<TaskDetailDraft | null>(() => {
     if (!inspectingTask) return null;
     const node = nodesById.get(inspectingTask.nodeId);
     if (!node) return null;
-
     if (inspectingTask.kind === "checklist" && node.type === "checklist") {
       const item = node.items.find((i) => i.id === inspectingTask.itemId);
       if (!item) return null;
@@ -1514,7 +1804,6 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         tags: item.tags ?? [],
       };
     }
-
     if (inspectingTask.kind === "kanban" && node.type === "kanban") {
       const col = node.columns.find((c) => c.id === inspectingTask.colId);
       const card = col?.cards.find((c) => c.id === inspectingTask.cardId);
@@ -1536,10 +1825,9 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
 
   const handleUpdateInspectedTask = useCallback(
     (updated: TaskDetailDraft) => {
-      if (!inspectingTask) return;
+      if (readOnly || !inspectingTask) return;
       const node = nodesById.get(inspectingTask.nodeId);
       if (!node) return;
-
       if (inspectingTask.kind === "checklist" && node.type === "checklist") {
         patchNode(node.id, {
           items: node.items.map((item) =>
@@ -1585,14 +1873,13 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         });
       }
     },
-    [inspectingTask, nodesById, patchNode]
+    [readOnly, inspectingTask, nodesById, patchNode]
   );
 
   const handleDeleteInspectedTask = useCallback(() => {
-    if (!inspectingTask) return;
+    if (readOnly || !inspectingTask) return;
     const node = nodesById.get(inspectingTask.nodeId);
     if (!node) return;
-
     if (inspectingTask.kind === "checklist" && node.type === "checklist") {
       patchNode(node.id, {
         items: node.items.filter((i) => i.id !== inspectingTask.itemId),
@@ -1607,18 +1894,8 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
       });
     }
     setInspectingTask(null);
-  }, [inspectingTask, nodesById, patchNode]);
+  }, [readOnly, inspectingTask, nodesById, patchNode]);
 
-  const openCommentCount = useMemo(
-    () =>
-      snapshot.nodes.reduce(
-        (sum, n) => sum + (n.comments?.filter((c) => !c.resolved).length ?? 0),
-        0
-      ),
-    [snapshot.nodes]
-  );
-
-  // Dedicated Mobile Companion View (< 768px or toggled)
   if (showMobileMode) {
     return (
       <>
@@ -1629,6 +1906,16 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           peers={peers}
           nodes={snapshot.nodes}
           backend={workerBackend}
+          readOnly={readOnly}
+          evaluateExpression={handleEvaluateExpression}
+          onRecognizeShape={(pts) =>
+            spatialWorker.current?.recognizeShape(pts).catch(() => null) ?? Promise.resolve(null)
+          }
+          onClassifySwipe={(dx, dy, dtMs) =>
+            spatialWorker.current?.classifySwipe(dx, dy, dtMs).catch(() => null) ??
+            Promise.resolve(null)
+          }
+          onOpenShare={() => setShareOpen(true)}
           onPatchNode={patchNode}
           onQuickAddTask={handleQuickAddTask}
           onQuickCaptureNote={handleQuickCaptureNote}
@@ -1646,17 +1933,32 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         />
         <TaskDetailModal
           task={activeTaskDraft}
+          readOnly={readOnly}
           onClose={() => setInspectingTask(null)}
           onChange={handleUpdateInspectedTask}
           onDelete={handleDeleteInspectedTask}
+        />
+        <ShareDialog
+          open={shareOpen}
+          boardId={roomId}
+          readOnly={readOnly}
+          onClose={() => setShareOpen(false)}
         />
       </>
     );
   }
 
+  const focusNodeTitle = focusTargetNodeId
+    ? nodesById.get(focusTargetNodeId)?.title ?? null
+    : selectedNodes[0]?.title ?? null;
+
   return (
-    <div
+    <main
       ref={containerRef}
+      aria-label="Workspace Canvas"
+      data-engine-backend={workerBackend}
+      data-workspace-mode={mode}
+      data-low-power={lowPower ? "true" : "false"}
       onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -1690,32 +1992,26 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         selectedNodeIds={selectedIds}
         blobStore={blobStore}
         taskFocusMode={taskModeOpen && taskFocusMode}
+        focusTargetNodeId={mode === "focus" ? focusTargetNodeId : null}
+        readOnly={readOnly}
+        maxMountedDomNodes={getMaxMountedDomNodes()}
+        evaluateExpression={handleEvaluateExpression}
         arrowSourceNodeId={arrowSourceNodeId}
         arrowToolActive={activeTool === "arrow"}
-        onSelect={(id, additive) => {
-          setSelectedEdgeId(null);
-          setSelectedIds((prev) => {
-            const next = additive ? new Set(prev) : new Set<string>();
-            if (additive && next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-          });
-        }}
+        onSelect={(id, additive) => selectNode(id, additive)}
         onArrowNodeClick={handleArrowNodeClick}
         onMoveStart={(id, e) => {
+          if (readOnly) return;
           const targetIds = selectedIds.has(id) ? Array.from(selectedIds) : [id];
           const items = targetIds
             .map((nid) => nodesById.get(nid))
             .filter((n): n is CanvasNode => n !== undefined && !n.locked)
             .map((n) => ({ id: n.id, origX: n.x, origY: n.y }));
           if (items.length === 0) return;
-          dragNodesRef.current = {
-            startScreenX: e.clientX,
-            startScreenY: e.clientY,
-            items,
-          };
+          dragNodesRef.current = { startScreenX: e.clientX, startScreenY: e.clientY, items };
         }}
         onResizeStart={(id, e) => {
+          if (readOnly) return;
           const n = nodesById.get(id);
           if (!n) return;
           resizeNodeRef.current = {
@@ -1727,13 +2023,17 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           };
         }}
         onConnectStart={(id, side) => {
+          if (readOnly) return;
           connectRef.current = { fromNodeId: id, fromSide: side };
-          setRenderTick((t) => t + 1);
+          controllerRef.current?.updateRenderInputs({
+            connectingFrom: { nodeId: id, side },
+          });
         }}
         onConnectEnd={(targetId, targetSide) => {
           const src = connectRef.current;
           connectRef.current = null;
-          if (!src || src.fromNodeId === targetId) return;
+          controllerRef.current?.updateRenderInputs({ connectingFrom: null });
+          if (readOnly || !src || src.fromNodeId === targetId) return;
           const newEdgeId = `edge-${crypto.randomUUID().slice(0, 8)}`;
           upsertEdge({
             id: newEdgeId,
@@ -1750,21 +2050,18 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             arrowHead: "end",
             strokeWidth: 2,
           });
-          setSelectedIds(new Set());
           setSelectedEdgeId(newEdgeId);
         }}
         onPatch={patchNode}
         onDuplicate={(id) => {
+          if (readOnly) return;
           const cloned = duplicateNodes([id]);
-          if (cloned.length > 0) setSelectedIds(new Set(cloned));
+          if (cloned.length > 0) selectMultiple(cloned);
         }}
         onDelete={(id) => {
+          if (readOnly) return;
           deleteNodes([id]);
-          setSelectedIds((prev) => {
-            const next = new Set(prev);
-            next.delete(id);
-            return next;
-          });
+          clearSelection();
         }}
         onNodeContextMenu={(node, e) => {
           setContextMenu({ kind: "node", screenX: e.clientX, screenY: e.clientY, node });
@@ -1777,15 +2074,49 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         }
       />
 
+      {wasmError && (
+        <div
+          role="alert"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-100 shadow-xl"
+        >
+          {wasmError}
+        </div>
+      )}
+
+      {autoDetectedLowPower && lowPower && !lowPowerBannerDismissed && (
+        <div
+          role="status"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-1.5 rounded-full bg-slate-900 border border-emerald-500/40 text-xs text-slate-100 shadow-lg"
+        >
+          <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>Low-Power Mode enabled for smooth performance on this device.</span>
+          <button
+            type="button"
+            onClick={() => setLowPower(false)}
+            className="text-sky-400 hover:underline font-semibold"
+          >
+            Turn off
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss low-power notice"
+            onClick={dismissLowPowerBanner}
+            className="text-slate-400 hover:text-slate-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {activeTool === "arrow" && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-sky-500/20 border border-sky-400/50 backdrop-blur-md text-xs font-medium text-sky-200 pointer-events-none vc-animate-pop">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-xs font-medium text-sky-200 pointer-events-none">
           {arrowSourceNodeId
-            ? "Click a target card to complete the animated arrow (Esc to cancel)"
+            ? "Click a target card to complete the arrow (Esc to cancel)"
             : "Arrow Tool: Click a source card, then click a target card"}
         </div>
       )}
 
-      {presentIdx === null && !hyperfocusActive && (
+      {presentIdx === null && mode !== "focus" && (
         <>
           <TopBar
             roomId={roomId}
@@ -1794,6 +2125,21 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             peers={peers}
             openTaskCount={openTaskCount}
             taskModeOpen={taskModeOpen}
+            readOnly={readOnly}
+            mode={mode}
+            lowPower={lowPower}
+            companySegment={companySegment}
+            xpHudEnabled={xpHudEnabled}
+            onSelectMode={(next) => {
+              if (next === "focus" && selectedNodes[0]) {
+                setFocusTargetNodeId(selectedNodes[0].id);
+              }
+              setMode(next);
+            }}
+            onToggleLowPower={() => setLowPower(!lowPower)}
+            onSelectCompanySegment={setCompanySegment}
+            onOpenShare={() => setShareOpen(true)}
+            onOpenMeeting={() => setMode(mode === "meeting" ? "corporate" : "meeting")}
             onUpdateUserName={updateUserName}
             onOpenSearch={() => setSearchOpen(true)}
             onToggleTaskMode={() => setTaskModeOpen((o) => !o)}
@@ -1824,6 +2170,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             onExportJson={handleExportJson}
             onImportJson={() => jsonImportRef.current?.click()}
             onSpawnStressTest={() => {
+              if (readOnly) return;
               spawnTenThousandStressNodes();
               showToast("Spawned 10,000 nodes into Rust R-Tree", "accent");
             }}
@@ -1831,11 +2178,13 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             onResolveOverlaps={() => void handleResolveOverlaps()}
             onSwitchToMobile={() => setViewModeOverride("mobile")}
             followingPeerId={followingPeerId}
-            onToggleFollowPeer={(cid) =>
-              setFollowingPeerId((prev) => (prev === cid ? null : cid))
-            }
-            hyperfocusActive={hyperfocusActive}
-            onToggleHyperfocus={() => { playOsSound("focus", soundEnabled); setHyperfocusActive((v) => !v); }}
+            onToggleFollowPeer={(cid) => setFollowingPeerId(followingPeerId === cid ? null : cid)}
+            hyperfocusActive={mode === "focus"}
+            onToggleHyperfocus={() => {
+              if (soundEnabled) playOsSound("focus", true);
+              if (selectedNodes[0]) setFocusTargetNodeId(selectedNodes[0].id);
+              setMode(mode === "focus" ? "corporate" : "focus");
+            }}
             openCommentCount={openCommentCount}
             onToggleComments={() => setCommentsOpen((o) => !o)}
             onOpenTimeTravel={() => setTimeTravelOpen(true)}
@@ -1844,27 +2193,14 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             onToggleAutoShapeInk={() => setAutoShapeInk((v) => !v)}
             stylusOnlyInk={stylusOnlyInk}
             onToggleStylusOnlyInk={() => setStylusOnlyInk((v) => !v)}
-            onCopyViewOnlyLink={() => void handleCopyViewOnlyLink()}
+            onCopyViewOnlyLink={() => setShareOpen(true)}
             theme={theme}
-            onToggleTheme={() => {
-              playOsSound("click", soundEnabled);
-              setTheme((t) => (t === "dark" ? "light" : "dark"));
-            }}
+            onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
             soundEnabled={soundEnabled}
-            onToggleSound={() => {
-              setSoundEnabled((s) => {
-                const next = !s;
-                try { window.localStorage.setItem("adhdboard_sfx", String(next)); } catch {}
-                if (next) playOsSound("pop", true);
-                return next;
-              });
-            }}
-            level={gamification.level}
-            totalXp={gamification.total_xp}
-            onOpenQuests={() => {
-              playOsSound("click", soundEnabled);
-              setQuestsOpen(true);
-            }}
+            onToggleSound={() => setSoundEnabled(!soundEnabled)}
+            level={gamification?.level ?? 1}
+            totalXp={gamification?.total_xp ?? 0}
+            onOpenQuests={() => setQuestsOpen(true)}
           />
 
           <Toolbar
@@ -1874,12 +2210,15 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             onInkColorChange={setInkColor}
             snapToGridEnabled={snapEnabled}
             onToggleSnapToGrid={() => setSnapEnabled((s) => !s)}
+            readOnly={readOnly}
+            primaryTools={companyProfile.primaryTools}
           />
 
           <TaskModeDrawer
             open={taskModeOpen}
             nodes={snapshot.nodes}
             focusCanvas={taskFocusMode}
+            readOnly={readOnly}
             onToggleFocusCanvas={() => setTaskFocusMode((f) => !f)}
             onClose={() => setTaskModeOpen(false)}
             onPatchNode={patchNode}
@@ -1896,14 +2235,15 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           <Inspector
             selectedNodes={selectedNodes}
             selectedEdge={selectedEdge}
+            readOnly={readOnly}
             onPatchNode={patchNode}
             onDeleteNodes={(ids) => {
               deleteNodes(ids);
-              setSelectedIds(new Set());
+              clearSelection();
             }}
             onDuplicateNodes={(ids) => {
               const cloned = duplicateNodes(ids);
-              if (cloned.length > 0) setSelectedIds(new Set(cloned));
+              if (cloned.length > 0) selectMultiple(cloned);
             }}
             onAlign={handleAlign}
             onDistribute={handleDistribute}
@@ -1926,14 +2266,13 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
             }}
           />
 
-          {/* Compact Bottom-Right Telemetry HUD */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="fixed bottom-4 right-[206px] z-30 hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 backdrop-blur-md border border-slate-700/75 text-[11px] font-mono text-slate-400 shadow-lg"
+            className="fixed bottom-4 right-[206px] z-30 hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/75 text-[11px] font-mono text-slate-400 shadow-lg"
           >
             <span className="inline-flex items-center gap-1 text-sky-300" title="Spatial & Layout Engine">
               <Cpu className="w-3 h-3" />
-              {workerBackend === "rust-wasm" ? "Rust/WASM" : "Worker TS"}
+              Rust/WASM
             </span>
             <span className="text-slate-600">·</span>
             <span>
@@ -1964,23 +2303,81 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         </>
       )}
 
+      {/* Meeting Co-Pilot overlays */}
+      {mode === "meeting" && presentIdx === null && (
+        <>
+          <CallDock
+            boardId={roomId}
+            nodes={snapshot.nodes}
+            onFlyToNode={handleFlyToNodeId}
+            onSpawnActionCards={handleSpawnActionCards}
+            onSaveTeamRule={handleSaveTeamRule}
+            onDeleteTeamRule={handleDeleteTeamRule}
+            onSavePrivateRule={handleSavePrivateRule}
+            onDeletePrivateRule={handleDeletePrivateRule}
+            spatialWorker={spatialWorker.current}
+            wsProvider={signalBridge}
+            localUserId={localUser.id}
+            localUserName={localUser.name}
+          />
+          <CueStage
+            nodes={snapshot.nodes}
+            onFlyToNode={handleFlyToNodeId}
+            onOpenPopout={() => setPopoutOpen(true)}
+          />
+          <PrivateCuePopout open={popoutOpen} onClose={() => setPopoutOpen(false)} />
+        </>
+      )}
+
+      {/* Sandbox / Auth-expired banner */}
+      <SandboxBanner
+        visible={(isSandboxMode || authExpired) && !readOnly && presentIdx === null}
+        boardTitle={roomId}
+        companyTab={companySegment}
+        pendingQueuedCount={pendingQueuedCount}
+        expiredSession={authExpired}
+        getSnapshotBase64={() => {
+          const doc = crdtDoc.current;
+          return doc ? toBase64(doc.encodeStateAsUpdate()) : null;
+        }}
+        onImported={({ boardId }) => {
+          showToast("Saved board to workspace", "success");
+          window.location.href = `/room/${encodeURIComponent(boardId)}`;
+        }}
+        onRequestSignIn={() => {
+          window.location.href = "/";
+        }}
+      />
+
+      {readOnly && (
+        <div
+          role="status"
+          className="fixed top-16 left-4 z-40 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-semibold"
+        >
+          Read-Only Viewer Access
+        </div>
+      )}
+
       <ContextMenu
         menu={contextMenu}
+        readOnly={readOnly}
         onClose={() => setContextMenu(null)}
         onCreateNodeAt={(type, wx, wy, miniKind) => {
+          if (readOnly) return;
           const created = createNode(type, wx - 120, wy - 80, miniKind);
-          setSelectedEdgeId(null);
-          setSelectedIds(new Set([created.id]));
+          if (created) selectNode(created.id, false);
         }}
         onAutoOrganize={() => void handleAutoArrange()}
         onZoomToFit={() => void zoomToFit()}
         onDuplicateNode={(id) => {
+          if (readOnly) return;
           const cloned = duplicateNodes([id]);
-          if (cloned.length > 0) setSelectedIds(new Set(cloned));
+          if (cloned.length > 0) selectMultiple(cloned);
         }}
         onDeleteNode={(id) => {
+          if (readOnly) return;
           deleteNodes([id]);
-          setSelectedIds(new Set());
+          clearSelection();
         }}
         onPatchNode={patchNode}
         onBringToFront={(id) => {
@@ -2011,6 +2408,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
 
       <TaskDetailModal
         task={activeTaskDraft}
+        readOnly={readOnly}
         onClose={() => setInspectingTask(null)}
         onChange={handleUpdateInspectedTask}
         onDelete={handleDeleteInspectedTask}
@@ -2024,29 +2422,52 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         analytics={boardAnalytics}
         topo={boardTopo}
         backend={workerBackend}
+        readOnly={readOnly}
         onResolveOverlaps={() => void handleResolveOverlaps()}
         onAutoOrganize={() => void handleAutoArrange()}
       />
 
-      {readOnlyMode && (
-        <div className="fixed top-16 left-4 z-40 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-semibold backdrop-blur-md">
-          View-Only Mode (?mode=view)
-        </div>
-      )}
-
       <HyperfocusOverlay
-        active={hyperfocusActive}
-        focusTitle={selectedNodes[0]?.title ?? null}
-        onExit={() => setHyperfocusActive(false)}
+        active={mode === "focus"}
+        focusTitle={focusNodeTitle}
+        locked={focusTargetLocked}
+        xpHudEnabled={xpHudEnabled}
+        onToggleLockTarget={() => {
+          setFocusTargetLocked((prev) => {
+            const next = !prev;
+            if (next && selectedNodes[0]) {
+              setFocusTargetNodeId(selectedNodes[0].id);
+            }
+            return next;
+          });
+        }}
+        onCenterTarget={() => {
+          const targetId = focusTargetNodeId ?? selectedNodes[0]?.id;
+          if (targetId) handleFlyToNodeId(targetId);
+        }}
+        onToggleXpHud={(enabled) => setXpHudEnabled(enabled)}
+        onSessionComplete={() => {
+          setFocusMinutes((m) => m + 25);
+          showToast("Focus sprint complete!", "success");
+        }}
+        onExit={() => setMode("corporate")}
       />
 
       <TimeTravelModal
         open={timeTravelOpen}
         onClose={() => setTimeTravelOpen(false)}
         checkpoints={checkpoints}
+        readOnly={readOnly}
         onSaveCheckpoint={handleSaveCheckpoint}
         onRestoreCheckpoint={handleRestoreCheckpoint}
         onDeleteCheckpoint={handleDeleteCheckpoint}
+      />
+
+      <ShareDialog
+        open={shareOpen}
+        boardId={roomId}
+        readOnly={readOnly}
+        onClose={() => setShareOpen(false)}
       />
 
       <CommentsDrawer
@@ -2055,6 +2476,7 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         nodes={snapshot.nodes}
         selectedNodeId={selectedNodes[0]?.id ?? null}
         authorName={localUser.name}
+        readOnly={readOnly}
         onPatchNode={patchNode}
         onJumpToNode={(id) => {
           const target = nodesById.get(id);
@@ -2062,21 +2484,14 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
         }}
       />
 
-      {xpPop && (
-        <div
-          key={xpPop.id}
-          className="fixed bottom-20 left-1/2 z-50 pointer-events-none px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-violet-500 text-slate-950 text-xs font-black shadow-2xl vc-xp-float"
-        >
-          ✨ {xpPop.text}
-        </div>
+      {gamification && mode === "focus" && xpHudEnabled && (
+        <QuestHudModal
+          open={questsOpen}
+          onClose={() => setQuestsOpen(false)}
+          gamification={gamification}
+          theme={theme}
+        />
       )}
-
-      <QuestHudModal
-        open={questsOpen}
-        onClose={() => setQuestsOpen(false)}
-        gamification={gamification}
-        theme={theme}
-      />
 
       {presentIdx !== null && (
         <PresentationMode
@@ -2086,6 +2501,6 @@ export function CanvasViewport({ roomId }: CanvasViewportProps) {
           onExit={() => setPresentIdx(null)}
         />
       )}
-    </div>
+    </main>
   );
 }

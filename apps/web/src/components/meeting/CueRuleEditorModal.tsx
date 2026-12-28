@@ -1,0 +1,585 @@
+"use client";
+
+import React, { useMemo, useRef, useState } from "react";
+import {
+  validateCueRule,
+  type CallCueRule,
+  type CanvasNode,
+  type CueAction,
+  type CueTriggerType,
+  type CueVisibility,
+} from "@velocanvas/sync";
+import { Lock, Plus, Settings2, Trash2, Users, X } from "lucide-react";
+import { formatCallTime, parseMmSsToSeconds } from "../../meeting/call-clock";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { useMeetingStore } from "../../stores/useMeetingStore";
+
+export interface CueRuleEditorModalProps {
+  open: boolean;
+  onClose: () => void;
+  nodes: CanvasNode[];
+  onSaveTeamRule?: (rule: CallCueRule) => void | Promise<void>;
+  onDeleteTeamRule?: (ruleId: string) => void | Promise<void>;
+  onSavePrivateRule?: (rule: CallCueRule) => void | Promise<void>;
+  onDeletePrivateRule?: (ruleId: string) => void | Promise<void>;
+}
+
+interface RuleFormDraft {
+  id: string | null;
+  label: string;
+  targetNodeId: string;
+  visibility: CueVisibility;
+  previousVisibility: CueVisibility | null;
+  triggerType: CueTriggerType;
+  action: CueAction;
+  phrasesText: string;
+  synonymsText: string;
+  triggerTimeText: string;
+  cooldownSec: number;
+  priority: number;
+  autoSwitch: boolean;
+  enabled: boolean;
+  privateNotes: string;
+}
+
+function emptyDraft(defaultNodeId: string): RuleFormDraft {
+  return {
+    id: null,
+    label: "",
+    targetNodeId: defaultNodeId,
+    visibility: "team",
+    previousVisibility: null,
+    triggerType: "keyword",
+    action: "switch_card",
+    phrasesText: "",
+    synonymsText: "",
+    triggerTimeText: "",
+    cooldownSec: 5,
+    priority: 10,
+    autoSwitch: true,
+    enabled: true,
+    privateNotes: "",
+  };
+}
+
+function ruleToDraft(rule: CallCueRule): RuleFormDraft {
+  return {
+    id: rule.id,
+    label: rule.label,
+    targetNodeId: rule.targetNodeId,
+    visibility: rule.visibility,
+    previousVisibility: rule.visibility,
+    triggerType: rule.triggerType,
+    action: rule.action ?? "switch_card",
+    phrasesText: rule.phrases.join(", "),
+    synonymsText: rule.synonyms.join(", "),
+    triggerTimeText: rule.triggerAtSec !== null ? formatCallTime(rule.triggerAtSec) : "",
+    cooldownSec: Math.max(1, Math.round(rule.cooldownMs / 1000)),
+    priority: rule.priority,
+    autoSwitch: rule.autoSwitch,
+    enabled: rule.enabled,
+    privateNotes: rule.privateNotes ?? "",
+  };
+}
+
+function splitCsv(text: string): string[] {
+  return text
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/**
+ * Full manual CRUD editor for team (CRDT-synced) and private (per-user IndexedDB)
+ * `CallCueRule` entries. Atomically moves rules between stores when visibility changes.
+ */
+export function CueRuleEditorModal({
+  open,
+  onClose,
+  nodes,
+  onSaveTeamRule,
+  onDeleteTeamRule,
+  onSavePrivateRule,
+  onDeletePrivateRule,
+}: CueRuleEditorModalProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(open, containerRef, onClose);
+
+  const rules = useMeetingStore((s) => s.rules);
+  const privateRules = useMeetingStore((s) => s.privateRules);
+  const upsertRule = useMeetingStore((s) => s.upsertRule);
+  const deleteRule = useMeetingStore((s) => s.deleteRule);
+
+  const defaultNodeId = nodes[0]?.id ?? "";
+  const [draft, setDraft] = useState<RuleFormDraft>(() => emptyDraft(defaultNodeId));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const allRules = useMemo(
+    () =>
+      [...rules, ...privateRules].sort(
+        (a, b) => b.priority - a.priority || a.label.localeCompare(b.label)
+      ),
+    [rules, privateRules]
+  );
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!draft.label.trim()) {
+      setError("Cue label is required.");
+      return;
+    }
+    if (!draft.targetNodeId.trim()) {
+      setError("Select a linked canvas card for this cue.");
+      return;
+    }
+
+    const triggerAtSec =
+      draft.triggerType === "time" || draft.triggerType === "both"
+        ? parseMmSsToSeconds(draft.triggerTimeText)
+        : null;
+    if ((draft.triggerType === "time" || draft.triggerType === "both") && triggerAtSec === null) {
+      setError("Enter a valid trigger timestamp in mm:ss format (e.g. 05:00).");
+      return;
+    }
+
+    const phrases = splitCsv(draft.phrasesText);
+    const synonyms = splitCsv(draft.synonymsText);
+    if ((draft.triggerType === "keyword" || draft.triggerType === "both") && phrases.length === 0) {
+      setError("Add at least one trigger keyword phrase.");
+      return;
+    }
+
+    const validated = validateCueRule({
+      id:
+        draft.id ??
+        `cue-${typeof crypto?.randomUUID === "function" ? crypto.randomUUID().slice(0, 8) : Date.now()}`,
+      label: draft.label.trim(),
+      targetNodeId: draft.targetNodeId.trim(),
+      visibility: draft.visibility,
+      triggerType: draft.triggerType,
+      action: draft.action,
+      phrases,
+      synonyms,
+      triggerAtSec,
+      priority: Number(draft.priority) || 0,
+      cooldownMs: Math.max(500, Math.round((Number(draft.cooldownSec) || 5) * 1000)),
+      autoSwitch: draft.autoSwitch,
+      enabled: draft.enabled,
+      privateNotes: draft.visibility === "private" ? draft.privateNotes : undefined,
+      createdBy: "local",
+      updatedAt: Date.now(),
+    });
+
+    if (!validated) {
+      setError("Cue rule failed validation. Check your inputs.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      // Atomic scope move when toggling visibility between team <-> private
+      if (draft.previousVisibility && draft.previousVisibility !== validated.visibility) {
+        if (draft.previousVisibility === "team") {
+          await onDeleteTeamRule?.(validated.id);
+        } else {
+          await onDeletePrivateRule?.(validated.id);
+        }
+        deleteRule(validated.id);
+      }
+
+      if (validated.visibility === "team") {
+        await onSaveTeamRule?.(validated);
+      } else {
+        await onSavePrivateRule?.(validated);
+      }
+      upsertRule(validated);
+      setDraft(emptyDraft(defaultNodeId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save cue rule.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (rule: CallCueRule) => {
+    try {
+      if (rule.visibility === "team") {
+        await onDeleteTeamRule?.(rule.id);
+      } else {
+        await onDeletePrivateRule?.(rule.id);
+      }
+      deleteRule(rule.id);
+      if (draft.id === rule.id) {
+        setDraft(emptyDraft(defaultNodeId));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete cue rule.");
+    }
+  };
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cue-editor-title"
+        className="w-full max-w-4xl rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+      >
+        <header className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+          <div className="flex items-center gap-2">
+            <Settings2 className="w-4 h-4 text-sky-400" aria-hidden="true" />
+            <div>
+              <h2 id="cue-editor-title" className="text-sm font-bold text-white">
+                Cue Rule Editor
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Configure keyword &amp; timer cues. Private rules stay strictly in local per-user storage.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close cue rule editor"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="grid grid-cols-1 md:grid-cols-[270px_1fr] flex-1 min-h-0 overflow-hidden">
+          {/* Existing Rules List */}
+          <aside className="border-b md:border-b-0 md:border-r border-slate-800 p-3 space-y-2 overflow-y-auto bg-slate-950/40">
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setDraft(emptyDraft(defaultNodeId));
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              New Cue Rule
+            </button>
+
+            {allRules.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-6">No rules configured yet.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {allRules.map((rule) => {
+                  const selected = draft.id === rule.id;
+                  return (
+                    <li
+                      key={rule.id}
+                      className={`rounded-xl border p-2.5 flex items-start justify-between gap-2 transition-colors ${
+                        selected
+                          ? "bg-sky-500/10 border-sky-400/60"
+                          : "bg-slate-900/80 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setDraft(ruleToDraft(rule));
+                        }}
+                        className="flex-1 min-w-0 text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          {rule.visibility === "private" ? (
+                            <Lock className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Users className="w-3 h-3 text-sky-400 shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="text-xs font-semibold text-white truncate">
+                            {rule.label}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          {rule.triggerType}
+                          {rule.triggerAtSec !== null ? ` · ${formatCallTime(rule.triggerAtSec)}` : ""}
+                          {rule.phrases[0] ? ` · "${rule.phrases[0]}"` : ""}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(rule)}
+                        aria-label={`Delete rule ${rule.label}`}
+                        className="p-1 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </aside>
+
+          {/* Rule Form */}
+          <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-4 overflow-y-auto">
+            {error && (
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200"
+              >
+                {error}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="cue-label" className="text-xs font-semibold text-slate-300">
+                  Cue Label
+                </label>
+                <input
+                  id="cue-label"
+                  type="text"
+                  value={draft.label}
+                  onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
+                  placeholder="e.g. Pricing Objection"
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cue-node" className="text-xs font-semibold text-slate-300">
+                  Linked Board Card
+                </label>
+                <select
+                  id="cue-node"
+                  value={draft.targetNodeId}
+                  onChange={(e) => setDraft((d) => ({ ...d, targetNodeId: e.target.value }))}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                >
+                  {nodes.length === 0 && <option value="">No cards on board yet</option>}
+                  {nodes.map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.title || `${node.type} (${node.id.slice(0, 6)})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Visibility Toggle */}
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-slate-300">Visibility Scope</legend>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={draft.visibility === "team"}
+                  onClick={() => setDraft((d) => ({ ...d, visibility: "team" }))}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                    draft.visibility === "team"
+                      ? "bg-sky-500/15 border-sky-400/70 text-sky-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                  Team (Synced via CRDT)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={draft.visibility === "private"}
+                  onClick={() => setDraft((d) => ({ ...d, visibility: "private" }))}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                    draft.visibility === "private"
+                      ? "bg-rose-500/15 border-rose-400/70 text-rose-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  Private (Pop-Out HUD only)
+                </button>
+              </div>
+            </fieldset>
+
+            {/* Trigger Type & Action */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label htmlFor="cue-trigger-type" className="text-xs font-semibold text-slate-300">
+                  Trigger Type
+                </label>
+                <select
+                  id="cue-trigger-type"
+                  value={draft.triggerType}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, triggerType: e.target.value as CueTriggerType }))
+                  }
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                >
+                  <option value="keyword">Keyword / Phrase</option>
+                  <option value="time">Elapsed Call Timer</option>
+                  <option value="both">Both (Keyword + Timer)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cue-action" className="text-xs font-semibold text-slate-300">
+                  Action on Trigger
+                </label>
+                <select
+                  id="cue-action"
+                  value={draft.action}
+                  onChange={(e) => setDraft((d) => ({ ...d, action: e.target.value as CueAction }))}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                >
+                  <option value="switch_card">Surface HUD &amp; Switch Card</option>
+                  <option value="queue_up_next">Queue in Up Next Chip</option>
+                  <option value="highlight_node">Fly Canvas &amp; Highlight</option>
+                  <option value="show_private_note">Show in Private HUD</option>
+                </select>
+              </div>
+            </div>
+
+            {(draft.triggerType === "keyword" || draft.triggerType === "both") && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="cue-phrases" className="text-xs font-semibold text-slate-300">
+                    Keywords (comma-separated)
+                  </label>
+                  <input
+                    id="cue-phrases"
+                    type="text"
+                    value={draft.phrasesText}
+                    onChange={(e) => setDraft((d) => ({ ...d, phrasesText: e.target.value }))}
+                    placeholder="pricing, discount, budget"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="cue-synonyms" className="text-xs font-semibold text-slate-300">
+                    Synonyms (comma-separated)
+                  </label>
+                  <input
+                    id="cue-synonyms"
+                    type="text"
+                    value={draft.synonymsText}
+                    onChange={(e) => setDraft((d) => ({ ...d, synonymsText: e.target.value }))}
+                    placeholder="cost, license fee, quote"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-3">
+              {(draft.triggerType === "time" || draft.triggerType === "both") && (
+                <div className="space-y-1">
+                  <label htmlFor="cue-time" className="text-xs font-semibold text-slate-300">
+                    Timestamp (mm:ss)
+                  </label>
+                  <input
+                    id="cue-time"
+                    type="text"
+                    value={draft.triggerTimeText}
+                    onChange={(e) => setDraft((d) => ({ ...d, triggerTimeText: e.target.value }))}
+                    placeholder="05:00"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-mono text-white outline-none focus:border-sky-400"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label htmlFor="cue-cooldown" className="text-xs font-semibold text-slate-300">
+                  Cooldown (sec)
+                </label>
+                <input
+                  id="cue-cooldown"
+                  type="number"
+                  min={1}
+                  max={600}
+                  value={draft.cooldownSec}
+                  onChange={(e) => setDraft((d) => ({ ...d, cooldownSec: Number(e.target.value) }))}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="cue-priority" className="text-xs font-semibold text-slate-300">
+                  Priority (-100..100)
+                </label>
+                <input
+                  id="cue-priority"
+                  type="number"
+                  min={-100}
+                  max={100}
+                  value={draft.priority}
+                  onChange={(e) => setDraft((d) => ({ ...d, priority: Number(e.target.value) }))}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                />
+              </div>
+            </div>
+
+            {draft.visibility === "private" && (
+              <div className="space-y-1">
+                <label htmlFor="cue-private-notes" className="text-xs font-semibold text-rose-300">
+                  Private Battlecard Notes (never synced or shown on shared stage)
+                </label>
+                <textarea
+                  id="cue-private-notes"
+                  rows={3}
+                  value={draft.privateNotes}
+                  onChange={(e) => setDraft((d) => ({ ...d, privateNotes: e.target.value }))}
+                  placeholder="Floor price, objection rebuttal, competitor weakness…"
+                  className="w-full rounded-xl bg-slate-950 border border-rose-500/40 px-3 py-2 text-xs text-white outline-none focus:border-rose-400"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-5 text-xs text-slate-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.autoSwitch}
+                  onChange={(e) => setDraft((d) => ({ ...d, autoSwitch: e.target.checked }))}
+                  className="rounded border-slate-600 accent-sky-400"
+                />
+                <span>Allow auto-switch when unpinned</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.enabled}
+                  onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))}
+                  className="rounded border-slate-600 accent-sky-400"
+                />
+                <span>Rule enabled</span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-xs font-semibold text-slate-950"
+              >
+                {saving ? "Saving…" : draft.id ? "Update Cue Rule" : "Create Cue Rule"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VeloCanvas Live Captions Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-name">VeloCanvas</span>
+          <span class="brand-sub">Captions</span>
+        </div>
+        <span id="connection-pill" class="pill pill-idle" role="status">Not paired</span>
+      </header>
+
+      <section class="card" aria-label="Meeting source status">
+        <div class="row">
+          <span class="label">Meeting platform</span>
+          <span id="platform-badge" class="badge badge-muted">No active call</span>
+        </div>
+        <div class="row row-compact">
+          <span class="label">Live captions</span>
+          <span id="captions-state" class="meta">Waiting for captions</span>
+        </div>
+        <div class="row row-compact">
+          <span class="label">Chunks forwarded</span>
+          <span id="chunks-count" class="meta mono">0</span>
+        </div>
+        <div class="row row-compact">
+          <span class="label">Last update</span>
+          <span id="last-chunk-time" class="meta mono">—</span>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Session pairing">
+        <label class="field-label" for="nonce-input">6-character pairing code</label>
+        <div class="inline-group">
+          <input
+            id="nonce-input"
+            class="input input-nonce"
+            type="text"
+            maxlength="6"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="ABC234"
+            aria-describedby="nonce-help"
+          />
+          <button id="save-nonce-btn" class="btn btn-primary" type="button">Save</button>
+        </div>
+        <div class="btn-row">
+          <button id="generate-nonce-btn" class="btn btn-ghost" type="button">New code</button>
+          <button id="copy-nonce-btn" class="btn btn-ghost" type="button">Copy</button>
+          <button id="unpair-btn" class="btn btn-danger-ghost" type="button">Unpair</button>
+        </div>
+        <p id="nonce-help" class="hint">
+          Enter this exact code in your VeloCanvas Meeting Co-Pilot panel to authenticate the bridge.
+        </p>
+      </section>
+
+      <section class="card" aria-label="VeloCanvas origin">
+        <label class="field-label" for="origin-input">VeloCanvas origin</label>
+        <div class="inline-group">
+          <input
+            id="origin-input"
+            class="input"
+            type="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="http://localhost:3000"
+          />
+          <button id="save-origin-btn" class="btn btn-secondary" type="button">Allow</button>
+        </div>
+        <p class="hint">
+          Localhost is pre-enabled. Self-hosted HTTPS domains request per-origin permission on click.
+        </p>
+      </section>
+
+      <footer class="footer">
+        <button
+          id="pause-toggle-btn"
+          class="btn btn-toggle"
+          type="button"
+          aria-pressed="false"
+        >
+          Pause capture
+        </button>
+        <div id="status-message" class="status-msg" role="status" aria-live="polite"></div>
+      </footer>
+    </main>
+
+    <script src="../dist/popup.js"></script>
+  </body>
+</html>

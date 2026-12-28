@@ -1,49 +1,160 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Brain, Pause, Play, RotateCcw, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Brain, Crosshair, Lock, Pause, Play, RotateCcw, Trophy, Unlock, X } from "lucide-react";
+import { playOsSound } from "../canvas/sfx";
 
-interface HyperfocusOverlayProps {
+export interface HyperfocusOverlayProps {
   active: boolean;
   focusTitle: string | null;
+  locked?: boolean;
+  xpHudEnabled?: boolean;
+  onToggleLockTarget?: () => void;
+  onCenterTarget?: () => void;
+  onToggleXpHud?: (enabled: boolean) => void;
+  onSessionComplete?: () => void;
   onExit: () => void;
 }
 
-export function HyperfocusOverlay({ active, focusTitle, onExit }: HyperfocusOverlayProps) {
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
+const DEFAULT_DURATION_SEC = 25 * 60;
+
+export function HyperfocusOverlay({
+  active,
+  focusTitle,
+  locked = false,
+  xpHudEnabled = false,
+  onToggleLockTarget,
+  onCenterTarget,
+  onToggleXpHud,
+  onSessionComplete,
+  onExit,
+}: HyperfocusOverlayProps) {
+  const [secondsLeft, setSecondsLeft] = useState(DEFAULT_DURATION_SEC);
   const [running, setRunning] = useState(true);
+  const [completedBanner, setCompletedBanner] = useState(false);
+  const alertedRef = useRef(false);
 
   useEffect(() => {
-    if (!active || !running) return;
+    if (!active) {
+      setCompletedBanner(false);
+      alertedRef.current = false;
+      return;
+    }
+    if (!running) return;
+
     const id = window.setInterval(() => {
-      setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setRunning(false);
+          setCompletedBanner(true);
+          if (!alertedRef.current) {
+            alertedRef.current = true;
+            playOsSound("levelup", true);
+            if (
+              typeof window !== "undefined" &&
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              try {
+                new Notification("VeloCanvas Focus Complete", {
+                  body: focusTitle
+                    ? `Completed 25m session on "${focusTitle}".`
+                    : "Your focus sprint is complete. Take a short break!",
+                });
+              } catch {
+                // Ignore notification errors in restricted contexts
+              }
+            }
+            onSessionComplete?.();
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [active, running]);
+  }, [active, running, focusTitle, onSessionComplete]);
 
   if (!active) return null;
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
 
+  const handleReset = () => {
+    setSecondsLeft(DEFAULT_DURATION_SEC);
+    setRunning(false);
+    setCompletedBanner(false);
+    alertedRef.current = false;
+  };
+
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2 rounded-2xl border border-violet-500/40 bg-slate-950/95 backdrop-blur-xl shadow-2xl text-slate-100">
+    <div
+      role="region"
+      aria-label="Focus mode controls"
+      className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2 rounded-2xl border border-violet-500/40 bg-slate-950/95 backdrop-blur-xl shadow-2xl text-slate-100 max-w-[95vw] flex-wrap justify-center"
+    >
       <div className="flex items-center gap-2">
         <Brain className="w-4 h-4 text-violet-400" />
-        <span className="text-xs font-bold text-violet-300">HYPERFOCUS</span>
+        <span className="text-xs font-bold text-violet-300">FOCUS</span>
       </div>
 
-      <span className="text-xs text-slate-300 max-w-[180px] truncate border-l border-slate-800 pl-3">
-        {focusTitle ?? "Single-task mode · Distractions hidden"}
+      <span
+        className="text-xs text-slate-300 max-w-[180px] truncate border-l border-slate-800 pl-2.5"
+        title={focusTitle ?? "Single-task mode"}
+      >
+        {focusTitle ?? "Select a card to lock focus"}
       </span>
 
-      <div className="flex items-center gap-1.5 border-l border-slate-800 pl-3">
-        <span className="font-mono text-sm font-bold text-emerald-400">
-          {mins}:{secs}
+      {onCenterTarget && (
+        <button
+          type="button"
+          onClick={onCenterTarget}
+          aria-label="Center camera on focused card"
+          title="Center on focused card"
+          className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300"
+        >
+          <Crosshair className="w-3.5 h-3.5" />
+        </button>
+      )}
+
+      {onToggleLockTarget && (
+        <button
+          type="button"
+          onClick={onToggleLockTarget}
+          aria-pressed={locked}
+          aria-label={locked ? "Unlock focus target card" : "Lock focus target card"}
+          title={locked ? "Unlock to switch focus card" : "Lock on selected card"}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+            locked
+              ? "bg-violet-500/25 text-violet-200 border border-violet-400/40"
+              : "bg-slate-800 hover:bg-slate-700 text-slate-300"
+          }`}
+        >
+          {locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+          <span className="hidden sm:inline">{locked ? "Locked" : "Lock"}</span>
+        </button>
+      )}
+
+      <div className="flex items-center gap-1.5 border-l border-slate-800 pl-2.5">
+        <span
+          aria-live={completedBanner ? "assertive" : "off"}
+          className={`font-mono text-sm font-bold ${
+            completedBanner ? "text-amber-300" : "text-emerald-400"
+          }`}
+        >
+          {completedBanner ? "00:00 Done!" : `${mins}:${secs}`}
         </span>
         <button
           type="button"
-          onClick={() => setRunning((r) => !r)}
+          aria-label={running ? "Pause focus timer" : "Resume focus timer"}
+          onClick={() => {
+            if (secondsLeft === 0) {
+              setSecondsLeft(DEFAULT_DURATION_SEC);
+              setCompletedBanner(false);
+              alertedRef.current = false;
+            }
+            setRunning((r) => !r);
+          }}
           title={running ? "Pause sprint" : "Resume sprint"}
           className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
         >
@@ -51,10 +162,8 @@ export function HyperfocusOverlay({ active, focusTitle, onExit }: HyperfocusOver
         </button>
         <button
           type="button"
-          onClick={() => {
-            setSecondsLeft(25 * 60);
-            setRunning(false);
-          }}
+          aria-label="Reset 25 minute timer"
+          onClick={handleReset}
           title="Reset 25m timer"
           className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
         >
@@ -62,9 +171,28 @@ export function HyperfocusOverlay({ active, focusTitle, onExit }: HyperfocusOver
         </button>
       </div>
 
+      {onToggleXpHud && (
+        <button
+          type="button"
+          aria-pressed={xpHudEnabled}
+          aria-label="Toggle optional WASM XP HUD"
+          title="Opt-in WASM Focus XP HUD"
+          onClick={() => onToggleXpHud(!xpHudEnabled)}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+            xpHudEnabled
+              ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
+              : "bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white"
+          }`}
+        >
+          <Trophy className="w-3 h-3" />
+          <span className="hidden sm:inline">XP HUD</span>
+        </button>
+      )}
+
       <button
         type="button"
         onClick={onExit}
+        aria-label="Exit Focus Mode"
         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-xs font-semibold"
       >
         <X className="w-3.5 h-3.5" />

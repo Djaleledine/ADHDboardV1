@@ -16,6 +16,8 @@ interface BlobDBSchema extends DBSchema {
   };
 }
 
+export type BlobAuthTokenProvider = () => string | null | Promise<string | null>;
+
 const BLOB_DB_NAME = "velocanvas-blob-store";
 const BLOB_DB_VERSION = 1;
 
@@ -30,14 +32,22 @@ export async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
 /**
  * Content-addressed local binary blob store (PDFs, Videos, Images).
  * Keeps large binary media completely out of the CRDT document; the CRDT
- * only stores lightweight SHA-256 hashes, while media syncs via HTTP/WS chunks.
+ * only stores lightweight SHA-256 hashes, while media syncs via authenticated HTTP.
  */
 export class ContentAddressedBlobStore {
   private dbPromise: Promise<IDBPDatabase<BlobDBSchema> | null>;
   private syncServerHttpUrl?: string;
+  private authTokenProvider?: BlobAuthTokenProvider;
+  private boardId?: string;
 
-  constructor(syncServerHttpUrl?: string) {
+  constructor(
+    syncServerHttpUrl?: string,
+    authTokenProvider?: BlobAuthTokenProvider,
+    boardId?: string
+  ) {
     this.syncServerHttpUrl = syncServerHttpUrl;
+    this.authTokenProvider = authTokenProvider;
+    this.boardId = boardId;
     if (typeof indexedDB === "undefined") {
       this.dbPromise = Promise.resolve(null);
     } else {
@@ -117,22 +127,43 @@ export class ContentAddressedBlobStore {
     return URL.createObjectURL(blob);
   }
 
+  private async buildHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+    const headers: Record<string, string> = { ...extra };
+    if (this.authTokenProvider) {
+      const token = await this.authTokenProvider();
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+    }
+    if (this.boardId) {
+      headers["X-VeloCanvas-Board-Id"] = this.boardId;
+    }
+    return headers;
+  }
+
   private async uploadToServer(record: StoredBlob): Promise<void> {
     if (!this.syncServerHttpUrl) return;
-    await fetch(`${this.syncServerHttpUrl.replace(/\/$/, "")}/blobs/${record.hash}`, {
+    const headers = await this.buildHeaders({
+      "Content-Type": record.mimeType,
+      "X-VeloCanvas-Filename": encodeURIComponent(record.fileName),
+    });
+    const res = await fetch(`${this.syncServerHttpUrl.replace(/\/$/, "")}/blobs/${record.hash}`, {
       method: "PUT",
-      headers: {
-        "Content-Type": record.mimeType,
-        "X-VeloCanvas-Filename": encodeURIComponent(record.fileName),
-      },
+      headers,
       body: record.data,
     });
+    if (!res.ok) {
+      throw new Error(`Blob upload failed with status ${res.status}`);
+    }
   }
 
   private async downloadFromServer(hash: string): Promise<StoredBlob | undefined> {
     if (!this.syncServerHttpUrl) return undefined;
     try {
-      const res = await fetch(`${this.syncServerHttpUrl.replace(/\/$/, "")}/blobs/${hash}`);
+      const headers = await this.buildHeaders();
+      const res = await fetch(`${this.syncServerHttpUrl.replace(/\/$/, "")}/blobs/${hash}`, {
+        headers,
+      });
       if (!res.ok) return undefined;
       const data = await res.arrayBuffer();
       const mimeType = res.headers.get("Content-Type") ?? "application/octet-stream";

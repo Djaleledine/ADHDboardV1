@@ -1,11 +1,49 @@
 {
-  "name": "ADHDboardV1",
-  "short_name": "ADHDboardV1",
-  "description": "Rust-first distraction-free infinite whiteboard, Hyperfocus studio, voice capture, and live workflow canvas.",
+  "name": "VeloCanvas",
+  "short_name": "VeloCanvas",
+  "description": "Local-first, Rust/WASM-powered infinite spatial workspace, Focus studio, and live Meeting Co-Pilot.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0f19",
   "theme_color": "#0b0f19",
   "orientation": "any",
-  "categories": ["productivity", "utilities", "design"]
+  "categories": ["productivity", "utilities", "design"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

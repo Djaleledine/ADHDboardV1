@@ -1,5 +1,5 @@
 import type { AnchorSide, CanvasEdge, CanvasNode } from "@velocanvas/sync";
-import type { Point2D, RoutedConnector } from "../workers/fallback-engine";
+import type { Point2D, RoutedConnector } from "../workers/engine-types";
 
 export type AlignMode = "left" | "center-x" | "right" | "top" | "center-y" | "bottom";
 export type DistributeAxis = "horizontal" | "vertical";

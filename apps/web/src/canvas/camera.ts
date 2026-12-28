@@ -1,16 +1,6 @@
-export interface CameraState {
-  /** World-space X coordinate at the top-left of the viewport */
-  x: number;
-  /** World-space Y coordinate at the top-left of the viewport */
-  y: number;
-  /** Zoom scale factor (1.0 = 100%) */
-  zoom: number;
-}
+import type { CameraState, Point2D } from "../workers/engine-types";
 
-export interface Point2D {
-  x: number;
-  y: number;
-}
+export type { CameraState, Point2D };
 
 export interface ViewportRect {
   minX: number;
@@ -23,26 +13,31 @@ export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 4.0;
 /** Below this zoom level, DOM cards switch to lightweight Canvas2D LOD placeholders */
 export const DOM_LOD_THRESHOLD = 0.28;
-/** Maximum DOM overlays mounted simultaneously even when zoomed out over dense clusters */
-export const MAX_MOUNTED_DOM_NODES = 160;
+/** Maximum DOM overlays mounted simultaneously in standard mode */
+export const MAX_MOUNTED_DOM_NODES = 120;
+/** Maximum DOM overlays mounted simultaneously in Low-Power mode */
+export const LOW_POWER_MAX_MOUNTED_DOM_NODES = 40;
 
 export function clampZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 1;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 }
 
 /** Transforms a world-space coordinate into CSS screen pixels. */
 export function worldToScreen(world: Point2D, cam: CameraState): Point2D {
+  const z = clampZoom(cam.zoom);
   return {
-    x: (world.x - cam.x) * cam.zoom,
-    y: (world.y - cam.y) * cam.zoom,
+    x: (world.x - cam.x) * z,
+    y: (world.y - cam.y) * z,
   };
 }
 
 /** Transforms a CSS screen pixel coordinate into infinite world space. */
 export function screenToWorld(screen: Point2D, cam: CameraState): Point2D {
+  const z = clampZoom(cam.zoom);
   return {
-    x: screen.x / cam.zoom + cam.x,
-    y: screen.y / cam.zoom + cam.y,
+    x: screen.x / z + cam.x,
+    y: screen.y / z + cam.y,
   };
 }
 
@@ -69,7 +64,8 @@ export function zoomAtPoint(
   screenPoint: Point2D,
   zoomFactor: number
 ): CameraState {
-  const nextZoom = clampZoom(cam.zoom * zoomFactor);
+  const safeFactor = Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1;
+  const nextZoom = clampZoom(cam.zoom * safeFactor);
   const worldBefore = screenToWorld(screenPoint, cam);
   return {
     x: worldBefore.x - screenPoint.x / nextZoom,
@@ -80,10 +76,27 @@ export function zoomAtPoint(
 
 /** Pans the camera by a screen-space delta. */
 export function panByScreenDelta(cam: CameraState, dx: number, dy: number): CameraState {
+  const z = clampZoom(cam.zoom);
   return {
-    ...cam,
-    x: cam.x - dx / cam.zoom,
-    y: cam.y - dy / cam.zoom,
+    x: cam.x - dx / z,
+    y: cam.y - dy / z,
+    zoom: z,
+  };
+}
+
+/** Computes a camera centering a world coordinate in the viewport (Follow-Me math). */
+export function followPeerCameraLocal(
+  peerWorldX: number,
+  peerWorldY: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom: number
+): CameraState {
+  const z = clampZoom(zoom);
+  return {
+    x: peerWorldX - viewportWidth / (2 * z),
+    y: peerWorldY - viewportHeight / (2 * z),
+    zoom: z,
   };
 }
 
@@ -114,6 +127,6 @@ export function lerpCamera(from: CameraState, to: CameraState, t: number): Camer
   return {
     x: from.x + (to.x - from.x) * eased,
     y: from.y + (to.y - from.y) * eased,
-    zoom: from.zoom + (to.zoom - from.zoom) * eased,
+    zoom: clampZoom(from.zoom + (to.zoom - from.zoom) * eased),
   };
 }
