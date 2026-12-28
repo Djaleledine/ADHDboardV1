@@ -269,19 +269,46 @@ export async function createSyncServer(options: SyncServerOptions = {}): Promise
     res.end(body);
   };
 
+  const getRegion = (): string =>
+    process.env.RAILWAY_REPLICA_REGION ?? process.env.SYNC_REGION ?? "eu-ams";
+
   const handleReady = async (res: ServerResponse): Promise<void> => {
-    const [storageOk, blobOk, redisOk] = await Promise.all([
+    const [storageOk, postgresOk, blobOk, redisOk] = await Promise.all([
       persistence.healthCheck ? persistence.healthCheck() : Promise.resolve(true),
+      pgPool
+        ? pgPool.query("SELECT 1").then(
+            () => true,
+            () => false
+          )
+        : Promise.resolve(storageBackend !== "postgres"),
       s3BlobStore ? s3BlobStore.healthCheck() : blobStore.healthCheck(),
       clusterBus ? clusterBus.healthCheck() : Promise.resolve(true),
     ]);
-    const ready = storageOk && blobOk && redisOk;
+    const ready = storageOk && postgresOk && blobOk && redisOk;
+    const postgresStatus = pgPool
+      ? postgresOk
+        ? "ok"
+        : "error"
+      : storageBackend === "postgres"
+        ? "error"
+        : "not_configured";
+    const redisStatus = clusterBus
+      ? redisOk
+        ? "ok"
+        : "error"
+      : "not_configured";
     res.writeHead(ready ? 200 : 503, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
         status: ready ? "ready" : "degraded",
+        region: getRegion(),
+        storageBackend,
+        blobBackend,
+        postgres: postgresStatus,
+        redis: redisStatus,
         checks: {
           storage: storageOk,
+          postgres: postgresOk,
           blob: blobOk,
           redis: redisOk,
         },
@@ -348,6 +375,7 @@ export async function createSyncServer(options: SyncServerOptions = {}): Promise
       res.end(
         JSON.stringify({
           status: "ok",
+          region: getRegion(),
           storageBackend,
           blobBackend,
           ...stats,
@@ -662,7 +690,15 @@ export async function createSyncServer(options: SyncServerOptions = {}): Promise
       }
       if (url.pathname === "/health" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ status: "ok", ...roomManager.getStats() }));
+        res.end(
+          JSON.stringify({
+            status: "ok",
+            region: getRegion(),
+            storageBackend,
+            blobBackend,
+            ...roomManager.getStats(),
+          })
+        );
         return;
       }
       if (url.pathname === "/ready" && req.method === "GET") {

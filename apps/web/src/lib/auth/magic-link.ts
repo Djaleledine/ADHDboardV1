@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { renderMagicLinkEmailTemplate, sendEuEmail } from "../email/eu-mailer.js";
 
 export const DEFAULT_MAGIC_LINK_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -130,63 +131,36 @@ export async function consumeMagicLinkToken(
   };
 }
 
-interface NodemailerTransportLike {
-  sendMail(message: {
-    from: string;
-    to: string;
-    subject: string;
-    text: string;
-    html: string;
-  }): Promise<unknown>;
-}
-
 /**
- * Sends a magic-link email over SMTP via `nodemailer` when `SMTP_URL` is configured.
- * Outside production, logs the link destination without leaking tokens in production.
+ * Sends a localized magic-link email via the Brevo EU REST API (`eu-mailer.ts`).
+ * Falls back to console logging outside production when `BREVO_API_KEY` is not set.
  */
 export async function sendMagicLinkEmail(params: {
   to: string;
   verifyUrl: string;
   expiresMinutes?: number;
-}): Promise<{ delivered: boolean; mode: "smtp" | "dev-log" }> {
-  const smtpUrl = process.env.SMTP_URL?.trim();
-  const smtpFrom = process.env.SMTP_FROM?.trim() || "no-reply@velocanvas.local";
+  locale?: string | null;
+}): Promise<{ delivered: boolean; mode: "brevo-eu" | "dev-log"; messageId?: string }> {
   const expiresMinutes = params.expiresMinutes ?? 15;
+  const template = renderMagicLinkEmailTemplate({
+    verifyUrl: params.verifyUrl,
+    expiresMinutes,
+    locale: params.locale,
+  });
 
-  if (!smtpUrl) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("SMTP_URL must be configured to send magic-link emails in production");
-    }
+  if (!process.env.BREVO_API_KEY?.trim() && process.env.NODE_ENV !== "production") {
     console.info(
       `[velocanvas-auth] Magic link generated for ${params.to} (expires in ${expiresMinutes}m): ${params.verifyUrl}`
     );
-    return { delivered: true, mode: "dev-log" };
   }
 
-  const moduleName = "nodemailer";
-  const mod = (await import(/* webpackIgnore: true */ moduleName)) as {
-    default?: { createTransport(url: string): NodemailerTransportLike };
-    createTransport?: (url: string) => NodemailerTransportLike;
-  };
-  const createTransport = mod.createTransport ?? mod.default?.createTransport;
-  if (!createTransport) {
-    throw new Error("nodemailer package is required when SMTP_URL is configured");
-  }
-
-  const escapedUrl = params.verifyUrl
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-
-  const transport = createTransport(smtpUrl);
-  await transport.sendMail({
-    from: smtpFrom,
+  return sendEuEmail({
     to: params.to,
-    subject: "Sign in to VeloCanvas",
-    text: `Click the link below to sign in to VeloCanvas. This link expires in ${expiresMinutes} minutes and can only be used once:\n\n${params.verifyUrl}`,
-    html: `<p>Click the link below to sign in to <strong>VeloCanvas</strong>.</p><p><a href="${escapedUrl}">Sign in to VeloCanvas</a></p><p>This link expires in ${expiresMinutes} minutes and can only be used once.</p>`,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    locale: params.locale,
+    tags: ["auth", "magic-link"],
   });
-
-  return { delivered: true, mode: "smtp" };
 }
+

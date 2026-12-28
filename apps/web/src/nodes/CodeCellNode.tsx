@@ -1,8 +1,16 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { CodeCellNodeData } from "@velocanvas/sync";
 import { Check, Copy, Play, Shield, Trash2 } from "lucide-react";
+
+export type SupportedCodeLanguage =
+  | "javascript"
+  | "typescript"
+  | "json"
+  | "sql"
+  | "mermaid"
+  | "python";
 
 export interface CodeCellNodeProps {
   node: CodeCellNodeData;
@@ -14,62 +22,306 @@ export interface CodeCellNodeProps {
   readOnly?: boolean;
 }
 
+export interface CodeToken {
+  text: string;
+  kind: "plain" | "comment" | "string" | "number" | "keyword" | "literal" | "property" | "arrow";
+}
+
 const DEFAULT_TIMEOUT_MS = 1000;
+const PARENT_GUARD_GRACE_MS = 150;
+
+const JS_TS_KEYWORDS = new Set([
+  "async",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "default",
+  "delete",
+  "else",
+  "enum",
+  "export",
+  "extends",
+  "finally",
+  "for",
+  "from",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "new",
+  "of",
+  "return",
+  "static",
+  "switch",
+  "throw",
+  "try",
+  "type",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "yield",
+  "as",
+  "readonly",
+]);
+
+const PYTHON_KEYWORDS = new Set([
+  "and",
+  "as",
+  "async",
+  "await",
+  "break",
+  "class",
+  "continue",
+  "def",
+  "elif",
+  "else",
+  "except",
+  "finally",
+  "for",
+  "from",
+  "if",
+  "import",
+  "in",
+  "is",
+  "lambda",
+  "not",
+  "or",
+  "pass",
+  "raise",
+  "return",
+  "try",
+  "while",
+  "with",
+  "yield",
+]);
+
+const SQL_KEYWORDS = new Set([
+  "select",
+  "from",
+  "where",
+  "join",
+  "inner",
+  "left",
+  "right",
+  "full",
+  "outer",
+  "on",
+  "group",
+  "by",
+  "order",
+  "having",
+  "limit",
+  "offset",
+  "insert",
+  "into",
+  "values",
+  "update",
+  "set",
+  "delete",
+  "create",
+  "table",
+  "alter",
+  "drop",
+  "index",
+  "as",
+  "and",
+  "or",
+  "not",
+  "distinct",
+  "union",
+  "all",
+  "case",
+  "when",
+  "then",
+  "else",
+  "end",
+  "with",
+  "returning",
+  "count",
+  "sum",
+  "avg",
+  "min",
+  "max",
+  "primary",
+  "key",
+  "references",
+  "null",
+  "is",
+  "in",
+  "exists",
+  "between",
+  "like",
+  "ilike",
+  "desc",
+  "asc",
+]);
+
+const MERMAID_KEYWORDS = new Set([
+  "flowchart",
+  "graph",
+  "sequenceDiagram",
+  "stateDiagram",
+  "stateDiagram-v2",
+  "classDiagram",
+  "erDiagram",
+  "subgraph",
+  "end",
+  "participant",
+  "actor",
+  "Note",
+  "over",
+  "loop",
+  "alt",
+  "else",
+  "opt",
+  "par",
+  "and",
+  "LR",
+  "TD",
+  "TB",
+  "RL",
+  "BT",
+  "style",
+  "classDef",
+  "class",
+]);
+
+const LITERAL_WORDS = new Set(["true", "false", "null", "undefined", "NaN", "None", "True", "False"]);
 
 /**
- * Builds an isolated HTML `srcdoc` with `default-src 'none'` CSP for opaque-origin
- * iframe execution. User code runs directly inside a sandboxed `<script>` block
- * and returns captured console output via `parent.postMessage`.
+ * Builds the isolated Web Worker script that executes user JavaScript inside
+ * a dedicated thread with mocked `console` and network globals shadowed.
  */
-export function buildSandboxSrcDoc(code: string, runId: string): string {
+export function buildWorkerScript(code: string): string {
+  return [
+    '"use strict";',
+    "var logs = [];",
+    "function formatVal(v) {",
+    '  if (typeof v === "string") return v;',
+    "  try {",
+    '    return typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);',
+    "  } catch (_) {",
+    "    return String(v);",
+    "  }",
+    "}",
+    "var console = {",
+    "  log: function () {",
+    "    var parts = [];",
+    "    for (var i = 0; i < arguments.length; i++) parts.push(formatVal(arguments[i]));",
+    '    logs.push(parts.join(" "));',
+    "  },",
+    "  warn: function () {",
+    "    var parts = [];",
+    "    for (var i = 0; i < arguments.length; i++) parts.push(formatVal(arguments[i]));",
+    '    logs.push("WARN: " + parts.join(" "));',
+    "  },",
+    "  error: function () {",
+    "    var parts = [];",
+    "    for (var i = 0; i < arguments.length; i++) parts.push(formatVal(arguments[i]));",
+    '    logs.push("ERROR: " + parts.join(" "));',
+    "  }",
+    "};",
+    "try { self.fetch = undefined; } catch (_) {}",
+    "try { self.XMLHttpRequest = undefined; } catch (_) {}",
+    "try { self.WebSocket = undefined; } catch (_) {}",
+    "try { self.importScripts = undefined; } catch (_) {}",
+    "var t0 = Date.now();",
+    "try {",
+    "  (function () {",
+    code,
+    "  })();",
+    "  var elapsed = Date.now() - t0;",
+    '  logs.push("(" + elapsed + "ms)");',
+    '  self.postMessage({ type: "done", output: logs.join("\\n") });',
+    "} catch (err) {",
+    '  logs.push("Error: " + (err && err.message ? err.message : String(err)));',
+    '  self.postMessage({ type: "done", output: logs.join("\\n") });',
+    "}",
+  ].join("\n");
+}
+
+/**
+ * Builds an isolated HTML `srcdoc` with `default-src 'none'; worker-src blob:` CSP
+ * for opaque-origin iframe execution. Spawns user JS inside a dedicated Blob Web
+ * Worker and calls `worker.terminate()` at `timeoutMs` (default 1000ms) so infinite
+ * loops like `while(true){}` cannot freeze the UI thread.
+ */
+export function buildSandboxSrcDoc(
+  code: string,
+  runId: string,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
+): string {
+  const effectiveTimeout = Math.max(100, Math.min(Math.floor(timeoutMs), 5000));
   const safeRunId = JSON.stringify(runId).replace(/</g, "\\u003c");
-  const safeCode = code.replace(/<\/(script)/gi, "<\\/$1");
+  const safeWorkerCodeJson = JSON.stringify(buildWorkerScript(code))
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:;" />
 </head>
 <body>
 <script>
 (function () {
   "use strict";
   var runId = ${safeRunId};
-  var logs = [];
-  function formatVal(v) {
-    if (typeof v === "string") return v;
-    try {
-      return typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);
-    } catch (_) {
-      return String(v);
+  var timeoutMs = ${effectiveTimeout};
+  var workerSource = ${safeWorkerCodeJson};
+  var settled = false;
+  var worker = null;
+  var workerUrl = null;
+  var timer = null;
+
+  function finish(output) {
+    if (settled) return;
+    settled = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
     }
+    if (worker) {
+      try { worker.terminate(); } catch (_) {}
+      worker = null;
+    }
+    if (workerUrl) {
+      try { URL.revokeObjectURL(workerUrl); } catch (_) {}
+      workerUrl = null;
+    }
+    parent.postMessage({ runId: runId, output: output }, "*");
   }
-  var console = {
-    log: function () {
-      var parts = [];
-      for (var i = 0; i < arguments.length; i++) parts.push(formatVal(arguments[i]));
-      logs.push(parts.join(" "));
-    },
-    warn: function () {
-      var parts = [];
-      for (var i = 0; i < arguments.length; i++) parts.push(formatVal(arguments[i]));
-      logs.push("WARN: " + parts.join(" "));
-    },
-    error: function () {
-      var parts = [];
-      for (var i = 0; i < arguments.length; i++) parts.push(formatVal(arguments[i]));
-      logs.push("ERROR: " + parts.join(" "));
-    }
-  };
-  var t0 = Date.now();
+
+  timer = setTimeout(function () {
+    finish("Error: Execution timed out (" + timeoutMs + "ms limit)");
+  }, timeoutMs);
+
   try {
-    ${safeCode}
-    var elapsed = Date.now() - t0;
-    logs.push("(" + elapsed + "ms)");
+    var blob = new Blob([workerSource], { type: "text/javascript" });
+    workerUrl = URL.createObjectURL(blob);
+    worker = new Worker(workerUrl);
+    worker.onmessage = function (event) {
+      var data = event && event.data;
+      finish(data && typeof data.output === "string" ? data.output : "");
+    };
+    worker.onerror = function (event) {
+      var msg = event && event.message ? event.message : "Worker execution error";
+      finish("Error: " + msg);
+    };
   } catch (err) {
-    logs.push("Error: " + (err && err.message ? err.message : String(err)));
+    finish("Error: " + (err && err.message ? err.message : String(err)));
   }
-  parent.postMessage({ runId: runId, output: logs.join("\\n") }, "*");
 })();
 </script>
 </body>
@@ -77,8 +329,9 @@ export function buildSandboxSrcDoc(code: string, runId: string): string {
 }
 
 /**
- * Executes JavaScript strictly inside a dynamically created opaque-origin
- * `<iframe sandbox="allow-scripts">` with a hard timeout tearing down the frame.
+ * Executes JavaScript strictly inside a dedicated Blob Web Worker nested within
+ * a dynamically created opaque-origin `<iframe sandbox="allow-scripts">` with a
+ * hard timeout terminating the worker and tearing down the frame.
  */
 export function runCodeInSandboxedIframe(
   code: string,
@@ -88,7 +341,7 @@ export function runCodeInSandboxedIframe(
     return Promise.resolve("Error: Sandboxed execution is only available in a browser.");
   }
 
-  const effectiveTimeout = Math.max(100, Math.min(timeoutMs, 5000));
+  const effectiveTimeout = Math.max(100, Math.min(Math.floor(timeoutMs), 5000));
   const runId =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
@@ -140,14 +393,109 @@ export function runCodeInSandboxedIframe(
     window.addEventListener("message", onMessage);
     timer = window.setTimeout(() => {
       finish(`Error: Execution timed out (${effectiveTimeout}ms limit)`);
-    }, effectiveTimeout);
+    }, effectiveTimeout + PARENT_GUARD_GRACE_MS);
 
-    iframe.srcdoc = buildSandboxSrcDoc(code, runId);
+    iframe.srcdoc = buildSandboxSrcDoc(code, runId, effectiveTimeout);
     document.body.appendChild(iframe);
   });
 }
 
-function getLanguageBadgeClass(language: CodeCellNodeData["language"]): string {
+/**
+ * Pure zero-dependency tokenizer for safe JSX syntax highlighting (no HTML injection).
+ */
+export function tokenizeCode(code: string, language: string): CodeToken[] {
+  const tokens: CodeToken[] = [];
+  if (!code) return tokens;
+
+  const lang = language.toLowerCase();
+  const isSql = lang === "sql";
+  const isJson = lang === "json";
+  const isMermaid = lang === "mermaid";
+  const isPython = lang === "python";
+
+  const patterns: RegExp = isJson
+    ? /("(?:\\.|[^"\\])*"(?=\s*:))|("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g
+    : isSql
+      ? /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:''|[^'])*')|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g
+      : isMermaid
+        ? /(%%[^\n]*)|("(?:\\.|[^"\\])*")|(-->|-\.->|==>|--|-\.-|\|[^|]*\|)|(\b[A-Za-z][A-Za-z0-9_-]*\b)/g
+        : isPython
+          ? /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g
+          : /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)|(=>|===|!==|==|!=|<=|>=)|(\b[A-Za-z_$][A-Za-z0-9_$]*\b)/g;
+
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = patterns.exec(code)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({ text: code.slice(lastIndex, match.index), kind: "plain" });
+    }
+    const text = match[0];
+
+    if (isJson) {
+      if (match[1]) tokens.push({ text, kind: "property" });
+      else if (match[2]) tokens.push({ text, kind: "string" });
+      else if (match[3]) tokens.push({ text, kind: "number" });
+      else tokens.push({ text, kind: "literal" });
+    } else if (isSql) {
+      if (match[1]) tokens.push({ text, kind: "comment" });
+      else if (match[2]) tokens.push({ text, kind: "string" });
+      else if (match[3]) tokens.push({ text, kind: "number" });
+      else if (SQL_KEYWORDS.has(text.toLowerCase())) tokens.push({ text, kind: "keyword" });
+      else tokens.push({ text, kind: "plain" });
+    } else if (isMermaid) {
+      if (match[1]) tokens.push({ text, kind: "comment" });
+      else if (match[2]) tokens.push({ text, kind: "string" });
+      else if (match[3]) tokens.push({ text, kind: "arrow" });
+      else if (MERMAID_KEYWORDS.has(text)) tokens.push({ text, kind: "keyword" });
+      else tokens.push({ text, kind: "plain" });
+    } else if (isPython) {
+      if (match[1]) tokens.push({ text, kind: "comment" });
+      else if (match[2]) tokens.push({ text, kind: "string" });
+      else if (match[3]) tokens.push({ text, kind: "number" });
+      else if (PYTHON_KEYWORDS.has(text)) tokens.push({ text, kind: "keyword" });
+      else if (LITERAL_WORDS.has(text)) tokens.push({ text, kind: "literal" });
+      else tokens.push({ text, kind: "plain" });
+    } else {
+      if (match[1]) tokens.push({ text, kind: "comment" });
+      else if (match[2]) tokens.push({ text, kind: "string" });
+      else if (match[3]) tokens.push({ text, kind: "number" });
+      else if (match[4]) tokens.push({ text, kind: "arrow" });
+      else if (JS_TS_KEYWORDS.has(text)) tokens.push({ text, kind: "keyword" });
+      else if (LITERAL_WORDS.has(text)) tokens.push({ text, kind: "literal" });
+      else tokens.push({ text, kind: "plain" });
+    }
+
+    lastIndex = match.index + text.length;
+  }
+
+  if (lastIndex < code.length) {
+    tokens.push({ text: code.slice(lastIndex), kind: "plain" });
+  }
+  return tokens;
+}
+
+function getTokenClassName(kind: CodeToken["kind"]): string {
+  switch (kind) {
+    case "comment":
+      return "text-slate-500 italic";
+    case "string":
+      return "text-emerald-300";
+    case "number":
+      return "text-amber-300";
+    case "keyword":
+      return "text-fuchsia-300 font-medium";
+    case "literal":
+      return "text-sky-300";
+    case "property":
+      return "text-sky-300";
+    case "arrow":
+      return "text-cyan-300";
+    default:
+      return "text-slate-100";
+  }
+}
+
+function getLanguageBadgeClass(language: string): string {
   switch (language) {
     case "javascript":
       return "text-amber-300";
@@ -155,6 +503,10 @@ function getLanguageBadgeClass(language: CodeCellNodeData["language"]): string {
       return "text-sky-300";
     case "json":
       return "text-emerald-300";
+    case "sql":
+      return "text-indigo-300";
+    case "mermaid":
+      return "text-teal-300";
     case "python":
       return "text-violet-300";
     default:
@@ -173,9 +525,12 @@ export function CodeCellNode({
   const [running, setRunning] = useState(false);
   const [sandboxRun, setSandboxRun] = useState<{ runId: string; srcDoc: string } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const highlightRef = useRef<HTMLPreElement | null>(null);
   const timeoutRef = useRef<number | null>(null);
 
+  const language = node.language as string;
   const canExecute = Boolean(allowCodeExecution || allowExecution) && !readOnly;
+  const tokens = useMemo(() => tokenizeCode(node.code, language), [node.code, language]);
 
   useEffect(() => {
     if (!sandboxRun) return;
@@ -211,7 +566,7 @@ export function CodeCellNode({
       onPatch(node.id, {
         lastOutput: `Error: Execution timed out (${DEFAULT_TIMEOUT_MS}ms limit)`,
       });
-    }, DEFAULT_TIMEOUT_MS);
+    }, DEFAULT_TIMEOUT_MS + PARENT_GUARD_GRACE_MS);
 
     return () => {
       clearTimer();
@@ -221,9 +576,9 @@ export function CodeCellNode({
 
   const runCode = () => {
     if (!canExecute || running) return;
-    if (node.language !== "javascript") {
+    if (language !== "javascript") {
       onPatch(node.id, {
-        lastOutput: `[${node.language}] Static snippet saved (sandboxed runner supports JavaScript only).`,
+        lastOutput: `[${language}] Static snippet saved (sandboxed worker runner supports JavaScript only).`,
       });
       return;
     }
@@ -232,7 +587,7 @@ export function CodeCellNode({
         ? crypto.randomUUID()
         : `run-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     setRunning(true);
-    setSandboxRun({ runId, srcDoc: buildSandboxSrcDoc(node.code, runId) });
+    setSandboxRun({ runId, srcDoc: buildSandboxSrcDoc(node.code, runId, DEFAULT_TIMEOUT_MS) });
   };
 
   const copyCode = async () => {
@@ -245,6 +600,13 @@ export function CodeCellNode({
     }
   };
 
+  const syncScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
+    if (highlightRef.current) {
+      highlightRef.current.scrollTop = e.currentTarget.scrollTop;
+      highlightRef.current.scrollLeft = e.currentTarget.scrollLeft;
+    }
+  };
+
   const lineCount = Math.max(1, node.code.split("\n").length);
 
   return (
@@ -252,29 +614,31 @@ export function CodeCellNode({
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800 bg-slate-900/70">
         <div className="flex items-center gap-2 min-w-0">
           <select
-            value={node.language}
+            value={language}
             disabled={readOnly}
             aria-label="Code language"
             onChange={(e) =>
               onPatch(node.id, { language: e.target.value as CodeCellNodeData["language"] })
             }
-            className={`bg-slate-800 text-[11px] rounded-md px-2 py-0.5 outline-none disabled:opacity-60 ${getLanguageBadgeClass(node.language)}`}
+            className={`bg-slate-800 text-[11px] rounded-md px-2 py-0.5 outline-none disabled:opacity-60 ${getLanguageBadgeClass(language)}`}
           >
-            <option value="javascript">JavaScript</option>
-            <option value="typescript">TypeScript</option>
+            <option value="javascript">JS</option>
+            <option value="typescript">TS</option>
             <option value="json">JSON</option>
-            <option value="python">Python</option>
+            <option value="sql">SQL</option>
+            <option value="mermaid">Mermaid</option>
+            {language === "python" && <option value="python">Python</option>}
           </select>
           <span
             className="hidden sm:inline-flex items-center gap-1 text-[10px] font-sans text-slate-400"
             title={
               canExecute
-                ? "Sandboxed opaque-origin iframe (1000ms limit)"
+                ? "Sandboxed opaque-origin iframe + terminable Web Worker (1000ms limit)"
                 : "Static snippet mode (execution disabled)"
             }
           >
             <Shield className="w-3 h-3 text-emerald-400/80" />
-            {canExecute ? "Sandboxed" : "Static"}
+            {canExecute ? "Worker Sandbox" : "Static"}
           </span>
         </div>
 
@@ -304,7 +668,7 @@ export function CodeCellNode({
               type="button"
               onClick={runCode}
               disabled={running}
-              aria-label="Run JavaScript in sandboxed iframe"
+              aria-label="Run JavaScript in sandboxed worker"
               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-sans font-semibold text-white"
             >
               <Play className="w-3 h-3" />
@@ -323,26 +687,41 @@ export function CodeCellNode({
             <div key={idx}>{idx + 1}</div>
           ))}
         </div>
-        <textarea
-          value={node.code}
-          readOnly={readOnly}
-          disabled={readOnly}
-          aria-label="Code snippet editor"
-          onChange={(e) => {
-            if (!readOnly) onPatch(node.id, { code: e.target.value });
-          }}
-          spellCheck={false}
-          className={`flex-1 w-full resize-none bg-transparent p-3 text-xs leading-relaxed outline-none disabled:cursor-default ${
-            node.language === "json"
-              ? "text-amber-200"
-              : node.language === "python"
-                ? "text-violet-200"
-                : node.language === "typescript"
-                  ? "text-sky-200"
-                  : "text-emerald-200"
-          }`}
-          placeholder="// Write snippet here..."
-        />
+
+        <div className="relative flex-1 min-w-0 overflow-hidden">
+          <pre
+            ref={highlightRef}
+            aria-hidden={!readOnly}
+            className={`absolute inset-0 m-0 p-3 text-xs leading-relaxed whitespace-pre-wrap break-words pointer-events-none overflow-hidden ${
+              readOnly ? "overflow-auto pointer-events-auto" : ""
+            }`}
+          >
+            {node.code ? (
+              tokens.map((tok, idx) => (
+                <span key={idx} className={getTokenClassName(tok.kind)}>
+                  {tok.text}
+                </span>
+              ))
+            ) : (
+              <span className="text-slate-600">// Write snippet here...</span>
+            )}
+            {node.code.endsWith("\n") ? "\n" : null}
+          </pre>
+
+          {!readOnly && (
+            <textarea
+              value={node.code}
+              aria-label="Code snippet editor"
+              onChange={(e) => onPatch(node.id, { code: e.target.value })}
+              onScroll={syncScroll}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              className="relative z-10 h-full w-full resize-none bg-transparent p-3 text-xs leading-relaxed text-transparent caret-slate-100 selection:bg-sky-500/35 outline-none whitespace-pre-wrap break-words"
+              placeholder="// Write snippet here..."
+            />
+          )}
+        </div>
       </div>
 
       {sandboxRun && (

@@ -20,7 +20,20 @@ export interface DecodedMessage {
   payload: Uint8Array;
 }
 
-export type SignalKind = "join" | "leave" | "offer" | "answer" | "ice";
+export type SignalKind =
+  | "join"
+  | "leave"
+  | "offer"
+  | "answer"
+  | "ice"
+  | "companion-pair"
+  | "companion-focus"
+  | "companion-cue-fire"
+  | "companion-slide"
+  | "companion-laser"
+  | "workshop-vote"
+  | "workshop-timer"
+  | "workshop-bring-all";
 
 export interface SignalEnvelope {
   fromId: string;
@@ -41,12 +54,20 @@ const VALID_MESSAGE_TYPES: ReadonlySet<number> = new Set<number>([
   MessageType.Signal,
 ]);
 
-const VALID_SIGNAL_KINDS: ReadonlySet<string> = new Set<SignalKind>([
+export const VALID_SIGNAL_KINDS: ReadonlySet<string> = new Set<SignalKind>([
   "join",
   "leave",
   "offer",
   "answer",
   "ice",
+  "companion-pair",
+  "companion-focus",
+  "companion-cue-fire",
+  "companion-slide",
+  "companion-laser",
+  "workshop-vote",
+  "workshop-timer",
+  "workshop-bring-all",
 ]);
 
 export function encodeFrame(type: MessageType, payload: Uint8Array = new Uint8Array(0)): Uint8Array {

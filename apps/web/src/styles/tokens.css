@@ -1,0 +1,149 @@
+/* VeloCanvas Semantic Design Tokens
+ * Generated from apps/web/src/styles/tokens.json
+ * Themes: Corporate Dark (:root), Corporate Light (html.light), AMOLED Mobile (html.amoled)
+ * Modes: Low-Power (html.low-power) & prefers-reduced-motion: reduce
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Core semantic palette — Corporate Dark */
+  --vc-bg: #090d16;
+  --vc-canvas-bg: #0b0f19;
+  --vc-surface: #0f172a;
+  --vc-surface-elevated: #162036;
+  --vc-surface-glass: rgba(15, 23, 42, 0.88);
+  --vc-surface-popover: rgba(15, 23, 42, 0.97);
+  --vc-surface-hover: rgba(30, 41, 59, 0.85);
+  --vc-border: rgba(51, 65, 85, 0.72);
+  --vc-border-strong: rgba(71, 85, 105, 0.9);
+  --vc-text: #f8fafc;
+  --vc-text-muted: #94a3b8;
+  --vc-dot: rgba(148, 163, 184, 0.22);
+
+  /* Brand & semantic status */
+  --vc-accent: #38bdf8;
+  --vc-accent-contrast: #082f49;
+  --vc-success: #34d399;
+  --vc-warning: #fbbf24;
+  --vc-danger: #f87171;
+  --vc-focus-ring: #38bdf8;
+  --vc-focus-ring-offset: #090d16;
+
+  /* Elevation & chrome */
+  --vc-shadow-glass: 0 16px 36px -12px rgba(2, 6, 23, 0.58), 0 2px 8px rgba(2, 6, 23, 0.32);
+  --vc-shadow-popover: 0 24px 52px -12px rgba(2, 6, 23, 0.72), 0 6px 16px rgba(2, 6, 23, 0.42);
+  --vc-scrollbar-thumb: rgba(148, 163, 184, 0.3);
+  --vc-scrollbar-thumb-hover: rgba(148, 163, 184, 0.55);
+
+  /* Radius scale */
+  --vc-radius-xs: 0.25rem;
+  --vc-radius-sm: 0.5rem;
+  --vc-radius-md: 0.75rem;
+  --vc-radius-lg: 1rem;
+  --vc-radius-xl: 1.25rem;
+  --vc-radius-2xl: 1.5rem;
+  --vc-radius-full: 9999px;
+
+  /* Motion & effects scale */
+  --vc-motion-duration-fast: 140ms;
+  --vc-motion-duration-base: 180ms;
+  --vc-motion-duration-slow: 260ms;
+  --vc-motion-duration-float: 1400ms;
+  --vc-motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --vc-motion-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --vc-motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --vc-motion-backdrop-blur: 20px;
+
+  /* Legacy --os-* aliases backed by --vc-* tokens */
+  --os-bg: var(--vc-bg);
+  --os-surface: var(--vc-surface-glass);
+  --os-surface-solid: var(--vc-surface);
+  --os-border: var(--vc-border);
+  --os-text: var(--vc-text);
+  --os-muted: var(--vc-text-muted);
+  --os-dot: var(--vc-dot);
+}
+
+/* Corporate Light */
+html.light {
+  color-scheme: light;
+
+  --vc-bg: #f1f5f9;
+  --vc-canvas-bg: #f4f6fa;
+  --vc-surface: #ffffff;
+  --vc-surface-elevated: #f8fafc;
+  --vc-surface-glass: rgba(255, 255, 255, 0.92);
+  --vc-surface-popover: rgba(255, 255, 255, 0.98);
+  --vc-surface-hover: rgba(226, 232, 240, 0.95);
+  --vc-border: rgba(203, 213, 225, 0.92);
+  --vc-border-strong: rgba(148, 163, 184, 0.95);
+  --vc-text: #0f172a;
+  --vc-text-muted: #475569;
+  --vc-dot: rgba(100, 116, 139, 0.26);
+
+  --vc-accent: #0284c7;
+  --vc-accent-contrast: #ffffff;
+  --vc-success: #059669;
+  --vc-warning: #d97706;
+  --vc-danger: #dc2626;
+  --vc-focus-ring: #0284c7;
+  --vc-focus-ring-offset: #f1f5f9;
+
+  --vc-shadow-glass: 0 12px 32px -8px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --vc-shadow-popover: 0 20px 48px -12px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+  --vc-scrollbar-thumb: rgba(100, 116, 139, 0.32);
+  --vc-scrollbar-thumb-hover: rgba(71, 85, 105, 0.56);
+}
+
+/* AMOLED Mobile — true black pixels for OLED battery savings */
+html.amoled {
+  color-scheme: dark;
+
+  --vc-bg: #000000;
+  --vc-canvas-bg: #000000;
+  --vc-surface: #0a0a0c;
+  --vc-surface-elevated: #121216;
+  --vc-surface-glass: rgba(10, 10, 12, 0.96);
+  --vc-surface-popover: rgba(14, 14, 18, 0.99);
+  --vc-surface-hover: rgba(30, 32, 38, 0.95);
+  --vc-border: rgba(63, 63, 70, 0.72);
+  --vc-border-strong: rgba(113, 113, 122, 0.85);
+  --vc-text: #fafafa;
+  --vc-text-muted: #a1a1aa;
+  --vc-dot: rgba(161, 161, 170, 0.18);
+
+  --vc-accent: #38bdf8;
+  --vc-accent-contrast: #000000;
+  --vc-success: #34d399;
+  --vc-warning: #fbbf24;
+  --vc-danger: #f87171;
+  --vc-focus-ring: #38bdf8;
+  --vc-focus-ring-offset: #000000;
+
+  --vc-shadow-glass: 0 0 0 1px rgba(63, 63, 70, 0.5);
+  --vc-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(82, 82, 91, 0.65);
+  --vc-scrollbar-thumb: rgba(161, 161, 170, 0.28);
+  --vc-scrollbar-thumb-hover: rgba(161, 161, 170, 0.5);
+}
+
+/* Low-Power Mode: solid surfaces, zero blur, near-instant motion */
+html.low-power {
+  --vc-surface-glass: var(--vc-surface);
+  --vc-surface-popover: var(--vc-surface);
+  --vc-motion-duration-fast: 0.01ms;
+  --vc-motion-duration-base: 0.01ms;
+  --vc-motion-duration-slow: 0.01ms;
+  --vc-motion-duration-float: 0.01ms;
+  --vc-motion-backdrop-blur: 0px;
+}
+
+/* Respect OS-level reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --vc-motion-duration-fast: 0.01ms;
+    --vc-motion-duration-base: 0.01ms;
+    --vc-motion-duration-slow: 0.01ms;
+    --vc-motion-duration-float: 0.01ms;
+  }
+}

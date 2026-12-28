@@ -1,5 +1,6 @@
 {
   "framework": "nextjs",
+  "regions": ["fra1"],
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "bash ../../scripts/vercel-build.sh"
 }

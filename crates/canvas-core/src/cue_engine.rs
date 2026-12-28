@@ -72,6 +72,66 @@ pub struct CueEngine {
     fired_timers: HashSet<String>,
 }
 
+#[inline]
+fn is_combining_mark(ch: char) -> bool {
+    matches!(ch, '\u{0300}'..='\u{036F}')
+}
+
+/// Maps European Latin diacritics and ligatures (FR/DE/ES/NL/IT) to lowercase ASCII
+/// equivalents using pure Rust `std`, writing directly into `out`.
+#[inline]
+fn fold_european_char(ch: char, out: &mut String) {
+    if ch.is_ascii() {
+        out.push(ch.to_ascii_lowercase());
+        return;
+    }
+
+    match ch {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => out.push('a'),
+        'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' => out.push('e'),
+        'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' => out.push('i'),
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' => out.push('o'),
+        'ù' | 'ú' | 'û' | 'ü' | 'Ù' | 'Ú' | 'Û' | 'Ü' => out.push('u'),
+        'ý' | 'ÿ' | 'Ý' | 'Ÿ' => out.push('y'),
+        'ç' | 'Ç' => out.push('c'),
+        'ñ' | 'Ñ' => out.push('n'),
+        'ß' | 'ẞ' => out.push_str("ss"),
+        'œ' | 'Œ' => out.push_str("oe"),
+        'æ' | 'Æ' => out.push_str("ae"),
+        _ => {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+}
+
+/// Normalizes European text (FR/DE/ES/NL/IT) by folding diacritics and ligatures to ASCII,
+/// stripping combining marks (NFD support), lowercasing, and collapsing whitespace.
+pub fn normalize_european_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut pending_space = false;
+
+    for ch in input.chars() {
+        if is_combining_mark(ch) {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        fold_european_char(ch, &mut out);
+    }
+
+    out
+}
+
 /// Normalizes text into lowercase Unicode alphanumeric word tokens.
 ///
 /// Non-alphanumeric characters (punctuation, whitespace, hyphens, apostrophes) act as
@@ -88,6 +148,28 @@ pub fn tokenize(text: &str) -> Vec<String> {
                     current.push(lc);
                 }
             }
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Tokenizes text into lowercase, diacritic-folded word tokens (FR/DE/ES/NL/IT) with
+/// NFD combining-mark stripping so rule indexing and transcript matching agree across
+/// accented, unaccented, ligature, and decomposed inputs.
+pub fn tokenize_folded(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        if is_combining_mark(ch) {
+            continue;
+        }
+        if ch.is_alphanumeric() {
+            fold_european_char(ch, &mut current);
         } else if !current.is_empty() {
             tokens.push(std::mem::take(&mut current));
         }
@@ -123,7 +205,7 @@ impl CueEngine {
 
             if matches!(rule.trigger_type, CueTriggerType::Keyword | CueTriggerType::Both) {
                 for raw in rule.phrases.iter().chain(rule.synonyms.iter()) {
-                    let tokens = tokenize(raw);
+                    let tokens = tokenize_folded(raw);
                     if tokens.is_empty() {
                         continue;
                     }
@@ -173,7 +255,7 @@ impl CueEngine {
             return Vec::new();
         }
 
-        let tokens = tokenize(text);
+        let tokens = tokenize_folded(text);
         if tokens.is_empty() {
             return Vec::new();
         }
@@ -489,5 +571,107 @@ mod tests {
                 "Expected < 100 us per chunk over 200 rules, got {mean_us:.2} us"
             );
         }
+    }
+
+    #[test]
+    fn test_european_diacritic_folding_fr_de_es() {
+        // Direct normalization across FR / DE / ES / NL / IT diacritics, ligatures, NFD & whitespace
+        assert_eq!(normalize_european_text("sécurité"), "securite");
+        assert_eq!(normalize_european_text("se\u{0301}curite\u{0301}"), "securite");
+        assert_eq!(normalize_european_text("  ÉÈÊË   àâä  ùûü  ôö  îï  ç  "), "eeee aaa uuu oo ii c");
+        assert_eq!(normalize_european_text("cœur et œuvre en æther"), "coeur et oeuvre en aether");
+        assert_eq!(normalize_european_text("ŒUVRE ÆTHER"), "oeuvre aether");
+        assert_eq!(normalize_european_text("Überprüfung"), "uberprufung");
+        assert_eq!(normalize_european_text("Straße"), "strasse");
+        assert_eq!(normalize_european_text("GROẞE\t\nPrüfung"), "grosse prufung");
+        assert_eq!(normalize_european_text("año fiscal en España"), "ano fiscal en espana");
+        assert_eq!(normalize_european_text("Ñoño & naïve coördinatie"), "nono & naive coordinatie");
+        assert_eq!(normalize_european_text("città perché cafè"), "citta perche cafe");
+
+        // CueEngine bidirectional matching (accented rule <-> unaccented transcript and vice versa)
+        let mut engine = CueEngine::new();
+        engine.load_rules(vec![
+            sample_rule(
+                "fr-sec",
+                "n-fr",
+                CueTriggerType::Keyword,
+                &["sécurité"],
+                &["cœur du système"],
+                None,
+                10,
+                0,
+            ),
+            sample_rule(
+                "de-check",
+                "n-de",
+                CueTriggerType::Keyword,
+                &["Überprüfung", "Straße"],
+                &[],
+                None,
+                10,
+                0,
+            ),
+            sample_rule(
+                "es-year",
+                "n-es",
+                CueTriggerType::Keyword,
+                &["ano fiscal"],
+                &["espana"],
+                None,
+                10,
+                0,
+            ),
+            sample_rule(
+                "fr-lig",
+                "n-lig",
+                CueTriggerType::Keyword,
+                &["oeuvre", "aether"],
+                &[],
+                None,
+                10,
+                0,
+            ),
+        ]);
+
+        // FR accented rule matched by unaccented transcript & NFD transcript
+        let m_fr = engine.match_transcript_chunk("Audit de securite maintenant", 1000);
+        assert_eq!(m_fr.len(), 1);
+        assert_eq!(m_fr[0].rule_id, "fr-sec");
+        assert_eq!(m_fr[0].matched_phrase.as_deref(), Some("sécurité"));
+
+        let m_nfd = engine.match_transcript_chunk("Audit de se\u{0301}curite\u{0301} maintenant", 1001);
+        assert_eq!(m_nfd.len(), 1);
+        assert_eq!(m_nfd[0].rule_id, "fr-sec");
+
+        let m_coeur = engine.match_transcript_chunk("le coeur du systeme est pret", 1002);
+        assert_eq!(m_coeur.len(), 1);
+        assert_eq!(m_coeur[0].rule_id, "fr-sec");
+
+        // DE umlaut & sharp-s rules matched by ASCII transcript
+        let m_de1 = engine.match_transcript_chunk("Wir starten die uberprufung", 1003);
+        assert_eq!(m_de1.len(), 1);
+        assert_eq!(m_de1[0].rule_id, "de-check");
+
+        let m_de2 = engine.match_transcript_chunk("Haupt strasse 42", 1004);
+        assert_eq!(m_de2.len(), 1);
+        assert_eq!(m_de2[0].rule_id, "de-check");
+
+        // ES ASCII rule matched by accented transcript
+        let m_es1 = engine.match_transcript_chunk("Cierre del año fiscal", 1005);
+        assert_eq!(m_es1.len(), 1);
+        assert_eq!(m_es1[0].rule_id, "es-year");
+
+        let m_es2 = engine.match_transcript_chunk("Expansion en España", 1006);
+        assert_eq!(m_es2.len(), 1);
+        assert_eq!(m_es2[0].rule_id, "es-year");
+
+        // Ligature rules matched by Unicode ligatures
+        let m_lig1 = engine.match_transcript_chunk("Chef d'œuvre", 1007);
+        assert_eq!(m_lig1.len(), 1);
+        assert_eq!(m_lig1[0].rule_id, "fr-lig");
+
+        let m_lig2 = engine.match_transcript_chunk("Projet ÆTHER lancé", 1008);
+        assert_eq!(m_lig2.len(), 1);
+        assert_eq!(m_lig2[0].rule_id, "fr-lig");
     }
 }
