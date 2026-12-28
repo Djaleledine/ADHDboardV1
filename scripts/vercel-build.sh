@@ -64,6 +64,8 @@ fi
 # 3. Compile Rust/WASM engine into apps/web/public/wasm/
 echo "[vercel-build] Building Rust/WASM canvas-core..."
 pnpm run build:wasm
+# wasm-pack writes a .gitignore containing '*' inside the output dir; remove it so static asset bundlers include it
+rm -f "${REPO_ROOT}/apps/web/public/wasm/.gitignore"
 
 # Verify WASM artifacts exist before Next.js build
 if [ ! -f "${REPO_ROOT}/apps/web/public/wasm/canvas_core.js" ] || [ ! -f "${REPO_ROOT}/apps/web/public/wasm/canvas_core_bg.wasm" ]; then
