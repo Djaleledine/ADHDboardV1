@@ -241,22 +241,26 @@ export function ImageNode({
           role="dialog"
           aria-modal="true"
           aria-label={`Inspect image: ${node.title || "Image"}`}
-          onClick={() => setInspectOpen(false)}
           className="fixed inset-0 z-[1000] bg-slate-950/90 flex items-center justify-center p-6"
         >
           <button
             type="button"
             onClick={() => setInspectOpen(false)}
+            aria-label="Close image backdrop"
+            className="fixed inset-0 w-full h-full cursor-default bg-transparent border-0"
+          />
+          <button
+            type="button"
+            onClick={() => setInspectOpen(false)}
             aria-label="Close image inspection"
-            className="fixed top-4 right-4 p-2 rounded-full bg-slate-800 text-white hover:bg-slate-700"
+            className="fixed top-4 right-4 z-20 p-2 rounded-full bg-slate-800 text-white hover:bg-slate-700"
           >
             <X className="w-5 h-5" />
           </button>
           <img
             src={safeSrc}
             alt={node.caption || node.title || "Inspected board image"}
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+            className="relative z-10 max-w-full max-h-full object-contain rounded-lg shadow-2xl"
           />
         </div>
       )}

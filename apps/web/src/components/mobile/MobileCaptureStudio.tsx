@@ -328,7 +328,6 @@ export function MobileCaptureStudio({
             </label>
             {photoPreview && (
               <div className="relative overflow-hidden rounded-[var(--vc-radius-lg)] border border-[var(--vc-border)]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={photoPreview}
                   alt="Captured whiteboard preview"
