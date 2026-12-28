@@ -185,7 +185,6 @@ export function TaskModeDrawer({
 
   return (
     <aside
-      role="complementary"
       aria-label="Task Mode drawer"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}

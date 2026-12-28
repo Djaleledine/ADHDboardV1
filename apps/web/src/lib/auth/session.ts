@@ -210,6 +210,9 @@ export async function requireOrgPermission(
 ): Promise<{ session: AuthSession; role: OrgRole }> {
   const session = await requireSession(req, deps);
   const pool = deps.pool !== undefined ? deps.pool : getDbClient().pool;
+  if (!pool) {
+    throw new AuthHttpError(503, "db_unavailable", "Database pool is unavailable");
+  }
 
   const res = await pool.query<{ role: string }>(
     `SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 LIMIT 1`,
@@ -242,6 +245,9 @@ export async function requireBoardPermission(
 ): Promise<{ session: AuthSession; role: OrgRole; board: BoardAccessRecord }> {
   const session = await requireSession(req, deps);
   const pool = deps.pool !== undefined ? deps.pool : getDbClient().pool;
+  if (!pool) {
+    throw new AuthHttpError(503, "db_unavailable", "Database pool is unavailable");
+  }
 
   const res = await pool.query<{
     id: string;

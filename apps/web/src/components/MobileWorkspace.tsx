@@ -956,10 +956,10 @@ export function MobileWorkspace({
 
       {/* Thumb-Friendly 5-Tab Bottom Navigation */}
       <nav
-        role="tablist"
         aria-label="Mobile workspace navigation"
-        className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-slate-800 bg-slate-900/95 backdrop-blur-xl pb-safe"
+        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur-xl pb-safe"
       >
+        <div role="tablist" className="grid grid-cols-5">
         {(
           [
             { id: "tasks", label: "Tasks", icon: CheckSquare, badge: openTasks },
@@ -992,6 +992,7 @@ export function MobileWorkspace({
             </button>
           );
         })}
+        </div>
       </nav>
     </div>
   );

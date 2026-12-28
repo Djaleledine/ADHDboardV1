@@ -35,6 +35,7 @@ interface RecentEntry {
 }
 
 // Strip C0/C1 control chars and zero-width formatting characters injected by DOM frameworks.
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g;
 const WHITESPACE_RE = /\s+/g;
 const WORD_MATCH_TOKEN_RE = /[\p{L}\p{N}]+/gu;

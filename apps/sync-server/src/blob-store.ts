@@ -40,6 +40,7 @@ export class BlobValidationError extends Error {
  * Strips path separators, quotes, CR/LF, and control characters for safe Content-Disposition headers.
  */
 export function sanitizeFileName(raw: string): string {
+  // eslint-disable-next-line no-control-regex
   const noCtl = raw.replace(/[\r\n\0-\x1f\x7f]+/g, "_");
   const withoutDirs = noCtl.replace(/^.*[/\\]/, "");
   const cleaned = withoutDirs

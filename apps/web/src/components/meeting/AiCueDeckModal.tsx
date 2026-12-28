@@ -138,7 +138,7 @@ export function AiCueDeckModal({
       if (card.type === "checklist") {
         const items = card.body
           .split("\n")
-          .map((line) => line.replace(/^[-*\[\] x]+/i, "").trim())
+          .map((line) => line.replace(/^[-*[\] x]+/i, "").trim())
           .filter(Boolean)
           .map((text, itemIdx) => ({
             id: `${id}-item-${itemIdx}`,

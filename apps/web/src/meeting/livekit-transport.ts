@@ -112,14 +112,13 @@ export class LiveKitCallTransport implements CallTransport {
         serverUrl = payload.serverUrl;
       }
 
-      const modId = "livekit-client";
-      const lk = (await import(/* webpackIgnore: true */ modId).catch((err) => {
+      const lk = (await import("livekit-client").catch((err) => {
         throw new Error(
-          `LiveKit SDK (livekit-client) is not installed: ${
+          `LiveKit SDK (livekit-client) failed to load: ${
             err instanceof Error ? err.message : String(err)
           }`
         );
-      })) as LiveKitModuleLike;
+      })) as unknown as LiveKitModuleLike;
 
       const room = new lk.Room({ adaptiveStream: true, dynacast: true });
       this.room = room;

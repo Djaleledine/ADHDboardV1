@@ -119,7 +119,9 @@ export function CommandPalette({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-slate-950/70 backdrop-blur-sm"
     >
       <div
@@ -127,7 +129,6 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-labelledby="command-palette-title"
-        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden vc-animate-pop"
       >
         <h2 id="command-palette-title" className="sr-only">

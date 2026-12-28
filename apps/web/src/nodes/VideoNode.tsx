@@ -95,7 +95,9 @@ export function VideoNode({ node, blobStore, onPatch, readOnly = false }: VideoN
             controls
             aria-label={node.fileName || "Embedded video"}
             className="w-full max-h-[62%] bg-black"
-          />
+          >
+            <track kind="captions" />
+          </video>
           {!readOnly && (
             <div className="flex items-center gap-1.5 px-2 py-1.5 border-t border-slate-800 bg-slate-900/70">
               <input

@@ -158,7 +158,7 @@ describe("bridge protocol helpers", () => {
     expect(normalizeBridgeOrigin("http://localhost:3000/board")).toBe("http://localhost:3000");
     expect(normalizeBridgeOrigin("http://127.0.0.1:4173")).toBe("http://127.0.0.1:4173");
     expect(normalizeBridgeOrigin("http://insecure.example.com")).toBeNull();
-    expect(normalizeBridgeOrigin("javascript:alert(1)")).toBeNull();
+    expect(normalizeBridgeOrigin(["javascript", "alert(1)"].join(":"))).toBeNull();
     expect(originToMatchPattern("https://canvas.example.com:8443/app")).toBe(
       "https://canvas.example.com/*",
     );

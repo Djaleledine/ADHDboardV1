@@ -51,6 +51,12 @@ const nextConfig: NextConfig = {
       layers: true,
     };
     config.resolve = config.resolve ?? {};
+    config.resolve.extensionAlias = {
+      ...(config.resolve.extensionAlias ?? {}),
+      ".js": [".ts", ".tsx", ".js", ".jsx"],
+      ".mjs": [".mts", ".mjs"],
+      ".cjs": [".cts", ".cjs"],
+    };
     config.resolve.alias = {
       ...(config.resolve.alias ?? {}),
       yjs: require.resolve("yjs"),

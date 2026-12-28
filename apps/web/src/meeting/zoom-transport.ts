@@ -111,14 +111,13 @@ export class ZoomCallTransport implements CallTransport {
         throw new Error("Server returned an incomplete Zoom signature payload.");
       }
 
-      const modId = "@zoom/meetingsdk/embedded";
-      const sdkModule = (await import(/* webpackIgnore: true */ modId).catch((err) => {
+      const sdkModule = (await import("@zoom/meetingsdk/embedded").catch((err) => {
         throw new Error(
-          `Zoom Meeting SDK (@zoom/meetingsdk/embedded) is not installed: ${
+          `Zoom Meeting SDK (@zoom/meetingsdk/embedded) failed to load: ${
             err instanceof Error ? err.message : String(err)
           }`
         );
-      })) as ZoomEmbeddedModule;
+      })) as unknown as ZoomEmbeddedModule;
 
       const createClient = sdkModule.default?.createClient ?? sdkModule.createClient;
       if (typeof createClient !== "function") {

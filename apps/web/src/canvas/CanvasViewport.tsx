@@ -2179,11 +2179,11 @@ export function CanvasViewport({
             onSwitchToMobile={() => setViewModeOverride("mobile")}
             followingPeerId={followingPeerId}
             onToggleFollowPeer={(cid) => setFollowingPeerId(followingPeerId === cid ? null : cid)}
-            hyperfocusActive={mode === "focus"}
+            hyperfocusActive={false}
             onToggleHyperfocus={() => {
               if (soundEnabled) playOsSound("focus", true);
               if (selectedNodes[0]) setFocusTargetNodeId(selectedNodes[0].id);
-              setMode(mode === "focus" ? "corporate" : "focus");
+              setMode("focus");
             }}
             openCommentCount={openCommentCount}
             onToggleComments={() => setCommentsOpen((o) => !o)}

@@ -65,7 +65,9 @@ export function TaskDetailModal({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
     >
       <div
@@ -73,7 +75,6 @@ export function TaskDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-detail-title"
-        onClick={(e) => e.stopPropagation()}
         className="vc-animate-pop w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden text-slate-100"
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-900/80">

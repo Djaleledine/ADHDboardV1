@@ -14,8 +14,10 @@
   "dependencies": {
     "@velocanvas/db": "workspace:*",
     "@velocanvas/sync": "workspace:*",
+    "@zoom/meetingsdk": "^6.10.5",
     "dompurify": "^3.2.4",
     "jose": "^5.9.6",
+    "livekit-client": "^2.26.3",
     "lucide-react": "^0.468.0",
     "marked": "^15.0.7",
     "next": "^15.2.4",

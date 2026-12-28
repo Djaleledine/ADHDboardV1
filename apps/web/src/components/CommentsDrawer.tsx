@@ -194,7 +194,6 @@ export function CommentsDrawer({
 
   return (
     <aside
-      role="complementary"
       aria-label="Comments drawer"
       className="fixed top-16 right-4 bottom-20 z-40 w-80 rounded-2xl border border-slate-700/80 bg-slate-900/95 backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden text-slate-100"
     >

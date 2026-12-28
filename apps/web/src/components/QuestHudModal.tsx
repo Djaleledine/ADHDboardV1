@@ -23,7 +23,9 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         ref={dialogRef}
@@ -35,7 +37,6 @@ export function QuestHudModal({ open, onClose, gamification, theme }: QuestHudMo
             ? "bg-white/95 border-slate-200 text-slate-900"
             : "bg-slate-900/95 border-slate-700/80 text-slate-100"
         }`}
-        onClick={(e) => e.stopPropagation()}
       >
         <div
           className={`flex items-center justify-between px-6 py-4 border-b ${
