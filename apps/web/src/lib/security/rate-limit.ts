@@ -317,11 +317,11 @@ async function checkRedisResp(
         if (replies.length < expectedQueryReplies) return;
         const countReply = replies[preCommands.length + 1];
         const oldestReply = replies[preCommands.length + 2];
-        const count = typeof countReply === "number" ? countReply : Number(countReply ?? 0);
-        if (!Number.isFinite(count)) {
+        if (typeof countReply !== "number" || !Number.isFinite(countReply)) {
           finish(socket, null);
           return;
         }
+        const count = countReply;
         const oldestTs =
           Array.isArray(oldestReply) && oldestReply.length >= 2
             ? Number(oldestReply[1])

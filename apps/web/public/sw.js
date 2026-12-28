@@ -1,17 +1,37 @@
-const CACHE_NAME = "velocanvas-v2-static";
-const MAX_STATIC_ENTRIES = 80;
+const STATIC_CACHE_NAME = "velocanvas-v3-static";
+const MEDIA_CACHE_NAME = "velocanvas-v3-media";
+const ACTIVE_CACHES = new Set([STATIC_CACHE_NAME, MEDIA_CACHE_NAME]);
+const MAX_STATIC_ENTRIES = 100;
+const MAX_MEDIA_ENTRIES = 60;
+
+// Guaranteed shell assets (must succeed during install)
 const CORE_ASSETS = [
   "/",
   "/manifest.json",
+  "/m/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-192.svg",
   "/icons/icon-512.svg",
 ];
+
+// Best-effort mobile shell, WASM, and PDF worker assets (may be auth-gated or absent in dev)
+const OPTIONAL_PRECACHE_ASSETS = [
+  "/m",
+  "/m/offline",
+  "/wasm/canvas_core.js",
+  "/wasm/canvas_core_bg.wasm",
+  "/pdfjs/pdf.worker.min.mjs",
+];
+
 const SENSITIVE_QUERY_PARAMS = ["token", "share", "ticket", "pass", "code"];
+const MEDIA_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif"];
 
 function isSensitiveRequest(url) {
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws")) {
+    return true;
+  }
+  if (url.pathname === "/m/share-target") {
     return true;
   }
   for (const param of SENSITIVE_QUERY_PARAMS) {
@@ -20,6 +40,12 @@ function isSensitiveRequest(url) {
     }
   }
   return false;
+}
+
+function isMediaAsset(url) {
+  if (url.pathname.startsWith("/icons/")) return false;
+  const lower = url.pathname.toLowerCase();
+  return MEDIA_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
 function stripQueryKey(url) {
@@ -35,20 +61,31 @@ async function trimCache(cache, maxEntries) {
   }
 }
 
-async function putBounded(cacheName, key, response) {
+async function putBounded(cacheName, key, response, maxEntries) {
   const cache = await caches.open(cacheName);
   // Delete first so re-inserted entries move to the tail (LRU order)
   await cache.delete(key);
   await cache.put(key, response);
-  await trimCache(cache, MAX_STATIC_ENTRIES);
+  await trimCache(cache, maxEntries);
 }
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(CORE_ASSETS))
-      .then(() => self.skipWaiting())
+    (async () => {
+      const cache = await caches.open(STATIC_CACHE_NAME);
+      await cache.addAll(CORE_ASSETS).catch(() => {
+        // Keep install resilient in offline/dev sandboxes
+      });
+      await Promise.allSettled(
+        OPTIONAL_PRECACHE_ASSETS.map(async (path) => {
+          const res = await fetch(path, { credentials: "same-origin" });
+          if (res && res.status === 200 && res.type === "basic") {
+            await cache.put(path, res);
+          }
+        }),
+      );
+      await self.skipWaiting();
+    })(),
   );
 });
 
@@ -57,9 +94,9 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(keys.filter((k) => !ACTIVE_CACHES.has(k)).map((k) => caches.delete(k))),
       )
-      .then(() => self.clients.claim())
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -72,42 +109,77 @@ self.addEventListener("fetch", (event) => {
   if (isSensitiveRequest(url)) return;
 
   const cacheKey = stripQueryKey(url);
+  const isMobileNav = url.pathname === "/m" || url.pathname.startsWith("/m/");
 
-  // Network-first for HTML navigations so live rooms stay fresh, falling back to cache offline
+  // Network-first for HTML navigations so rooms stay fresh; fall back cleanly offline
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.status === 200 && res.type === "basic") {
             const copy = res.clone();
-            event.waitUntil(putBounded(CACHE_NAME, cacheKey, copy));
+            event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
           }
           return res;
         })
         .catch(() =>
-          caches
-            .open(CACHE_NAME)
-            .then((cache) => cache.match(cacheKey).then((hit) => hit || cache.match("/")))
-        )
+          caches.open(STATIC_CACHE_NAME).then(async (cache) => {
+            const exact = await cache.match(cacheKey);
+            if (exact) return exact;
+            if (isMobileNav) {
+              const mobileOffline = await cache.match("/m/offline");
+              if (mobileOffline) return mobileOffline;
+              const mobileShell = await cache.match("/m");
+              if (mobileShell) return mobileShell;
+            }
+            const rootFallback = await cache.match("/");
+            if (rootFallback) return rootFallback;
+            return new Response("Offline", {
+              status: 503,
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            });
+          }),
+        ),
+    );
+    return;
+  }
+
+  // Quota-capped cache-first/SWR for user media assets
+  if (isMediaAsset(url)) {
+    event.respondWith(
+      caches.open(MEDIA_CACHE_NAME).then((cache) =>
+        cache.match(cacheKey).then((cached) => {
+          const networkFetch = fetch(req)
+            .then((res) => {
+              if (res && res.status === 200 && res.type === "basic") {
+                const copy = res.clone();
+                event.waitUntil(putBounded(MEDIA_CACHE_NAME, cacheKey, copy, MAX_MEDIA_ENTRIES));
+              }
+              return res;
+            })
+            .catch(() => cached);
+          return cached || networkFetch;
+        }),
+      ),
     );
     return;
   }
 
   // Stale-while-revalidate for static assets (JS, CSS, WASM, PDF worker, icons)
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) =>
+    caches.open(STATIC_CACHE_NAME).then((cache) =>
       cache.match(cacheKey).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
             if (res && res.status === 200 && res.type === "basic") {
               const copy = res.clone();
-              event.waitUntil(putBounded(CACHE_NAME, cacheKey, copy));
+              event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
             }
             return res;
           })
           .catch(() => cached);
         return cached || networkFetch;
-      })
-    )
+      }),
+    ),
   );
 });
