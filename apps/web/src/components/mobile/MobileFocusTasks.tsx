@@ -57,7 +57,7 @@ function extractBoardTasks(nodes: CanvasNode[]): FocusTaskRow[] {
           source: "checklist",
           text: item.text,
           done: item.done,
-          priority: item.priority ?? "medium",
+          priority: item.priority ?? "med",
         });
       }
     } else if (node.type === "kanban") {
@@ -70,7 +70,7 @@ function extractBoardTasks(nodes: CanvasNode[]): FocusTaskRow[] {
             source: "kanban",
             text: card.title,
             done: Boolean(card.done),
-            priority: card.priority ?? "medium",
+            priority: card.priority ?? "med",
           });
         }
       }
@@ -100,7 +100,7 @@ export function MobileFocusTasks({
 }: MobileFocusTasksProps) {
   const [localTasks, setLocalTasks] = useState<FocusTaskRow[]>([]);
   const [draftText, setDraftText] = useState("");
-  const [draftPriority, setDraftPriority] = useState<TaskPriority>("medium");
+  const [draftPriority, setDraftPriority] = useState<TaskPriority>("med");
 
   const [presetSec, setPresetSec] = useState(25 * 60);
   const [remainingSec, setRemainingSec] = useState(25 * 60);
@@ -334,9 +334,8 @@ export function MobileFocusTasks({
             className="min-h-[44px] rounded-[var(--vc-radius-md)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-2 text-xs"
           >
             <option value="low">Low</option>
-            <option value="medium">Med</option>
+            <option value="med">Med</option>
             <option value="high">High</option>
-            <option value="urgent">Urgent</option>
           </select>
           <button
             type="submit"

@@ -36,6 +36,7 @@ import {
 import { BOARD_TEMPLATES, type TemplateId } from "../canvas/templates";
 import { useModeStore, type WorkspaceMode } from "../stores/useModeStore";
 import { PairMobileModal } from "./companion/PairMobileModal";
+import { BrandHeader } from "./topbar/BrandHeader";
 import { ExportShareMenu } from "./topbar/ExportShareMenu";
 import { ModeSwitcherBar } from "./topbar/ModeSwitcherBar";
 import { PeerPresenceBar } from "./topbar/PeerPresenceBar";
@@ -51,6 +52,9 @@ const COMPANY_SEGMENT_OPTIONS: { id: CompanySegment; label: string }[] = [
 export interface TopBarProps {
   roomId: string;
   boardId?: string;
+  brandName?: string;
+  brandLogoUrl?: string;
+  brandAccentColor?: string;
   localUser: { id: string; name: string; color: string };
   status: ConnectionStatus;
   peers: PeerAwarenessState[];
@@ -112,6 +116,9 @@ export interface TopBarProps {
 export function TopBar({
   roomId,
   boardId,
+  brandName,
+  brandLogoUrl,
+  brandAccentColor,
   localUser,
   status,
   peers,
@@ -268,11 +275,13 @@ export function TopBar({
         onPointerDown={(e) => e.stopPropagation()}
         className="fixed top-3 left-3 right-3 z-40 flex items-center justify-between gap-2 pointer-events-none flex-wrap"
       >
-        {/* Zone 1 (Left): VeloCanvas Brand, Sync, Read-Only Badge & Tasks */}
+        {/* Zone 1 (Left): Brand, Sync, Read-Only Badge & Tasks */}
         <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
-          <span className="text-sm font-bold tracking-tight os-text-primary select-none">
-            Velo<span className="text-sky-400">Canvas</span>
-          </span>
+          <BrandHeader
+            brandName={brandName}
+            brandLogoUrl={brandLogoUrl}
+            brandAccentColor={brandAccentColor}
+          />
 
           <span
             data-sync-status={status}

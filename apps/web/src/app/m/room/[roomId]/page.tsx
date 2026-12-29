@@ -89,7 +89,7 @@ export default function MobileRoomPage({
           title: "Checklist",
           color: "#34d399",
           tags: ["mobile"],
-          items: [{ id: `item-${now}`, text: "First step", done: false, priority: "medium" }],
+          items: [{ id: `item-${now}`, text: "First step", done: false, priority: "med" }],
           createdAt: now,
           updatedAt: now,
         };

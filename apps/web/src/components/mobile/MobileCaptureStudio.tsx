@@ -101,7 +101,7 @@ export function MobileCaptureStudio({
   const [title, setTitle] = useState("");
   const [text, setText] = useState(initialSharedText);
   const [isTask, setIsTask] = useState(false);
-  const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [priority, setPriority] = useState<TaskPriority>("med");
 
   const [recording, setRecording] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(MAX_VOICE_SECONDS);
@@ -386,9 +386,8 @@ export function MobileCaptureStudio({
                 className="min-h-[44px] rounded-[var(--vc-radius-md)] border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] px-3 text-xs"
               >
                 <option value="low">Low</option>
-                <option value="medium">Medium</option>
+                <option value="med">Medium</option>
                 <option value="high">High</option>
-                <option value="urgent">Urgent</option>
               </select>
             )}
           </div>

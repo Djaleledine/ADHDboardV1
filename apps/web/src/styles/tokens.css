@@ -21,7 +21,6 @@
   --vc-text-muted: #94a3b8;
   --vc-dot: rgba(148, 163, 184, 0.22);
 
-  /* Brand & semantic status */
   --vc-accent: #38bdf8;
   --vc-accent-contrast: #082f49;
   --vc-success: #34d399;
@@ -30,7 +29,6 @@
   --vc-focus-ring: #38bdf8;
   --vc-focus-ring-offset: #090d16;
 
-  /* Elevation & chrome */
   --vc-shadow-glass: 0 16px 36px -12px rgba(2, 6, 23, 0.58), 0 2px 8px rgba(2, 6, 23, 0.32);
   --vc-shadow-popover: 0 24px 52px -12px rgba(2, 6, 23, 0.72), 0 6px 16px rgba(2, 6, 23, 0.42);
   --vc-scrollbar-thumb: rgba(148, 163, 184, 0.3);
@@ -82,12 +80,12 @@ html.light {
   --vc-text-muted: #475569;
   --vc-dot: rgba(100, 116, 139, 0.26);
 
-  --vc-accent: #0284c7;
+  --vc-accent: #0369a1;
   --vc-accent-contrast: #ffffff;
-  --vc-success: #059669;
-  --vc-warning: #d97706;
+  --vc-success: #047857;
+  --vc-warning: #b45309;
   --vc-danger: #dc2626;
-  --vc-focus-ring: #0284c7;
+  --vc-focus-ring: #0369a1;
   --vc-focus-ring-offset: #f1f5f9;
 
   --vc-shadow-glass: 0 12px 32px -8px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
