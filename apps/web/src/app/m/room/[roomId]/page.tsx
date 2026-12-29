@@ -162,7 +162,7 @@ export default function MobileRoomPage({
         x: 24 + (index % 2) * 300,
         y: 24 + Math.floor(index / 2) * 200,
         updatedAt: Date.now(),
-      })),
+      }) as CanvasNode),
     );
   }, [commitNodes]);
 

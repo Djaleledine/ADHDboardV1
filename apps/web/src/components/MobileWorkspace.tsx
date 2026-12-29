@@ -146,7 +146,7 @@ export function MobileWorkspace({
             readOnly={readOnly}
             onPatchNode={onPatchNode}
             onQuickAdd={(kind) => {
-              if (kind === "checklist") onQuickAddTask("New task", "medium");
+              if (kind === "checklist") onQuickAddTask("New task", "med");
               else onQuickCaptureNote("Quick Note", "Tap to edit…");
             }}
           />
@@ -156,7 +156,7 @@ export function MobileWorkspace({
           <MobileCaptureStudio
             onCapture={(payload) => {
               if (payload.kind === "task") {
-                onQuickAddTask(payload.text || payload.title, payload.priority ?? "medium");
+                onQuickAddTask(payload.text || payload.title, payload.priority ?? "med");
               } else {
                 onQuickCaptureNote(payload.title, payload.text);
               }
