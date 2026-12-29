@@ -96,6 +96,10 @@ export interface PrivateCuePopoutProps {
   /** Controlled open flag (if omitted, reads `useMeetingStore.popoutOpen`). */
   open?: boolean;
   onClose?: () => void;
+  /** Optional bilingual caption line displayed strictly inside the Private HUD. */
+  bilingualCaption?: string | null;
+  /** Optional Presenter/Prospect talk-time ratio pill label (e.g. "54% / 46%"). */
+  talkRatioLabel?: string | null;
 }
 
 /**
@@ -103,7 +107,12 @@ export interface PrivateCuePopoutProps {
  * popup window. If pop-ups are blocked, renders a safe masked notice in the main
  * window with zero private note content leaked into the shared DOM.
  */
-export function PrivateCuePopout({ open, onClose }: PrivateCuePopoutProps) {
+export function PrivateCuePopout({
+  open,
+  onClose,
+  bilingualCaption,
+  talkRatioLabel,
+}: PrivateCuePopoutProps) {
   const storePopoutOpen = useMeetingStore((s) => s.popoutOpen);
   const setPopoutOpen = useMeetingStore((s) => s.setPopoutOpen);
   const activeCueId = useMeetingStore((s) => s.activeCueId);
@@ -245,13 +254,24 @@ export function PrivateCuePopout({ open, onClose }: PrivateCuePopoutProps) {
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleClose}
-          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200"
-        >
-          Close
-        </button>
+        <div className="flex items-center gap-1.5">
+          {talkRatioLabel && (
+            <span
+              data-testid="private-hud-talk-ratio"
+              className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-mono font-semibold text-sky-300"
+              title="Local Presenter / Prospect talk-time ratio"
+            >
+              {talkRatioLabel}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleClose}
+            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200"
+          >
+            Close
+          </button>
+        </div>
       </header>
 
       {activeRule ? (
@@ -308,6 +328,18 @@ export function PrivateCuePopout({ open, onClose }: PrivateCuePopoutProps) {
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {bilingualCaption && (
+        <section
+          data-testid="private-hud-bilingual-caption"
+          className="p-2.5 rounded-xl bg-slate-900/90 border border-sky-500/30 space-y-1"
+        >
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+            Live Caption
+          </div>
+          <p className="text-xs text-slate-100 leading-relaxed">{bilingualCaption}</p>
         </section>
       )}
 

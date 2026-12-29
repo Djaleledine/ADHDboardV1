@@ -125,6 +125,15 @@ export function exportBoardToMarkdown(snapshot: BoardSnapshot): string {
           }
         }
         break;
+      case "image":
+        lines.push(`Image: **${node.fileName || node.title || "Image"}**`);
+        if (node.caption?.trim()) {
+          lines.push("", `> ${node.caption.trim()}`);
+        }
+        if (node.blobHash) {
+          lines.push(`SHA-256: \`${node.blobHash.slice(0, 12)}\``);
+        }
+        break;
     }
     lines.push("");
   }
@@ -243,7 +252,9 @@ export function exportBoardToSvg(snapshot: BoardSnapshot): string {
               ? `Mini-App (${n.appKind})`
               : n.type === "code"
                 ? n.code
-                : n.title;
+                : n.type === "image"
+                  ? n.caption || n.fileName || n.title || "Image"
+                  : n.title;
     parts.push(
       `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="12" fill="${escapeXml(fill)}" stroke="#334155" stroke-width="1.5" />`,
       `<text x="${n.x + 14}" y="${n.y + 26}" fill="${textFill}" font-family="Inter,sans-serif" font-size="14" font-weight="700">${escapeXml(n.title.slice(0, 40))}</text>`,

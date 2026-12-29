@@ -87,6 +87,10 @@ export interface TopBarProps {
   onExportPng: () => void;
   onExportJson: () => void;
   onImportJson: () => void;
+  onOpenImportModal?: () => void;
+  onExportSlides?: () => void;
+  onBringEveryoneToMe?: () => void;
+  onToggleWorkshopTimer?: () => void;
   onSpawnStressTest: () => void;
   onOpenInsights?: () => void;
   onResolveOverlaps?: () => void;
@@ -151,6 +155,10 @@ export function TopBar({
   onExportPng,
   onExportJson,
   onImportJson,
+  onOpenImportModal,
+  onExportSlides,
+  onBringEveryoneToMe,
+  onToggleWorkshopTimer,
   onSpawnStressTest,
   onOpenInsights,
   onResolveOverlaps,
@@ -820,6 +828,10 @@ export function TopBar({
                   onExportPng={onExportPng}
                   onExportJson={onExportJson}
                   onImportJson={onImportJson}
+                  onOpenImportModal={onOpenImportModal}
+                  onExportSlides={onExportSlides}
+                  onBringEveryoneToMe={onBringEveryoneToMe}
+                  onToggleWorkshopTimer={onToggleWorkshopTimer}
                   onCopyViewOnlyLink={onCopyViewOnlyLink}
                   onPairPhone={() => setPairModalOpen(true)}
                   onSwitchToMobile={onSwitchToMobile}

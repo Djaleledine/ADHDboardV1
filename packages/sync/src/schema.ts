@@ -169,7 +169,8 @@ export type NodeType =
   | "video"
   | "code"
   | "kanban"
-  | "frame";
+  | "frame"
+  | "image";
 
 export type AnchorSide = "auto" | "top" | "right" | "bottom" | "left";
 
@@ -401,6 +402,26 @@ export interface FrameNodeData extends BaseNode {
   aspectRatio: "16:9" | "4:3" | "free";
 }
 
+export interface ImageCommentMarker {
+  id: string;
+  /** Normalized 0–1 coordinates inside the image container. */
+  xPct: number;
+  yPct: number;
+  text: string;
+  author?: string;
+}
+
+export interface ImageNodeData extends BaseNode {
+  type: "image";
+  src: string;
+  blobHash?: string;
+  fileName?: string;
+  caption?: string;
+  naturalWidth?: number;
+  naturalHeight?: number;
+  markers?: ImageCommentMarker[];
+}
+
 export type CanvasNode =
   | StickyNodeData
   | MarkdownNodeData
@@ -410,7 +431,8 @@ export type CanvasNode =
   | VideoNodeData
   | CodeCellNodeData
   | KanbanNodeData
-  | FrameNodeData;
+  | FrameNodeData
+  | ImageNodeData;
 
 export interface CanvasEdge {
   id: string;
@@ -579,6 +601,18 @@ export function normalizeNode(raw: CanvasNode): CanvasNode {
         order: typeof raw.order === "number" ? raw.order : 0,
         aspectRatio: raw.aspectRatio ?? "16:9",
       };
+    case "image":
+      return {
+        ...base,
+        type: "image",
+        src: typeof raw.src === "string" ? raw.src : "",
+        ...(typeof raw.blobHash === "string" ? { blobHash: raw.blobHash } : {}),
+        ...(typeof raw.fileName === "string" ? { fileName: raw.fileName } : {}),
+        ...(typeof raw.caption === "string" ? { caption: raw.caption } : {}),
+        ...(typeof raw.naturalWidth === "number" ? { naturalWidth: raw.naturalWidth } : {}),
+        ...(typeof raw.naturalHeight === "number" ? { naturalHeight: raw.naturalHeight } : {}),
+        markers: Array.isArray(raw.markers) ? raw.markers : [],
+      };
   }
 }
 
@@ -616,5 +650,7 @@ export function extractNodeSearchText(node: CanvasNode): string {
         .join(" ");
     case "frame":
       return `Presentation Frame ${(node.order ?? 0) + 1} ${node.title ?? ""}`;
+    case "image":
+      return `${node.fileName ?? ""} ${node.caption ?? ""} ${(node.markers ?? []).map((m) => m.text ?? "").join(" ")}`;
   }
 }

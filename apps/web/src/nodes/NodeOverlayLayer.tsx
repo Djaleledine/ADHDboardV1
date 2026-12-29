@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import type { AnchorSide, CanvasNode, ContentAddressedBlobStore } from "@velocanvas/sync";
+import React, { useEffect, useState } from "react";
+import type { AnchorSide, CanvasNode, ContentAddressedBlobStore, ImageNodeData } from "@velocanvas/sync";
 import { DOM_LOD_THRESHOLD, MAX_MOUNTED_DOM_NODES, type CameraState } from "../canvas/camera";
 import { NodeFrame } from "./NodeFrame";
 import { StickyNode } from "./StickyNode";
@@ -12,6 +12,7 @@ import { VideoNode } from "./VideoNode";
 import { CodeCellNode } from "./CodeCellNode";
 import { KanbanNode } from "./KanbanNode";
 import { FrameNode } from "./FrameNode";
+import { ImageNode } from "./ImageNode";
 import { MiniAppNode, type ExpressionEvaluator } from "./MiniAppNode";
 
 export interface NodeOverlayLayerProps {
@@ -48,6 +49,87 @@ function isTaskBearingNode(node: CanvasNode): boolean {
     return /- \[[ xX]\] /.test(node.markdown);
   }
   return false;
+}
+
+function ImageNodeOverlay({
+  node,
+  blobStore,
+  readOnly,
+  onPatch,
+}: {
+  node: ImageNodeData;
+  blobStore: ContentAddressedBlobStore;
+  readOnly: boolean;
+  onPatch: (id: string, patch: Partial<CanvasNode>) => void;
+}) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    if (!node.blobHash || (node.src && !node.src.startsWith("blob:"))) {
+      setBlobUrl(null);
+      return;
+    }
+    void blobStore
+      .get(node.blobHash)
+      .then((stored) => {
+        if (!active || !stored) return;
+        const mime = stored.mimeType || "image/png";
+        createdUrl = URL.createObjectURL(new Blob([stored.data], { type: mime }));
+        setBlobUrl(createdUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [node.blobHash, node.src, blobStore]);
+
+  return (
+    <ImageNode
+      node={{
+        id: node.id,
+        title: node.title,
+        blobHash: node.blobHash,
+        srcUrl: blobUrl ?? node.src,
+        fileName: node.fileName,
+        caption: node.caption,
+        markers: (node.markers ?? []).map((m) => ({
+          id: m.id,
+          xPct: m.xPct,
+          yPct: m.yPct,
+          author: m.author ?? "Member",
+          text: m.text,
+        })),
+      }}
+      readOnly={readOnly}
+      onPatch={(id, patch) => {
+        const mapped: Partial<ImageNodeData> = {};
+        if (patch.caption !== undefined) mapped.caption = patch.caption;
+        if (patch.srcUrl !== undefined) mapped.src = patch.srcUrl;
+        if (patch.blobHash !== undefined) mapped.blobHash = patch.blobHash;
+        if (patch.fileName !== undefined) mapped.fileName = patch.fileName;
+        if (patch.markers !== undefined) mapped.markers = patch.markers;
+        if (patch.title !== undefined) mapped.title = patch.title;
+        onPatch(id, mapped);
+      }}
+      onAddMarker={
+        readOnly
+          ? undefined
+          : (nodeId, marker) => {
+              const nextMarkers = [
+                ...(node.markers ?? []),
+                {
+                  id: `mk-${crypto.randomUUID().slice(0, 8)}`,
+                  ...marker,
+                },
+              ];
+              onPatch(nodeId, { markers: nextMarkers });
+            }
+      }
+    />
+  );
 }
 
 function NodeOverlayLayerInner({
@@ -189,6 +271,16 @@ function NodeOverlayLayerInner({
                 onPatch={onPatch}
                 evaluateExpression={evaluateExpression}
                 readOnly={readOnly}
+              />
+            );
+            break;
+          case "image":
+            body = (
+              <ImageNodeOverlay
+                node={node}
+                blobStore={blobStore}
+                readOnly={readOnly}
+                onPatch={onPatch}
               />
             );
             break;

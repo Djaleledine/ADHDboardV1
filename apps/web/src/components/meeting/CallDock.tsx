@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  Languages,
   ListPlus,
   Mic,
   MicOff,
@@ -15,6 +16,7 @@ import {
   Play,
   Radio,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -36,6 +38,23 @@ import {
   type TranscriptSourceStatus,
 } from "../../meeting/transcript-sources";
 import { buildPostCallActionCards } from "../../meeting/action-cards";
+import {
+  TalkTimeCoach,
+  type SpeakerRole,
+  type TalkTimeSnapshot,
+} from "../../meeting/talk-time-coach";
+import {
+  BilingualCaptionQueue,
+  CAPTION_LOCALE_LABELS,
+  SUPPORTED_CAPTION_LOCALES,
+  type BilingualCaptionEntry,
+  type CaptionLocale,
+} from "../../meeting/bilingual-captions";
+import {
+  HybridCueCoordinator,
+  type HybridCueMatch,
+} from "../../meeting/semantic-intent-engine";
+import type { CueMatchResult } from "../../workers/engine-types";
 import type { SpatialWorkerClient } from "../../workers/spatial-client";
 import {
   useMeetingStore,
@@ -68,8 +87,46 @@ const PROVIDER_LABELS: Record<StoreCallProviderKind, string> = {
   extension: "Meet / Teams Bridge",
 };
 
+const INITIAL_TALK_SNAPSHOT: TalkTimeSnapshot = {
+  presenterMs: 0,
+  prospectMs: 0,
+  otherMs: 0,
+  totalMs: 0,
+  presenterRatio: 0,
+  prospectRatio: 0,
+  presenterTurns: 0,
+  prospectTurns: 0,
+  longestPresenterStreakMs: 0,
+  agendaDriftSec: 0,
+  nudge: {
+    kind: "balanced",
+    message: "Great pacing — conversation is balanced.",
+  },
+};
+
 function toTransportProvider(provider: StoreCallProviderKind): CallProviderKind {
   return provider === "extension" ? "caption-bridge" : provider;
+}
+
+function classifySpeakerRole(speaker: string | undefined, localUserName: string): SpeakerRole {
+  const normalized = (speaker ?? "").trim().toLowerCase();
+  const localNorm = localUserName.trim().toLowerCase();
+  if (!normalized || normalized === "you" || normalized === "presenter" || (localNorm && normalized === localNorm)) {
+    return "presenter";
+  }
+  return "prospect";
+}
+
+function toCueMatchResult(match: HybridCueMatch): CueMatchResult {
+  return {
+    rule_id: match.ruleId,
+    target_node_id: match.targetNodeId,
+    label: match.label,
+    reason: match.reason,
+    score: match.confidence,
+    matched_phrase: match.matchedPhrase ?? null,
+    triggered_at_ms: match.triggeredAt,
+  };
 }
 
 /**
@@ -121,6 +178,10 @@ export function CallDock({
   const [participantCount, setParticipantCount] = useState(1);
   const [callError, setCallError] = useState<string | null>(null);
   const [copiedNonce, setCopiedNonce] = useState(false);
+  const [talkSnapshot, setTalkSnapshot] = useState<TalkTimeSnapshot>(INITIAL_TALK_SNAPSHOT);
+  const [captionLocale, setCaptionLocale] = useState<CaptionLocale>("en");
+  const [latestCaption, setLatestCaption] = useState<BilingualCaptionEntry | null>(null);
+  const [aiConsentGranted, setAiConsentGranted] = useState(false);
 
   const [ruleEditorOpen, setRuleEditorOpen] = useState(false);
   const [aiDeckOpen, setAiDeckOpen] = useState(false);
@@ -130,14 +191,37 @@ export function CallDock({
   const transportRef = useRef<CallTransport | null>(null);
   const sourceRef = useRef<TranscriptSource | null>(null);
   const zoomContainerRef = useRef<HTMLDivElement | null>(null);
+  const talkCoachRef = useRef<TalkTimeCoach | null>(null);
+  const captionQueueRef = useRef<BilingualCaptionQueue | null>(null);
+  const hybridCueRef = useRef<HybridCueCoordinator | null>(null);
+  const lastChunkTsRef = useRef<number | null>(null);
 
   const allRules = useMemo(
     () => [...rules, ...privateRules].filter((r) => r.enabled),
     [rules, privateRules]
   );
 
-  // Sync enabled rules into Rust/WASM cue engine whenever rules change.
+  // Lazily create local Co-Pilot helper engines after mount (SSR- and StrictMode-safe).
   useEffect(() => {
+    talkCoachRef.current = new TalkTimeCoach();
+    captionQueueRef.current = new BilingualCaptionQueue({
+      targetLocale: "en",
+      aiConsentGranted: false,
+    });
+    hybridCueRef.current = new HybridCueCoordinator({
+      aiConsentGranted: false,
+    });
+    return () => {
+      hybridCueRef.current?.cancelInFlight();
+      talkCoachRef.current = null;
+      captionQueueRef.current = null;
+      hybridCueRef.current = null;
+    };
+  }, []);
+
+  // Sync enabled rules into Rust/WASM cue engine and HybridCueCoordinator whenever rules change.
+  useEffect(() => {
+    hybridCueRef.current?.setRules(allRules);
     if (mode !== "meeting" || !spatialWorker) return;
     const payload = allRules.map((r) => ({
       id: r.id,
@@ -153,6 +237,13 @@ export function CallDock({
     }));
     void spatialWorker.loadCueRules(payload).catch(() => undefined);
   }, [mode, spatialWorker, allRules]);
+
+  // Keep optional AI consent and caption locale strictly synchronized after mount.
+  useEffect(() => {
+    captionQueueRef.current?.setAiConsent(aiConsentGranted);
+    captionQueueRef.current?.setTargetLocale(captionLocale);
+    hybridCueRef.current?.setAiConsent(aiConsentGranted);
+  }, [aiConsentGranted, captionLocale]);
 
   // Manage deterministic 1 Hz CallClock tied to `callActive`.
   useEffect(() => {
@@ -184,12 +275,13 @@ export function CallDock({
     };
   }, [callActive, tickElapsed, spatialWorker, handleCueMatches]);
 
-  // Clean up media transports and transcript sources on unmount.
+  // Clean up media transports, transcript sources, and in-flight semantic requests on unmount.
   useEffect(() => {
     return () => {
       void sourceRef.current?.stop();
       void transportRef.current?.leave();
       clockRef.current?.destroy();
+      hybridCueRef.current?.cancelInFlight();
     };
   }, []);
 
@@ -199,6 +291,11 @@ export function CallDock({
       sourceRef.current = null;
     }
     setSourceStatus({ state: "stopped" });
+  }, []);
+
+  const handleSelectCaptionLocale = useCallback((next: CaptionLocale) => {
+    setCaptionLocale(next);
+    captionQueueRef.current?.setTargetLocale(next);
   }, []);
 
   const startTranscriptSource = useCallback(
@@ -242,15 +339,81 @@ export function CallDock({
           elapsedSec: chunk.elapsedSec ?? currentElapsed,
           timestampMs: chunk.tsMs,
         });
-        if (spatialWorker && chunk.text.trim()) {
-          void spatialWorker
-            .matchTranscriptChunk(chunk.text, chunk.tsMs)
-            .then((matches) => {
-              if (Array.isArray(matches) && matches.length > 0) {
-                handleCueMatches(matches);
+
+        const trimmed = chunk.text.trim();
+        if (trimmed) {
+          // 1. Local Talk-Time Coach (100% browser memory, zero bot)
+          if (chunk.isFinal && talkCoachRef.current) {
+            const words = trimmed.split(/\s+/).filter(Boolean).length;
+            const prevTs = lastChunkTsRef.current;
+            const rawDelta = prevTs !== null ? chunk.tsMs - prevTs : words * 380;
+            const durationMs = Math.min(15_000, Math.max(1_200, rawDelta > 0 ? rawDelta : words * 380));
+            lastChunkTsRef.current = chunk.tsMs;
+            talkCoachRef.current.recordSegment({
+              speaker: classifySpeakerRole(chunk.speaker, localUserName),
+              durationMs,
+              wordCount: words,
+              timestampMs: chunk.tsMs,
+            });
+            setTalkSnapshot(talkCoachRef.current.getSnapshot());
+          }
+
+          // 2. Bilingual Caption Queue (keeps source intact; translates only with AI consent)
+          if (captionQueueRef.current) {
+            void captionQueueRef.current
+              .push({
+                id: chunk.id,
+                speaker: chunk.speaker,
+                sourceText: trimmed,
+                sourceLocale: "en",
+                isFinal: chunk.isFinal,
+                timestampMs: chunk.tsMs,
+              })
+              .then((entry) => {
+                if (entry) setLatestCaption(entry);
+              })
+              .catch(() => undefined);
+          }
+
+          // 3. Instant Rust/WASM exact & synonym matcher
+          if (spatialWorker) {
+            void spatialWorker
+              .matchTranscriptChunk(trimmed, chunk.tsMs)
+              .then((matches) => {
+                if (Array.isArray(matches) && matches.length > 0) {
+                  handleCueMatches(matches);
+                }
+              })
+              .catch(() => undefined);
+          }
+
+          // 4. Optional semantic intent coordinator (strictly gated by aiConsentGranted)
+          if (hybridCueRef.current) {
+            const chunkInput = {
+              text: trimmed,
+              speaker: chunk.speaker,
+              timestampMs: chunk.tsMs,
+            };
+            if (aiConsentGranted) {
+              void hybridCueRef.current
+                .processChunk(chunkInput, chunk.tsMs)
+                .then((hits) => {
+                  const relevant = spatialWorker
+                    ? hits.filter((h) => h.source === "semantic-ai")
+                    : hits;
+                  if (relevant.length > 0) {
+                    handleCueMatches(relevant.map(toCueMatchResult));
+                  }
+                })
+                .catch(() => undefined);
+            } else {
+              // Keep rolling window synced without issuing any network/AI call.
+              const instant = hybridCueRef.current.evaluateInstant(chunkInput, chunk.tsMs);
+              if (!spatialWorker && instant.length > 0) {
+                handleCueMatches(instant.map(toCueMatchResult));
               }
-            })
-            .catch(() => undefined);
+            }
+          }
         }
       });
 
@@ -267,6 +430,7 @@ export function CallDock({
       appendTranscript,
       spatialWorker,
       handleCueMatches,
+      aiConsentGranted,
     ]
   );
 
@@ -304,6 +468,12 @@ export function CallDock({
       transportRef.current = null;
     }
     clockRef.current?.reset();
+    talkCoachRef.current?.reset();
+    captionQueueRef.current?.clear();
+    hybridCueRef.current?.reset();
+    lastChunkTsRef.current = null;
+    setTalkSnapshot(INITIAL_TALK_SNAPSHOT);
+    setLatestCaption(null);
     endCall();
     setParticipantCount(1);
   };
@@ -352,6 +522,12 @@ export function CallDock({
   if (mode !== "meeting") return null;
 
   const sfuRecommended = callProvider === "p2p" && shouldUpgradeToSfu(participantCount);
+  const presenterPct = Math.round(talkSnapshot.presenterRatio * 100);
+  const prospectPct = Math.round(talkSnapshot.prospectRatio * 100);
+  const talkRatioLabel =
+    talkSnapshot.totalMs > 0 ? `${presenterPct}% / ${prospectPct}%` : "Local";
+  const showTalkNudge =
+    talkSnapshot.totalMs > 0 && talkSnapshot.nudge.kind !== "balanced";
 
   return (
     <>
@@ -396,6 +572,19 @@ export function CallDock({
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-300 px-1.5">
               <Users className="w-3 h-3 text-slate-400" aria-hidden="true" />
               {participantCount}
+            </span>
+
+            <span
+              data-testid="talk-time-ratio-pill"
+              title="100% local Presenter / Prospect talk-time ratio (zero meeting bot)"
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${
+                showTalkNudge
+                  ? "bg-amber-500/15 border-amber-400/50 text-amber-200"
+                  : "bg-slate-900/90 border-slate-700 text-slate-300"
+              }`}
+            >
+              <span>Talk:</span>
+              <span>{talkRatioLabel}</span>
             </span>
 
             {!callActive ? (
@@ -647,6 +836,83 @@ export function CallDock({
                 }`}
               >
                 {sourceStatus.message}
+              </div>
+            )}
+
+            {showTalkNudge && (
+              <div
+                role="status"
+                data-testid="talk-time-nudge-banner"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-200"
+              >
+                <span>{talkSnapshot.nudge.message}</span>
+                <span className="shrink-0 text-[10px] font-mono text-amber-300/80">
+                  Local Coach
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-[11px]">
+              <div
+                role="group"
+                aria-label="Caption language switcher"
+                className="flex flex-wrap items-center gap-1"
+              >
+                <span className="inline-flex items-center gap-1 text-slate-400 font-semibold mr-0.5">
+                  <Languages className="w-3 h-3 text-sky-400" aria-hidden="true" />
+                  Captions:
+                </span>
+                {SUPPORTED_CAPTION_LOCALES.map((loc) => (
+                  <button
+                    key={loc}
+                    type="button"
+                    aria-pressed={captionLocale === loc}
+                    title={CAPTION_LOCALE_LABELS[loc]}
+                    onClick={() => handleSelectCaptionLocale(loc)}
+                    className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase transition-colors ${
+                      captionLocale === loc
+                        ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
+                        : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {loc}
+                  </button>
+                ))}
+              </div>
+
+              <label
+                className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer"
+                title="Opt-in GDPR / EU AI Act Art. 50 consent for throttled semantic intent cue matching alongside the instant Rust matcher"
+              >
+                <input
+                  type="checkbox"
+                  checked={aiConsentGranted}
+                  onChange={(e) => setAiConsentGranted(e.target.checked)}
+                  className="rounded border-slate-600 accent-sky-500"
+                />
+                <ShieldCheck
+                  className={`w-3 h-3 ${aiConsentGranted ? "text-emerald-400" : "text-slate-500"}`}
+                  aria-hidden="true"
+                />
+                <span>EU AI Semantic Cues (opt-in)</span>
+              </label>
+            </div>
+
+            {latestCaption && (
+              <div
+                data-testid="live-bilingual-caption-bar"
+                className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px]"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-sky-300">{latestCaption.speaker}:</span>{" "}
+                  <span className="text-slate-200">
+                    {latestCaption.translatedText ?? latestCaption.sourceText}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-[9px] uppercase text-slate-400">
+                  {latestCaption.targetLocale}
+                  {latestCaption.aiGenerated ? " · AI" : ""}
+                </span>
               </div>
             )}
 

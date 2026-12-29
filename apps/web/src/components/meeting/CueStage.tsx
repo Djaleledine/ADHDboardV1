@@ -54,6 +54,8 @@ function getNodePreviewText(node: CanvasNode | undefined): string {
       return `${node.appKind} mini-app`;
     case "frame":
       return `Presentation Frame ${node.order + 1}`;
+    case "image":
+      return node.caption || node.fileName || node.title || "Image card";
   }
 }
 

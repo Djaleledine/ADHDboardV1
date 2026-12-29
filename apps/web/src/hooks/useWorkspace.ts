@@ -752,6 +752,14 @@ export function useWorkspace(
           };
           break;
         }
+        case "image":
+          node = {
+            id, type: "image", x, y, width: 360, height: 280, zIndex: maxZ + 1,
+            title: "Image", color: "#111827", tags: ["image"],
+            src: "", caption: "", markers: [],
+            createdAt: now, updatedAt: now,
+          };
+          break;
       }
 
       doc.upsertNode(node);

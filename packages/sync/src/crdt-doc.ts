@@ -9,6 +9,7 @@ import {
   type CanvasNode,
   type CanvasStroke,
   type ChecklistItem,
+  type ImageCommentMarker,
   type KanbanCard,
   type KanbanColumn,
   type NodeComment,
@@ -52,6 +53,7 @@ const TEXT_FIELDS_BY_TYPE: Record<NodeType, readonly NodeTextField[]> = {
   code: ["title", "code"],
   kanban: ["title"],
   frame: ["title"],
+  image: ["title"],
 };
 
 const ALL_TEXT_FIELDS: ReadonlySet<string> = new Set([
@@ -392,6 +394,29 @@ function populateNodeYMap(nodeMap: Y.Map<unknown>, node: CanvasNode): void {
       nodeMap.set("order", normalized.order);
       nodeMap.set("aspectRatio", normalized.aspectRatio);
       break;
+    case "image": {
+      nodeMap.set("src", normalized.src);
+      setScalarOrDelete(nodeMap, "blobHash", normalized.blobHash);
+      setScalarOrDelete(nodeMap, "fileName", normalized.fileName);
+      setScalarOrDelete(nodeMap, "caption", normalized.caption);
+      setScalarOrDelete(nodeMap, "naturalWidth", normalized.naturalWidth);
+      setScalarOrDelete(nodeMap, "naturalHeight", normalized.naturalHeight);
+      const existing = nodeMap.get("markers");
+      const markers = Array.isArray(normalized.markers) ? normalized.markers : [];
+      if (existing instanceof Y.Array) {
+        syncKeyedYMapArray(
+          existing as Y.Array<Y.Map<unknown>>,
+          markers as unknown as Record<string, unknown>[]
+        );
+      } else {
+        const arr = new Y.Array<Y.Map<unknown>>();
+        if (markers.length > 0) {
+          arr.push(markers.map((m) => recordToYMap(m as unknown as Record<string, unknown>)));
+        }
+        nodeMap.set("markers", arr);
+      }
+      break;
+    }
   }
 }
 
@@ -505,6 +530,15 @@ function yMapToNode(raw: unknown): CanvasNode | undefined {
     case "frame":
       base.order = typeof raw.get("order") === "number" ? raw.get("order") : 0;
       base.aspectRatio = raw.get("aspectRatio") ?? "16:9";
+      break;
+    case "image":
+      base.src = typeof raw.get("src") === "string" ? raw.get("src") : "";
+      if (typeof raw.get("blobHash") === "string") base.blobHash = raw.get("blobHash");
+      if (typeof raw.get("fileName") === "string") base.fileName = raw.get("fileName");
+      if (typeof raw.get("caption") === "string") base.caption = raw.get("caption");
+      if (typeof raw.get("naturalWidth") === "number") base.naturalWidth = raw.get("naturalWidth");
+      if (typeof raw.get("naturalHeight") === "number") base.naturalHeight = raw.get("naturalHeight");
+      base.markers = readArrayField<ImageCommentMarker>(raw.get("markers"));
       break;
     default:
       return undefined;
@@ -864,6 +898,22 @@ export class VeloCanvasDoc {
             arr.push(value.map((bm) => recordToYMap(bm as Record<string, unknown>)));
           }
           nodeMap.set("bookmarks", arr);
+        }
+        continue;
+      }
+      if (key === "markers" && Array.isArray(value)) {
+        const existing = nodeMap.get("markers");
+        if (existing instanceof Y.Array) {
+          syncKeyedYMapArray(
+            existing as Y.Array<Y.Map<unknown>>,
+            value as Record<string, unknown>[]
+          );
+        } else {
+          const arr = new Y.Array<Y.Map<unknown>>();
+          if (value.length > 0) {
+            arr.push(value.map((m) => recordToYMap(m as Record<string, unknown>)));
+          }
+          nodeMap.set("markers", arr);
         }
         continue;
       }

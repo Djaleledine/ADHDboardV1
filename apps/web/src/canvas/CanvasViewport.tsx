@@ -4,18 +4,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type {
   AnchorSide,
   CallCueRule,
+  CanvasEdge,
   CanvasNode,
   CheckpointMeta,
   ChecklistNodeData,
   CompanySegment,
   FrameNodeData,
+  ImageNodeData,
   KanbanNodeData,
   MarkdownNodeData,
   MiniAppKind,
   NodeType,
   TaskPriority,
 } from "@velocanvas/sync";
-import { Cpu, Gauge, X } from "lucide-react";
+import { Cpu, FileUp, Gauge, Pause, Play, Presentation, RotateCcw, Timer, Users, Vote, X } from "lucide-react";
 import {
   computeFitCamera,
   followPeerCameraLocal,
@@ -49,6 +51,21 @@ import {
 } from "./templates";
 import { playOsSound } from "./sfx";
 import { FloatingSelectionToolbar } from "./FloatingSelectionToolbar";
+import { CanvasModalsHost } from "./CanvasModalsHost";
+import { handleSmartCanvasPaste } from "./clipboard-paste";
+import {
+  importExcalidrawFile,
+  importMarkdownFolder,
+  importMermaidGraph,
+  importMiroBoard,
+  type ImportResult,
+} from "./importers";
+import { exportFramesToPrintableDeckHtml, type ExportableNode } from "./slide-exporter";
+import {
+  WorkshopToolkitController,
+  type DotVoteSummary,
+  type FacilitationTimerState,
+} from "./workshop-toolkit";
 import { NodeOverlayLayer } from "../nodes/NodeOverlayLayer";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
@@ -59,6 +76,7 @@ import { PresentationMode } from "../components/PresentationMode";
 import { TaskModeDrawer } from "../components/TaskModeDrawer";
 import { TaskDetailModal, type TaskDetailDraft } from "../components/TaskDetailModal";
 import { MobileWorkspace } from "../components/MobileWorkspace";
+import { TabletSplitShell } from "../components/mobile/TabletSplitShell";
 import { Minimap } from "../components/Minimap";
 import { Toast, type ToastMessage } from "../components/Toast";
 import { BoardInsightsModal } from "../components/BoardInsightsModal";
@@ -126,6 +144,105 @@ function toCueEngineRuleInput(rule: CallCueRule): CueEngineRuleInput {
     cooldown_ms: rule.cooldownMs,
     enabled: rule.enabled,
   };
+}
+
+type ImportFormatMode = "auto" | "miro" | "excalidraw" | "mermaid" | "markdown";
+
+function formatTimerMs(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function detectAndImportBoard(rawText: string, format: ImportFormatMode): ImportResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      source: "mermaid",
+      nodes: [],
+      edges: [],
+      warnings: ["No content provided to import."],
+      stats: { nodeCount: 0, edgeCount: 0, truncated: false },
+    };
+  }
+  if (format === "miro") return importMiroBoard(trimmed);
+  if (format === "excalidraw") return importExcalidrawFile(trimmed);
+  if (format === "mermaid") return importMermaidGraph(trimmed);
+  if (format === "markdown") {
+    return importMarkdownFolder([{ path: "imported.md", content: trimmed }]);
+  }
+
+  // Auto-detect JSON (Excalidraw vs Miro)
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && (parsed.type === "excalidraw" || Array.isArray(parsed.elements))) {
+        return importExcalidrawFile(parsed);
+      }
+      return importMiroBoard(parsed);
+    } catch {
+      // fall through to Mermaid / Markdown detection
+    }
+  }
+
+  if (
+    /^\s*(?:```mermaid\s*\n)?\s*(?:flowchart|graph\s+(?:LR|RL|TD|TB|BT)|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram)\b/i.test(
+      trimmed
+    )
+  ) {
+    const cleaned = trimmed.replace(/^```mermaid\s*/i, "").replace(/```\s*$/, "").trim();
+    return importMermaidGraph(cleaned);
+  }
+
+  return importMarkdownFolder([{ path: "imported.md", content: trimmed }]);
+}
+
+function convertImportResultToCanvas(
+  result: ImportResult,
+  offsetX: number,
+  offsetY: number,
+  baseZ: number
+): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const nodes: CanvasNode[] = result.nodes.map((n, idx) => {
+    const zIndex = baseZ + idx;
+    if (n.type === "sticky") {
+      return {
+        ...n,
+        x: n.x + offsetX,
+        y: n.y + offsetY,
+        zIndex,
+      };
+    }
+    if (n.type === "frame") {
+      return {
+        ...n,
+        x: n.x + offsetX,
+        y: n.y + offsetY,
+        zIndex: Math.min(zIndex, 0),
+      };
+    }
+    return {
+      ...n,
+      x: n.x + offsetX,
+      y: n.y + offsetY,
+      zIndex,
+    };
+  });
+  const edges: CanvasEdge[] = result.edges.map((e) => ({
+    id: e.id,
+    fromNodeId: e.fromNodeId,
+    toNodeId: e.toNodeId,
+    fromSide: e.fromSide,
+    toSide: e.toSide,
+    label: e.label,
+    color: e.color,
+    dashed: e.dashed,
+    style: e.style,
+    arrowHead: "end",
+    strokeWidth: 2,
+  }));
+  return { nodes, edges };
 }
 
 export function CanvasViewport({
@@ -224,6 +341,7 @@ export function CanvasViewport({
     provider,
     signalBridge,
     lastCompanionSignal,
+    sendTypedSignal,
     createNode,
     upsertNodesBatch,
     patchNode,
@@ -263,9 +381,40 @@ export function CanvasViewport({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<CanvasEngineController | null>(null);
   const jsonImportRef = useRef<HTMLInputElement | null>(null);
+  const boardImportFileRef = useRef<HTMLInputElement | null>(null);
+  const sendTypedSignalRef = useRef(sendTypedSignal);
+  sendTypedSignalRef.current = sendTypedSignal;
+  const workshopRef = useRef<WorkshopToolkitController | null>(null);
+  if (!workshopRef.current) {
+    workshopRef.current = new WorkshopToolkitController({
+      clientId: localUser.id,
+      emitSignal: (kind, data) => sendTypedSignalRef.current(kind, data),
+    });
+  }
 
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [isTabletViewport, setIsTabletViewport] = useState(false);
   const [viewModeOverride, setViewModeOverride] = useState<"auto" | "mobile" | "desktop">("auto");
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFormat, setImportFormat] = useState<"auto" | "miro" | "excalidraw" | "mermaid" | "markdown">("auto");
+  const [importText, setImportText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [workshopTimerOpen, setWorkshopTimerOpen] = useState(false);
+  const [workshopTimerState, setWorkshopTimerState] = useState<FacilitationTimerState>({
+    running: false,
+    durationMs: 0,
+    remainingMs: 0,
+    endsAtMs: null,
+  });
+  const [voteModeActive, setVoteModeActive] = useState(false);
+  const [voteSummary, setVoteSummary] = useState<DotVoteSummary>({
+    revealed: false,
+    totalVotes: 0,
+    votesPerParticipantLimit: 3,
+    countsByNodeId: {},
+    votersByNodeId: {},
+  });
   const [inkColor, setInkColor] = useState("#38bdf8");
   const [snapEnabled, setSnapEnabled] = useState(false);
   const [visibleNodeIds, setVisibleNodeIds] = useState<string[]>([]);
@@ -388,9 +537,13 @@ export function CanvasViewport({
     void worker.loadCueRules(merged).catch(() => undefined);
   }, [ready, allCueRules, allPrivateRules, spatialWorker]);
 
-  // Detect mobile viewport
+  // Detect phone (<640px) vs tablet (640px..1023px) vs desktop (>=1024px)
   useEffect(() => {
-    const check = () => setIsMobileViewport(window.innerWidth < 768);
+    const check = () => {
+      const w = window.innerWidth;
+      setIsMobileViewport(w < 640);
+      setIsTabletViewport(w >= 640 && w < 1024);
+    };
     check();
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
@@ -398,6 +551,7 @@ export function CanvasViewport({
 
   const showMobileMode =
     viewModeOverride === "mobile" || (viewModeOverride === "auto" && isMobileViewport);
+  const showTabletShell = !showMobileMode && viewModeOverride === "auto" && isTabletViewport;
 
   const nodesById = useMemo(
     () => new Map(snapshot.nodes.map((n) => [n.id, n])),
@@ -805,8 +959,198 @@ export function CanvasViewport({
         flyTo({ x: data.x, y: data.y, zoom }, 450);
         showToast("Facilitator brought everyone to this view", "info");
       }
+      return;
+    }
+    if (kind === "workshop-timer") {
+      const action = typeof data.action === "string" ? data.action : "";
+      const remainingMs = typeof data.remainingMs === "number" && Number.isFinite(data.remainingMs) ? data.remainingMs : 0;
+      const durationMs = typeof data.durationMs === "number" && Number.isFinite(data.durationMs) ? data.durationMs : 0;
+      const endsAtMs = typeof data.endsAtMs === "number" && Number.isFinite(data.endsAtMs) ? data.endsAtMs : null;
+      const running = action === "start" || action === "resume" ? Boolean(data.running) : false;
+      setWorkshopTimerState({ running, durationMs, remainingMs, endsAtMs });
+      if (action === "start" || action === "resume") {
+        setWorkshopTimerOpen(true);
+      }
+      return;
+    }
+    if (kind === "workshop-vote") {
+      const action = typeof data.action === "string" ? data.action : "";
+      if (action === "reset") {
+        setVoteSummary({
+          revealed: false,
+          totalVotes: 0,
+          votesPerParticipantLimit: 3,
+          countsByNodeId: {},
+          votersByNodeId: {},
+        });
+      } else if (action === "reveal" && data.countsByNodeId && typeof data.countsByNodeId === "object") {
+        const rawCounts = data.countsByNodeId as Record<string, unknown>;
+        const countsByNodeId: Record<string, number> = {};
+        let total = 0;
+        for (const [k, v] of Object.entries(rawCounts)) {
+          if (typeof v === "number" && Number.isFinite(v)) {
+            countsByNodeId[k] = v;
+            total += v;
+          }
+        }
+        setVoteSummary((prev) => ({ ...prev, revealed: true, countsByNodeId, totalVotes: total }));
+        showToast("Facilitator revealed dot voting results", "info");
+      }
     }
   }, [lastCompanionSignal, frames.length, handleFlyToNodeId, flyTo, camera.zoom, showToast]);
+
+  // Tick shared facilitation timer while running
+  useEffect(() => {
+    if (!workshopTimerState.running || workshopTimerState.endsAtMs === null) return;
+    const id = window.setInterval(() => {
+      const endsAt = workshopTimerState.endsAtMs;
+      if (endsAt === null) return;
+      const remaining = Math.max(0, endsAt - Date.now());
+      if (remaining <= 0) {
+        setWorkshopTimerState((prev) => ({ ...prev, running: false, remainingMs: 0, endsAtMs: null }));
+        showToast("Facilitator timer finished!", "accent");
+      } else {
+        setWorkshopTimerState((prev) => ({ ...prev, remainingMs: remaining }));
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [workshopTimerState.running, workshopTimerState.endsAtMs, showToast]);
+
+  // Smart Clipboard Paste: image -> ImageNode, Mermaid -> diagram, GitHub/Linear/Jira/Figma/Loom -> rich card, text -> sticky
+  useEffect(() => {
+    if (showMobileMode || readOnly) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.tagName === "SELECT" ||
+          active.isContentEditable ||
+          Boolean(active.closest('[role="dialog"]')))
+      ) {
+        return;
+      }
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const files: Array<{ name?: string; type?: string; size?: number; raw?: File }> = [];
+      for (let i = 0; i < cd.files.length; i += 1) {
+        const f = cd.files[i];
+        if (f) {
+          files.push({ name: f.name, type: f.type, size: f.size, raw: f });
+        }
+      }
+      const text = cd.getData("text/plain");
+      const action = handleSmartCanvasPaste({ text, files });
+      if (action.kind === "empty") return;
+
+      e.preventDefault();
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        useCameraStore.getState().camera
+      );
+      const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+      const now = Date.now();
+
+      if (action.kind === "image" && action.file) {
+        const file = action.file;
+        const previewUrl = URL.createObjectURL(file);
+        const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+        const imgNode: ImageNodeData = {
+          id,
+          type: "image",
+          x: center.x - 180,
+          y: center.y - 130,
+          width: 360,
+          height: 260,
+          zIndex: maxZ + 1,
+          title: action.fileName || "Pasted Image",
+          color: "#111827",
+          tags: ["image"],
+          src: previewUrl,
+          fileName: action.fileName,
+          caption: "",
+          markers: [],
+          createdAt: now,
+          updatedAt: now,
+        };
+        upsertNodesBatch([imgNode]);
+        selectNode(id, false);
+        showToast(`Pasted image: ${action.fileName}`, "success");
+        void blobStore
+          .putFile(file)
+          .then((stored) => {
+            patchNode(id, { blobHash: stored.hash });
+          })
+          .catch(() => undefined);
+        return;
+      }
+
+      if (action.kind === "mermaid") {
+        const { nodes, edges } = convertImportResultToCanvas(
+          action.result,
+          center.x - 240,
+          center.y - 160,
+          maxZ + 1
+        );
+        if (nodes.length > 0) {
+          upsertNodesBatch(nodes);
+          for (const edge of edges) upsertEdge(edge);
+          selectMultiple(nodes.map((n) => n.id));
+          showToast(`Imported Mermaid (${nodes.length} nodes, ${edges.length} edges)`, "success");
+        }
+        return;
+      }
+
+      if (action.kind === "link") {
+        const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+        const mdNode: MarkdownNodeData = {
+          id,
+          type: "markdown",
+          x: center.x - 170,
+          y: center.y - 90,
+          width: 340,
+          height: 180,
+          zIndex: maxZ + 1,
+          title: action.title,
+          color: "#111827",
+          tags: ["link", action.provider],
+          markdown: `### [${action.title}](${action.url})\n\n${action.subtitle}`,
+          createdAt: now,
+          updatedAt: now,
+        };
+        upsertNodesBatch([mdNode]);
+        selectNode(id, false);
+        showToast(`Created ${action.provider} link card`, "success");
+        return;
+      }
+
+      if (action.kind === "text") {
+        const created = createNode("sticky", center.x - 120, center.y - 100);
+        if (created) {
+          patchNode(created.id, { title: "Pasted Note", text: action.text });
+          selectNode(created.id, false);
+          showToast("Pasted note onto canvas", "info");
+        }
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [
+    showMobileMode,
+    readOnly,
+    viewportSize.width,
+    viewportSize.height,
+    snapshot.nodes,
+    blobStore,
+    upsertNodesBatch,
+    upsertEdge,
+    patchNode,
+    createNode,
+    selectNode,
+    selectMultiple,
+    showToast,
+  ]);
 
   const selectionToolbarAnchor = useMemo(() => {
     if (selectedNodes.length === 0) return null;
@@ -1409,6 +1753,119 @@ export function CanvasViewport({
     [readOnly, upsertNodesBatch, upsertEdge, addStroke, showToast]
   );
 
+  const handleExportSlides = useCallback(() => {
+    if (frames.length === 0) {
+      showToast("Add at least one Frame to export a slide deck", "info");
+      return;
+    }
+    const exportNodes: ExportableNode[] = snapshot.nodes.map((n) => ({
+      id: n.id,
+      type: n.type,
+      x: n.x,
+      y: n.y,
+      width: n.width,
+      height: n.height,
+      title: n.title,
+      color: n.color,
+      text: n.type === "sticky" ? n.text : undefined,
+      markdown: n.type === "markdown" ? n.markdown : undefined,
+      code: n.type === "code" ? n.code : undefined,
+      caption: n.type === "image" ? n.caption : undefined,
+    }));
+    const html = exportFramesToPrintableDeckHtml(frames, exportNodes, roomId);
+    downloadBlob(new Blob([html], { type: "text/html;charset=utf-8" }), `${roomId}-deck.html`);
+    showToast(`Exported ${frames.length} slide${frames.length === 1 ? "" : "s"} (printable deck)`, "success");
+  }, [frames, snapshot.nodes, roomId, showToast]);
+
+  const handleBringEveryoneToMe = useCallback(() => {
+    const cam = useCameraStore.getState().camera;
+    workshopRef.current?.broadcastBringEveryone({
+      x: cam.x,
+      y: cam.y,
+      zoom: cam.zoom,
+      senderName: localUser.name,
+    });
+    showToast("Brought everyone to your current viewport", "accent");
+  }, [localUser.name, showToast]);
+
+  const handleToggleWorkshopTimer = useCallback(() => {
+    setWorkshopTimerOpen((open) => !open);
+  }, []);
+
+  const commitImportResult = useCallback(
+    (result: ImportResult) => {
+      if (readOnly) return;
+      if (result.nodes.length === 0) {
+        setImportError(result.warnings[0] ?? "No importable nodes found.");
+        setImportWarnings(result.warnings);
+        return;
+      }
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        useCameraStore.getState().camera
+      );
+      const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+      const { nodes, edges } = convertImportResultToCanvas(
+        result,
+        center.x - 240,
+        center.y - 160,
+        maxZ + 1
+      );
+      upsertNodesBatch(nodes);
+      for (const edge of edges) upsertEdge(edge);
+      selectMultiple(nodes.map((n) => n.id));
+      setImportError(null);
+      setImportWarnings(result.warnings);
+      setImportText("");
+      setImportModalOpen(false);
+      showToast(
+        `Imported ${result.source}: ${nodes.length} card${nodes.length === 1 ? "" : "s"}, ${edges.length} edge${edges.length === 1 ? "" : "s"}`,
+        "success"
+      );
+    },
+    [readOnly, viewportSize.width, viewportSize.height, snapshot.nodes, upsertNodesBatch, upsertEdge, selectMultiple, showToast]
+  );
+
+  const handleApplyBoardImport = useCallback(() => {
+    setImportError(null);
+    const result = detectAndImportBoard(importText, importFormat);
+    commitImportResult(result);
+  }, [importText, importFormat, commitImportResult]);
+
+  const handleImportBoardFiles = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const fileList = e.target.files;
+      e.target.value = "";
+      if (!fileList || fileList.length === 0 || readOnly) return;
+      setImportError(null);
+
+      const mdFiles: Array<{ path: string; content: string }> = [];
+      for (let i = 0; i < fileList.length; i += 1) {
+        const f = fileList[i];
+        if (!f) continue;
+        if (/\.md$|\.markdown$|\.txt$/i.test(f.name) && fileList.length > 1) {
+          mdFiles.push({ path: f.name, content: await f.text() });
+        }
+      }
+      if (mdFiles.length > 0) {
+        commitImportResult(importMarkdownFolder(mdFiles));
+        return;
+      }
+
+      const file = fileList[0];
+      if (!file) return;
+      const content = await file.text();
+      let format: ImportFormatMode = importFormat;
+      if (format === "auto") {
+        if (/\.excalidraw$/i.test(file.name)) format = "excalidraw";
+        else if (/\.mmd$|\.mermaid$/i.test(file.name)) format = "mermaid";
+        else if (/\.md$|\.markdown$/i.test(file.name)) format = "markdown";
+      }
+      commitImportResult(detectAndImportBoard(content, format));
+    },
+    [readOnly, importFormat, commitImportResult]
+  );
+
   const handleArrowNodeClick = useCallback(
     (nodeId: string) => {
       if (readOnly) return;
@@ -1812,6 +2269,32 @@ export function CanvasViewport({
         run: handleExportJson,
       },
       {
+        id: "export-slides",
+        label: "Export Slides (Printable Deck)",
+        hint: "Export Presentation Frames as a landscape PDF-ready deck",
+        run: handleExportSlides,
+      },
+      {
+        id: "import-board",
+        label: "Import Miro / Excalidraw / Mermaid",
+        hint: "Upload or paste diagrams and markdown folders",
+        run: () => {
+          if (!readOnly) setImportModalOpen(true);
+        },
+      },
+      {
+        id: "workshop-bring-all",
+        label: "Bring Everyone to Me",
+        hint: "Broadcast your current viewport to collaborators",
+        run: handleBringEveryoneToMe,
+      },
+      {
+        id: "workshop-timer",
+        label: "Facilitator Timer & Dot Voting",
+        hint: "Toggle shared countdown timer and anonymous voting",
+        run: handleToggleWorkshopTimer,
+      },
+      {
         id: "mobile-view",
         label: "Switch to Mobile Companion View",
         run: () => setViewModeOverride("mobile"),
@@ -1848,6 +2331,10 @@ export function CanvasViewport({
       handleSpawnMiniApp,
       zoomToFit,
       handleExportJson,
+      handleExportSlides,
+      readOnly,
+      handleBringEveryoneToMe,
+      handleToggleWorkshopTimer,
       mode,
       allCueRules,
       selectCue,
@@ -2024,8 +2511,8 @@ export function CanvasViewport({
     ? nodesById.get(focusTargetNodeId)?.title ?? null
     : selectedNodes[0]?.title ?? null;
 
-  return (
-    <main
+  const workspaceSurface = (
+    <div
       ref={containerRef}
       aria-label="Workspace Canvas"
       data-engine-backend={workerBackend}
@@ -2039,7 +2526,7 @@ export function CanvasViewport({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`relative w-screen h-screen overflow-hidden os-canvas-bg bg-[#0b0f19] select-none ${
+      className={`relative w-full h-full overflow-hidden os-canvas-bg bg-[#0b0f19] select-none ${
         activeTool === "pan"
           ? "cursor-grab active:cursor-grabbing"
           : activeTool === "ink" || activeTool === "arrow"
@@ -2242,6 +2729,10 @@ export function CanvasViewport({
             }}
             onExportJson={handleExportJson}
             onImportJson={() => jsonImportRef.current?.click()}
+            onOpenImportModal={() => setImportModalOpen(true)}
+            onExportSlides={handleExportSlides}
+            onBringEveryoneToMe={handleBringEveryoneToMe}
+            onToggleWorkshopTimer={handleToggleWorkshopTimer}
             onSpawnStressTest={() => {
               if (readOnly) return;
               spawnTenThousandStressNodes();
@@ -2420,11 +2911,13 @@ export function CanvasViewport({
             localUserId={localUser.id}
             localUserName={localUser.name}
           />
-          <CueStage
-            nodes={snapshot.nodes}
-            onFlyToNode={handleFlyToNodeId}
-            onOpenPopout={() => setPopoutOpen(true)}
-          />
+          {!showTabletShell && (
+            <CueStage
+              nodes={snapshot.nodes}
+              onFlyToNode={handleFlyToNodeId}
+              onOpenPopout={() => setPopoutOpen(true)}
+            />
+          )}
           <PrivateCuePopout open={popoutOpen} onClose={() => setPopoutOpen(false)} />
         </>
       )}
@@ -2601,6 +3094,315 @@ export function CanvasViewport({
           onExit={() => setPresentIdx(null)}
         />
       )}
-    </main>
+
+      {(workshopTimerOpen || workshopTimerState.running || voteModeActive) && (
+        <aside
+          aria-label="Workshop Facilitator Toolkit"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl os-glass backdrop-blur-xl border shadow-2xl text-xs"
+        >
+          <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-sky-300">
+            <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+            {formatTimerMs(workshopTimerState.remainingMs)}
+          </span>
+          {!workshopTimerState.running ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = workshopRef.current?.startTimer(120);
+                  if (next) setWorkshopTimerState(next);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
+              >
+                2m
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = workshopRef.current?.startTimer(300);
+                  if (next) setWorkshopTimerState(next);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
+              >
+                5m
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next =
+                    workshopTimerState.remainingMs > 0
+                      ? workshopRef.current?.resumeTimer()
+                      : workshopRef.current?.startTimer(300);
+                  if (next) setWorkshopTimerState(next);
+                }}
+                aria-label="Start facilitation timer"
+                className="p-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300"
+              >
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const next = workshopRef.current?.pauseTimer();
+                if (next) setWorkshopTimerState(next);
+              }}
+              aria-label="Pause facilitation timer"
+              className="p-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300"
+            >
+              <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const next = workshopRef.current?.resetTimer();
+              if (next) setWorkshopTimerState(next);
+            }}
+            aria-label="Reset facilitation timer"
+            className="p-1 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          <div className="w-px h-4 bg-slate-700/70" />
+
+          <button
+            type="button"
+            aria-pressed={voteModeActive}
+            onClick={() => setVoteModeActive((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+              voteModeActive ? "bg-violet-500 text-slate-950" : "bg-slate-800 hover:bg-slate-700 text-violet-300"
+            }`}
+          >
+            <Vote className="w-3 h-3" aria-hidden="true" />
+            Dot Vote ({workshopRef.current?.getRemainingVotesFor() ?? 3})
+          </button>
+          {voteModeActive && selectedNodes[0] && !voteSummary.revealed && (
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = selectedNodes[0]?.id;
+                if (!targetId || !workshopRef.current) return;
+                const res = workshopRef.current.castVote(targetId);
+                if (res.ok) {
+                  setVoteSummary(workshopRef.current.getVoteSummary());
+                  showToast("Cast anonymous dot vote", "success");
+                } else {
+                  showToast(res.reason === "vote_limit_reached" ? "No votes remaining" : "Voting closed", "info");
+                }
+              }}
+              className="px-2 py-0.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px] font-semibold"
+            >
+              +1 Vote
+            </button>
+          )}
+          {voteModeActive && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const summary = workshopRef.current?.revealVotes();
+                  if (summary) setVoteSummary(summary);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px]"
+              >
+                Reveal ({voteSummary.totalVotes})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  workshopRef.current?.resetVotes();
+                  setVoteSummary({
+                    revealed: false,
+                    totalVotes: 0,
+                    votesPerParticipantLimit: 3,
+                    countsByNodeId: {},
+                    votersByNodeId: {},
+                  });
+                }}
+                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+              >
+                Reset
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleBringEveryoneToMe}
+            aria-label="Bring everyone to my viewport"
+            title="Bring Everyone to Me"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px]"
+          >
+            <Users className="w-3 h-3" aria-hidden="true" />
+            Bring All
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setWorkshopTimerOpen(false);
+              setVoteModeActive(false);
+            }}
+            aria-label="Close facilitator toolkit"
+            className="p-1 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </aside>
+      )}
+
+      <CanvasModalsHost
+        open={importModalOpen}
+        title="Import Miro / Excalidraw / Mermaid / Markdown"
+        onClose={() => {
+          setImportModalOpen(false);
+          setImportError(null);
+        }}
+      >
+        <div className="space-y-3 text-xs">
+          <p className="text-slate-300">
+            Paste JSON or diagram markup below, or upload files (<code>.json</code>,{" "}
+            <code>.excalidraw</code>, <code>.mmd</code>, <code>.md</code>). HTML and unsafe links
+            are sanitized automatically before inserting into the board.
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Import format">
+            {(["auto", "miro", "excalidraw", "mermaid", "markdown"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                aria-pressed={importFormat === fmt}
+                onClick={() => setImportFormat(fmt)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold capitalize ${
+                  importFormat === fmt
+                    ? "bg-sky-500 text-slate-950 border-sky-400"
+                    : "bg-slate-900/70 border-slate-700 text-slate-300 hover:text-white"
+                }`}
+              >
+                {fmt}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => boardImportFileRef.current?.click()}
+              className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold"
+            >
+              <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+              Upload Files
+            </button>
+            <input
+              ref={boardImportFileRef}
+              type="file"
+              multiple
+              accept=".json,.excalidraw,.mmd,.mermaid,.md,.markdown,.txt"
+              className="hidden"
+              onChange={(e) => void handleImportBoardFiles(e)}
+            />
+          </div>
+          <label className="block">
+            <span className="sr-only">Paste Miro JSON, Excalidraw JSON, Mermaid diagram, or Markdown</span>
+            <textarea
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              rows={8}
+              placeholder={"flowchart LR\n  A[Idea] --> B[Plan]\n  B --> C[Ship]"}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950/80 p-3 font-mono text-[11px] text-slate-100 outline-none focus:border-sky-400"
+            />
+          </label>
+          {importError && (
+            <p role="alert" className="text-rose-300 font-medium">
+              {importError}
+            </p>
+          )}
+          {importWarnings.length > 0 && (
+            <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5">
+              {importWarnings.slice(0, 5).map((w, idx) => (
+                <li key={idx}>{w}</li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(false)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={readOnly || !importText.trim()}
+              onClick={handleApplyBoardImport}
+              className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-semibold"
+            >
+              Import to Board
+            </button>
+          </div>
+        </div>
+      </CanvasModalsHost>
+    </div>
   );
+
+  if (showTabletShell) {
+    return (
+      <TabletSplitShell
+        title={`VeloCanvas · ${roomId}`}
+        onPointerModeChange={(pointerMode) => setStylusOnlyInk(pointerMode === "pen")}
+        leftRail={
+          <div className="space-y-2 text-xs">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Quick Actions
+            </div>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              disabled={readOnly}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 text-left"
+            >
+              <FileUp className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+              Import Board
+            </button>
+            <button
+              type="button"
+              onClick={handleExportSlides}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-left"
+            >
+              <Presentation className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              Export Slides
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleWorkshopTimer}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-left"
+            >
+              <Users className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+              Facilitator Toolkit
+            </button>
+            <button
+              type="button"
+              onClick={handleBringEveryoneToMe}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-left"
+            >
+              <Users className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              Bring All to Me
+            </button>
+          </div>
+        }
+        cueDeck={
+          mode === "meeting" ? (
+            <CueStage
+              nodes={snapshot.nodes}
+              onFlyToNode={handleFlyToNodeId}
+              onOpenPopout={() => setPopoutOpen(true)}
+            />
+          ) : undefined
+        }
+      >
+        {workspaceSurface}
+      </TabletSplitShell>
+    );
+  }
+
+  return <main className="w-screen h-screen overflow-hidden">{workspaceSurface}</main>;
 }

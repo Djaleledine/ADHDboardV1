@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Download, Eye, QrCode, Smartphone, Upload, Zap } from "lucide-react";
+import { Download, Eye, FileUp, Presentation, QrCode, Smartphone, Timer, Upload, Users, Zap } from "lucide-react";
 
 export interface ExportShareMenuProps {
   roomId: string;
@@ -13,6 +13,10 @@ export interface ExportShareMenuProps {
   onExportPng: () => void;
   onExportJson: () => void;
   onImportJson: () => void;
+  onOpenImportModal?: () => void;
+  onExportSlides?: () => void;
+  onBringEveryoneToMe?: () => void;
+  onToggleWorkshopTimer?: () => void;
   onCopyViewOnlyLink?: () => void;
   onPairPhone: () => void;
   onSwitchToMobile: () => void;
@@ -29,6 +33,10 @@ export function ExportShareMenu({
   onExportPng,
   onExportJson,
   onImportJson,
+  onOpenImportModal,
+  onExportSlides,
+  onBringEveryoneToMe,
+  onToggleWorkshopTimer,
   onCopyViewOnlyLink,
   onPairPhone,
   onSwitchToMobile,
@@ -99,6 +107,20 @@ export function ExportShareMenu({
           Backup JSON
         </button>
       </div>
+      {onExportSlides && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onExportSlides();
+          }}
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
+        >
+          <Presentation className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+          Export Slides (Deck)
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"
@@ -112,6 +134,56 @@ export function ExportShareMenu({
         <Upload className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
         Import Backup (.json)
       </button>
+      {onOpenImportModal && (
+        <button
+          type="button"
+          role="menuitem"
+          disabled={readOnly}
+          onClick={() => {
+            onClose();
+            onOpenImportModal();
+          }}
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15 disabled:opacity-40"
+        >
+          <FileUp className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+          Import Miro / Excalidraw / Mermaid
+        </button>
+      )}
+      {(onBringEveryoneToMe || onToggleWorkshopTimer) && (
+        <div className="pt-1.5 mt-1 border-t border-slate-700/40 space-y-0.5">
+          <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider os-text-muted">
+            Workshop Toolkit
+          </div>
+          {onBringEveryoneToMe && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onClose();
+                onBringEveryoneToMe();
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
+            >
+              <Users className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              Bring Everyone to Me
+            </button>
+          )}
+          {onToggleWorkshopTimer && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onClose();
+                onToggleWorkshopTimer();
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
+            >
+              <Timer className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+              Facilitator Timer
+            </button>
+          )}
+        </div>
+      )}
       {onCopyViewOnlyLink && (
         <button
           type="button"
