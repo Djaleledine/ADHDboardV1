@@ -64,13 +64,13 @@ export default function MobileHomePage() {
 
   return (
     <MobileAppShell title="VeloCanvas" desktopHref="/">
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        <section className="rounded-[var(--vc-radius-2xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-4 pb-8 space-y-4 bg-[var(--vc-bg)] text-[var(--vc-text)]">
+        <section className="rounded-[var(--vc-radius-2xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 space-y-3 shadow-[var(--vc-shadow-glass)]">
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--vc-accent)]">
               Installable EU Spatial PWA
             </p>
-            <h1 className="text-xl font-bold tracking-tight">
+            <h1 className="text-xl font-bold tracking-tight text-[var(--vc-text)]">
               Your mobile workspace &amp; call HUD
             </h1>
             <p className="text-xs text-[var(--vc-text-muted)] leading-relaxed">
@@ -80,7 +80,7 @@ export default function MobileHomePage() {
           </div>
           <Link
             href="/m/demo"
-            className="w-full min-h-[48px] rounded-[var(--vc-radius-lg)] bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] font-semibold text-sm inline-flex items-center justify-center gap-2 px-4"
+            className="w-full min-h-[48px] rounded-[var(--vc-radius-lg)] bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] font-semibold text-sm inline-flex items-center justify-center gap-2 px-4 hover:opacity-95 transition-opacity"
           >
             <PlayCircle className="w-5 h-5 shrink-0" />
             <span>Watch Mobile Demo</span>
@@ -90,44 +90,44 @@ export default function MobileHomePage() {
         <div className="grid grid-cols-2 gap-3">
           <Link
             href="/m/capture?mode=voice"
-            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)]"
+            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <Mic className="w-6 h-6 text-[var(--vc-accent)]" />
             <div>
-              <div className="text-sm font-semibold">Voice Dump</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Voice Dump</div>
               <div className="text-[11px] text-[var(--vc-text-muted)]">60s to Mobile Inbox</div>
             </div>
           </Link>
 
           <Link
             href="/m/capture?mode=camera"
-            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)]"
+            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <Camera className="w-6 h-6 text-[var(--vc-warning)]" />
             <div>
-              <div className="text-sm font-semibold">Snap Board</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Snap Board</div>
               <div className="text-[11px] text-[var(--vc-text-muted)]">Auto WebP scan</div>
             </div>
           </Link>
 
           <Link
             href="/m/focus"
-            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)]"
+            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <Target className="w-6 h-6 text-[var(--vc-success)]" />
             <div>
-              <div className="text-sm font-semibold">Focus Studio</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Focus Studio</div>
               <div className="text-[11px] text-[var(--vc-text-muted)]">Timer + Soundscapes</div>
             </div>
           </Link>
 
           <Link
             href="/m/pair"
-            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)]"
+            className="min-h-[104px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 flex flex-col justify-between hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <QrCode className="w-6 h-6 text-[var(--vc-accent)]" />
             <div>
-              <div className="text-sm font-semibold">Pair PC</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Pair PC</div>
               <div className="text-[11px] text-[var(--vc-text-muted)]">2nd-screen Cue HUD</div>
             </div>
           </Link>
@@ -136,41 +136,46 @@ export default function MobileHomePage() {
         <div className="space-y-2">
           <Link
             href="/m/boards"
-            className="w-full min-h-[56px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-3 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)]"
+            className="w-full min-h-[56px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-3 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <FolderKanban className="w-5 h-5 text-[var(--vc-accent)] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold">My Boards</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">My Boards</div>
               <div className="text-xs text-[var(--vc-text-muted)]">
-                Open synced team &amp; personal rooms
+                Local offline &amp; synced cloud rooms
               </div>
             </div>
+            <ArrowRight className="w-4 h-4 text-[var(--vc-text-muted)] shrink-0" />
           </Link>
 
           <Link
             href="/m/remote"
-            className="w-full min-h-[56px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-3 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)]"
+            className="w-full min-h-[56px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-3 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <Smartphone className="w-5 h-5 text-[var(--vc-success)] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold">AMOLED Call Remote</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">AMOLED Call Remote</div>
               <div className="text-xs text-[var(--vc-text-muted)]">
                 Teleprompter, slides &amp; laser
               </div>
             </div>
+            <ArrowRight className="w-4 h-4 text-[var(--vc-text-muted)] shrink-0" />
           </Link>
 
           <Link
             href="/m/room/sandbox-local"
-            className="w-full min-h-[56px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-accent)] bg-[var(--vc-surface-elevated)] px-4 py-3 flex items-center gap-3"
+            className="w-full min-h-[56px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-accent)] bg-[var(--vc-surface-elevated)] px-4 py-3 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)] transition-colors"
           >
             <Play className="w-5 h-5 text-[var(--vc-accent)] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold">Open Offline Mobile Board</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">
+                Open Offline Mobile Board
+              </div>
               <div className="text-xs text-[var(--vc-text-muted)]">
                 Instant local 60 FPS canvas
               </div>
             </div>
+            <ArrowRight className="w-4 h-4 text-[var(--vc-accent)] shrink-0" />
           </Link>
         </div>
 
@@ -185,10 +190,10 @@ export default function MobileHomePage() {
                 <Link
                   key={room.roomId}
                   href={`/m/room/${encodeURIComponent(room.roomId)}`}
-                  className="w-full min-h-[52px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-2.5 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)]"
+                  className="w-full min-h-[52px] rounded-[var(--vc-radius-xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-2.5 flex items-center gap-3 hover:bg-[var(--vc-surface-hover)] transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold truncate">
+                    <div className="text-sm font-semibold truncate text-[var(--vc-text)]">
                       {formatRoomLabel(room.roomId)}
                     </div>
                     <div className="text-[11px] text-[var(--vc-text-muted)] truncate font-mono">

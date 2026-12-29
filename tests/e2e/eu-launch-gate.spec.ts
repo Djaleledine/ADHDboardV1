@@ -7,6 +7,7 @@ const PUBLIC_EU_ROUTES = [
   "/",
   "/demo",
   "/m",
+  "/m/boards",
   "/m/demo",
   "/pricing",
   "/trust",
@@ -45,7 +46,7 @@ test.describe("EU Production Launch Gate", () => {
   test("protected routes redirect unauthenticated users to /login?redirectTo=...", async ({
     request,
   }) => {
-    for (const protectedRoute of ["/dashboard", "/settings", "/m/boards"]) {
+    for (const protectedRoute of ["/dashboard", "/settings"]) {
       const res = await request.get(protectedRoute, { maxRedirects: 0 });
       expect([302, 303, 307]).toContain(res.status());
       const location = res.headers()["location"] ?? "";

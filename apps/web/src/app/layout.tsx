@@ -1,7 +1,11 @@
+import type React from "react";
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
 import { SwRegistrar } from "../components/SwRegistrar";
 import { UiDevInspector } from "../components/dev/UiDevInspector";
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("velocanvas_theme");if(t!=="light"&&t!=="dark"&&t!=="amoled"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";}var c=t==="amoled"?"dark amoled":t;document.documentElement.className=c;var tc=t==="light"?"#f8fafc":t==="amoled"?"#000000":"#090d16";var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",tc);}else if(document.head){m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",tc);document.head.appendChild(m);}}catch(_){document.documentElement.className="dark";}})();`;
 
 export const metadata: Metadata = {
   title: "VeloCanvas — Collaborative Visual Workspace & Meeting Co-Pilot",
@@ -34,9 +38,19 @@ export const viewport: Viewport = {
   themeColor: "#090d16",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const hdrs = await headers();
+  const nonce = hdrs.get("x-nonce") ?? undefined;
+
   return (
-    <html lang="en" className="dark">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
+      </head>
       <body className="antialiased bg-[var(--vc-bg)] text-[var(--vc-text)] overscroll-none">
         <a
           href="#main-content"

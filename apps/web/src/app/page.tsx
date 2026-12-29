@@ -30,6 +30,8 @@ import {
   type CompanyProfile,
   type TemplateId,
 } from "../canvas/templates";
+import { ThemeToggle } from "../components/ThemeToggle";
+import { AccountMenuButton } from "../components/auth/AccountMenuButton";
 import { useModeStore } from "../stores/useModeStore";
 
 interface RecentRoom {
@@ -180,12 +182,8 @@ export default function HomePage() {
             <Link href="/dashboard" className="px-2.5 py-1.5 text-slate-300 hover:text-white">
               Dashboard
             </Link>
-            <Link
-              href="/login"
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200 hover:text-white"
-            >
-              Login
-            </Link>
+            <ThemeToggle />
+            <AccountMenuButton />
             <Link
               href="/signup"
               className="rounded-lg bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-sky-400"

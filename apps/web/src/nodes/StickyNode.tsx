@@ -26,11 +26,12 @@ export function StickyNode({ node, onPatch, readOnly = false }: StickyNodeProps)
         readOnly={readOnly}
         disabled={readOnly}
         aria-label={`Sticky note text: ${node.title || "Untitled"}`}
+        data-wheel-trap="true"
         onChange={(e) => {
           if (!readOnly) onPatch(node.id, { text: e.target.value });
         }}
         placeholder="Write a quick note..."
-        className={`flex-1 w-full resize-none bg-transparent p-3.5 leading-relaxed text-slate-900 placeholder:text-slate-800/45 outline-none font-medium disabled:cursor-default ${FONT_CLASS[size]}`}
+        className={`flex-1 w-full resize-none bg-transparent p-3.5 leading-relaxed text-slate-900 placeholder:text-slate-800/45 outline-none font-medium disabled:cursor-default overflow-y-auto overscroll-contain ${FONT_CLASS[size]}`}
       />
       <div className="flex items-center justify-between px-3 py-1 border-t border-black/10 text-[10px] text-slate-900/65">
         <span>{words} words</span>

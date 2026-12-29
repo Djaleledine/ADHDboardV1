@@ -130,8 +130,8 @@ describe("Automatic mobile redirect middleware & auth route guards", () => {
     }
   });
 
-  it("protects /dashboard, /settings/*, and /m/boards when vc_session cookie is absent", () => {
-    for (const path of ["/dashboard", "/settings", "/settings/billing", "/m/boards?view=all"]) {
+  it("protects /dashboard and /settings/* when vc_session cookie is absent while keeping /m/boards local-first", () => {
+    for (const path of ["/dashboard", "/settings", "/settings/billing"]) {
       const req = new NextRequest(`https://app.velocanvas.eu${path}`, {
         headers: { "user-agent": DESKTOP_UA },
       });
@@ -141,6 +141,12 @@ describe("Automatic mobile redirect middleware & auth route guards", () => {
       expect(loc.pathname).toBe("/login");
       expect(loc.searchParams.get("redirectTo")).toBe(path);
     }
+
+    // /m/boards is local-first (IndexedDB + offline rooms) and must not hard-redirect guests
+    const mobileBoardsGuest = new NextRequest("https://app.velocanvas.eu/m/boards?view=all", {
+      headers: { "user-agent": IPHONE_UA },
+    });
+    expect(middleware(mobileBoardsGuest).headers.get("location")).toBeNull();
 
     const authed = new NextRequest("https://app.velocanvas.eu/dashboard", {
       headers: {

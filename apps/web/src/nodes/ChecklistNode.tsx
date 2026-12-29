@@ -61,22 +61,22 @@ export function ChecklistNode({
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-950/80 text-slate-100">
+    <div className="flex flex-col h-full bg-[var(--vc-surface)] text-[var(--vc-text)]">
       {/* Spacious Progress Header */}
-      <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-slate-900/50 space-y-2">
+      <div className="px-3.5 py-2.5 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] space-y-2">
         <div className="flex items-center justify-between text-[11px]">
-          <span className="font-medium text-slate-300">
+          <span className="font-medium text-[var(--vc-text)]">
             {doneCount} of {totalCount} done
           </span>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-emerald-400 font-semibold">{pct}%</span>
+            <span className="font-mono text-[var(--vc-success)] font-semibold">{pct}%</span>
             {doneCount > 0 && !readOnly && (
               <button
                 type="button"
                 onClick={clearCompleted}
                 aria-label="Clear completed checklist items"
                 title="Clear completed items"
-                className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] hover:bg-rose-500/20 text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)]"
               >
                 <Trash2 className="w-2.5 h-2.5" />
                 Clear
@@ -90,7 +90,7 @@ export function ChecklistNode({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label={`${node.title || "Checklist"} completion`}
-          className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden"
+          className="h-1.5 w-full rounded-full bg-[var(--vc-border)] overflow-hidden"
         >
           <div
             className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300"
@@ -100,9 +100,12 @@ export function ChecklistNode({
       </div>
 
       {/* Items */}
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+      <div
+        data-wheel-trap="true"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-1.5"
+      >
         {node.items.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-xs text-slate-500 italic">
+          <div className="h-full flex items-center justify-center text-xs text-[var(--vc-text-muted)] italic">
             {readOnly ? "No tasks in this list" : "Add a task below — click any task for details"}
           </div>
         ) : (
@@ -116,8 +119,8 @@ export function ChecklistNode({
                 key={item.id}
                 className={`group/item flex items-start gap-2 px-2.5 py-2 rounded-xl border transition-all ${
                   item.done
-                    ? "bg-slate-900/35 border-slate-800/50 opacity-65"
-                    : "bg-slate-900/90 border-slate-800 hover:border-sky-500/40"
+                    ? "bg-[var(--vc-surface-elevated)]/50 border-[var(--vc-border)] opacity-65"
+                    : "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] hover:border-sky-500/50"
                 }`}
               >
                 <button
@@ -129,7 +132,7 @@ export function ChecklistNode({
                   className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors disabled:opacity-60 ${
                     item.done
                       ? "bg-emerald-500 border-emerald-400 text-slate-950"
-                      : "border-slate-600 hover:border-sky-400 bg-slate-950"
+                      : "border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)] bg-[var(--vc-surface)]"
                   }`}
                 >
                   {item.done && <Check className="w-3 h-3 stroke-[3]" />}
@@ -146,17 +149,17 @@ export function ChecklistNode({
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${PRIORITY_DOT[prio]}`} />
                     <span
                       className={`text-xs leading-snug truncate ${
-                        item.done ? "line-through text-slate-500" : "text-slate-100"
+                        item.done ? "line-through text-[var(--vc-text-muted)]" : "text-[var(--vc-text)]"
                       }`}
                     >
                       {item.text}
                     </span>
                   </div>
                   {hasMeta && (
-                    <div className="flex items-center gap-2 text-[10px] text-slate-400 pl-3 flex-wrap">
+                    <div className="flex items-center gap-2 text-[10px] text-[var(--vc-text-muted)] pl-3 flex-wrap">
                       {item.dueDate && (
                         <span className="inline-flex items-center gap-0.5">
-                          <Calendar className="w-2.5 h-2.5 text-sky-400" />
+                          <Calendar className="w-2.5 h-2.5 text-[var(--vc-accent)]" />
                           {item.dueDate}
                         </span>
                       )}
@@ -167,11 +170,11 @@ export function ChecklistNode({
                         </span>
                       )}
                       {subTotal > 0 && (
-                        <span className="font-mono text-emerald-400">
+                        <span className="font-mono text-[var(--vc-success)]">
                           {subDone}/{subTotal}
                         </span>
                       )}
-                      {item.notes && <FileText className="w-2.5 h-2.5 text-slate-400" />}
+                      {item.notes && <FileText className="w-2.5 h-2.5 text-[var(--vc-text-muted)]" />}
                     </div>
                   )}
                 </button>
@@ -183,12 +186,12 @@ export function ChecklistNode({
 
       {/* Add Item Bar */}
       {!readOnly && (
-        <div className="p-2.5 border-t border-slate-800/80 bg-slate-900/60 flex items-center gap-1.5">
+        <div className="p-2.5 border-t border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] flex items-center gap-1.5">
           <select
             value={draftPriority}
             aria-label="New task priority"
             onChange={(e) => setDraftPriority(e.target.value as TaskPriority)}
-            className="bg-slate-950 border border-slate-800 rounded-lg px-1.5 py-1 text-[10px] uppercase font-bold text-slate-300 outline-none"
+            className="bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-lg px-1.5 py-1 text-[10px] uppercase font-bold text-[var(--vc-text)] outline-none"
           >
             <option value="high">High</option>
             <option value="med">Med</option>
@@ -203,7 +206,7 @@ export function ChecklistNode({
               if (e.key === "Enter") addItem();
             }}
             placeholder="Add task..."
-            className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-sky-500"
+            className="flex-1 min-w-0 bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-lg px-2.5 py-1 text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-muted)] outline-none focus:border-[var(--vc-accent)]"
           />
           <button
             type="button"

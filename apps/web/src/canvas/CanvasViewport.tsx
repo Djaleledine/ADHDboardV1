@@ -53,6 +53,12 @@ import { playOsSound } from "./sfx";
 import { FloatingSelectionToolbar } from "./FloatingSelectionToolbar";
 import { CanvasModalsHost } from "./CanvasModalsHost";
 import { handleSmartCanvasPaste } from "./clipboard-paste";
+import { useWheelIsolation } from "./useWheelIsolation";
+import {
+  renderStaticNodesCanvas2d,
+  type StaticNodeStyle,
+} from "./canvas2d-static-layer";
+import { type CloudStencil } from "./stencils/cloud-icons";
 import {
   importExcalidrawFile,
   importMarkdownFolder,
@@ -379,6 +385,8 @@ export function CanvasViewport({
   // Refs & UI modal state
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const staticLayerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const topBarRef = useRef<HTMLElement | null>(null);
   const controllerRef = useRef<CanvasEngineController | null>(null);
   const jsonImportRef = useRef<HTMLInputElement | null>(null);
   const boardImportFileRef = useRef<HTMLInputElement | null>(null);
@@ -809,6 +817,135 @@ export function CanvasViewport({
     };
   }, [showMobileMode, ready, camera, viewportSize, snapshot.nodes, spatialWorker]);
 
+  // Measure TopBar height dynamically so HUD docks/drawers always sit strictly below it
+  useEffect(() => {
+    const root = containerRef.current;
+    const header = topBarRef.current;
+    if (!root || !header) {
+      root?.style.setProperty("--vc-topbar-h", "64px");
+      return;
+    }
+
+    const updateTopBarHeight = () => {
+      const rect = header.getBoundingClientRect();
+      const topOffset = Math.max(0, rect.top);
+      const totalHeight = Math.ceil(topOffset + rect.height);
+      if (totalHeight > 0) {
+        root.style.setProperty("--vc-topbar-h", `${totalHeight}px`);
+      }
+    };
+
+    updateTopBarHeight();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateTopBarHeight);
+      return () => window.removeEventListener("resize", updateTopBarHeight);
+    }
+
+    const ro = new ResizeObserver(updateTopBarHeight);
+    ro.observe(header);
+    window.addEventListener("resize", updateTopBarHeight);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", updateTopBarHeight);
+    };
+  }, [showMobileMode, presentIdx, mode]);
+
+  // Render static unselected nodes via pure Canvas2D when visible node count > 80 or Low-Power mode is active
+  const useStaticCanvasLayer = visibleNodeIds.length > 80 || lowPower;
+  useEffect(() => {
+    const staticCanvas = staticLayerCanvasRef.current;
+    if (!staticCanvas) return;
+    const ctx = staticCanvas.getContext("2d");
+    if (!ctx) return;
+
+    const w = Math.max(1, Math.floor(viewportSize.width));
+    const h = Math.max(1, Math.floor(viewportSize.height));
+    const dpr = useModeStore.getState().getDprCap();
+    const targetW = Math.floor(w * dpr);
+    const targetH = Math.floor(h * dpr);
+    if (staticCanvas.width !== targetW) staticCanvas.width = targetW;
+    if (staticCanvas.height !== targetH) staticCanvas.height = targetH;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!useStaticCanvasLayer || showMobileMode) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.restore();
+      return;
+    }
+
+    const nodeMetaById = new Map<string, StaticNodeStyle>();
+    const nodeIdsByIndex: string[] = [];
+    const fallbackBuffer = new Float32Array(visibleNodeIds.length * 8);
+
+    visibleNodeIds.forEach((id) => {
+      const node = nodesById.get(id);
+      if (!node) return;
+      nodeIdsByIndex.push(id);
+      const isSelected = selectedIds.has(id);
+      const focusDimmed = mode === "focus" && Boolean(focusTargetNodeId) && id !== focusTargetNodeId;
+      const bodyText =
+        node.type === "sticky"
+          ? node.text
+          : node.type === "markdown"
+            ? node.markdown
+            : undefined;
+      nodeMetaById.set(id, {
+        id: node.id,
+        type: node.type,
+        title: node.title,
+        text: bodyText,
+        color: node.color,
+        selected: isSelected,
+        dimmed: focusDimmed,
+      });
+
+      const base = (nodeIdsByIndex.length - 1) * 8;
+      fallbackBuffer[base] = node.x;
+      fallbackBuffer[base + 1] = node.y;
+      fallbackBuffer[base + 2] = node.width;
+      fallbackBuffer[base + 3] = node.collapsed ? 38 : node.height;
+      fallbackBuffer[base + 4] = node.type === "frame" ? 8 : node.type === "sticky" ? 0 : 1;
+      fallbackBuffer[base + 5] = 0;
+      fallbackBuffer[base + 6] = (isSelected ? 1 : 0) | (focusDimmed ? 2 : 0);
+      fallbackBuffer[base + 7] = node.zIndex;
+    });
+
+    const trimmedFallback =
+      nodeIdsByIndex.length === visibleNodeIds.length
+        ? fallbackBuffer
+        : fallbackBuffer.subarray(0, nodeIdsByIndex.length * 8);
+
+    renderStaticNodesCanvas2d(ctx, trimmedFallback, {
+      cameraX: camera.x,
+      cameraY: camera.y,
+      zoom: camera.zoom,
+      viewportWidth: w,
+      viewportHeight: h,
+      activeEditingNodeId: selectedNodes[0]?.id ?? focusTargetNodeId ?? null,
+      nodeMetaById,
+      nodeIdsByIndex,
+      lowPower,
+      theme,
+    });
+    ctx.restore();
+  }, [
+    useStaticCanvasLayer,
+    showMobileMode,
+    visibleNodeIds,
+    nodesById,
+    selectedIds,
+    selectedNodes,
+    mode,
+    focusTargetNodeId,
+    camera,
+    viewportSize,
+    lowPower,
+    theme,
+  ]);
+
   // Batched single-RPC orthogonal connector routing in Rust/WASM
   useEffect(() => {
     if (showMobileMode || !ready) return;
@@ -1054,35 +1191,37 @@ export function CanvasViewport({
 
       if (action.kind === "image" && action.file) {
         const file = action.file;
-        const previewUrl = URL.createObjectURL(file);
         const id = `node-${crypto.randomUUID().slice(0, 8)}`;
-        const imgNode: ImageNodeData = {
-          id,
-          type: "image",
-          x: center.x - 180,
-          y: center.y - 130,
-          width: 360,
-          height: 260,
-          zIndex: maxZ + 1,
-          title: action.fileName || "Pasted Image",
-          color: "#111827",
-          tags: ["image"],
-          src: previewUrl,
-          fileName: action.fileName,
-          caption: "",
-          markers: [],
-          createdAt: now,
-          updatedAt: now,
-        };
-        upsertNodesBatch([imgNode]);
-        selectNode(id, false);
-        showToast(`Pasted image: ${action.fileName}`, "success");
+        const fileName = action.fileName || "Pasted Image";
         void blobStore
           .putFile(file)
           .then((stored) => {
-            patchNode(id, { blobHash: stored.hash });
+            const imgNode: ImageNodeData = {
+              id,
+              type: "image",
+              x: center.x - 180,
+              y: center.y - 130,
+              width: 360,
+              height: 260,
+              zIndex: maxZ + 1,
+              title: fileName,
+              color: "#111827",
+              tags: ["image"],
+              src: "",
+              blobHash: stored.hash,
+              fileName,
+              caption: "",
+              markers: [],
+              createdAt: now,
+              updatedAt: now,
+            };
+            upsertNodesBatch([imgNode]);
+            selectNode(id, false);
+            showToast(`Pasted image: ${fileName}`, "success");
           })
-          .catch(() => undefined);
+          .catch(() => {
+            showToast("Failed to save pasted image", "info");
+          });
         return;
       }
 
@@ -1274,19 +1413,83 @@ export function CanvasViewport({
     },
   });
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 4) {
+  const handleWheelZoom = useCallback(
+    (e: WheelEvent) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
       const factor = Math.exp(-e.deltaY * 0.0016);
       setCamera((c) =>
         zoomAtPoint(c, { x: e.clientX - rect.left, y: e.clientY - rect.top }, factor)
       );
-    } else {
+    },
+    [setCamera]
+  );
+
+  const handleWheelPan = useCallback(
+    (e: WheelEvent) => {
       setCamera((c) => panByScreenDelta(c, -e.deltaX, -e.deltaY));
+    },
+    [setCamera]
+  );
+
+  useWheelIsolation({
+    containerRef,
+    enabled: !showMobileMode,
+    wheelMode: "pan",
+    onZoom: handleWheelZoom,
+    onPan: handleWheelPan,
+  });
+
+  // Right-panel mutual exclusion: opening Comments auto-closes Inspector (selection/edge)
+  const handleToggleComments = useCallback(() => {
+    setCommentsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        clearSelection();
+        setSelectedEdgeId(null);
+      }
+      return next;
+    });
+  }, [clearSelection, setSelectedEdgeId]);
+
+  // Selecting a node/edge auto-closes CommentsDrawer so right panels never overlap
+  useEffect(() => {
+    if (commentsOpen && (selectedIds.size > 0 || selectedEdgeId !== null)) {
+      setCommentsOpen(false);
     }
-  };
+  }, [commentsOpen, selectedIds, selectedEdgeId]);
+
+  const handleInsertCloudStencil = useCallback(
+    (stencil: CloudStencil) => {
+      if (readOnly) return;
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        useCameraStore.getState().camera
+      );
+      const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+      const now = Date.now();
+      const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+      const stencilNode: MarkdownNodeData = {
+        id,
+        type: "markdown",
+        x: snapEnabled ? snapToGrid(center.x - stencil.defaultWidth * 0.5) : center.x - stencil.defaultWidth * 0.5,
+        y: snapEnabled ? snapToGrid(center.y - stencil.defaultHeight * 0.5) : center.y - stencil.defaultHeight * 0.5,
+        width: stencil.defaultWidth,
+        height: stencil.defaultHeight,
+        zIndex: maxZ + 1,
+        title: stencil.name,
+        color: stencil.defaultColor,
+        tags: ["stencil", stencil.category, stencil.id],
+        markdown: `### ${stencil.name}\n\n${stencil.description}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      upsertNodesBatch([stencilNode]);
+      selectNode(id, false);
+      showToast(`Added stencil: ${stencil.name}`, "success");
+    },
+    [readOnly, viewportSize, snapshot.nodes, snapEnabled, upsertNodesBatch, selectNode, showToast]
+  );
 
   const handleCanvasContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -2233,7 +2436,7 @@ export function CanvasViewport({
         id: "open-comments",
         label: "Open Comments & @mentions",
         hint: "Threaded discussions on cards",
-        run: () => setCommentsOpen((o) => !o),
+        run: handleToggleComments,
       },
       {
         id: "new-window",
@@ -2335,6 +2538,7 @@ export function CanvasViewport({
       readOnly,
       handleBringEveryoneToMe,
       handleToggleWorkshopTimer,
+      handleToggleComments,
       mode,
       allCueRules,
       selectCue,
@@ -2511,6 +2715,10 @@ export function CanvasViewport({
     ? nodesById.get(focusTargetNodeId)?.title ?? null
     : selectedNodes[0]?.title ?? null;
 
+  const cueStageVisible = mode === "meeting" && presentIdx === null && !showTabletShell;
+  const workshopToolkitVisible = workshopTimerOpen || workshopTimerState.running || voteModeActive;
+  const sandboxBannerVisible = (isSandboxMode || authExpired) && !readOnly && presentIdx === null;
+
   const workspaceSurface = (
     <div
       ref={containerRef}
@@ -2518,7 +2726,6 @@ export function CanvasViewport({
       data-engine-backend={workerBackend}
       data-workspace-mode={mode}
       data-low-power={lowPower ? "true" : "false"}
-      onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={() => void handlePointerUp()}
@@ -2526,7 +2733,7 @@ export function CanvasViewport({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`relative w-full h-full overflow-hidden os-canvas-bg bg-[#0b0f19] select-none ${
+      className={`vc-canvas-lock relative w-full h-full overflow-hidden os-canvas-bg select-none ${
         activeTool === "pan"
           ? "cursor-grab active:cursor-grabbing"
           : activeTool === "ink" || activeTool === "arrow"
@@ -2543,6 +2750,11 @@ export function CanvasViewport({
       />
 
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
+      <canvas
+        ref={staticLayerCanvasRef}
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full block pointer-events-none"
+      />
 
       <NodeOverlayLayer
         camera={camera}
@@ -2636,7 +2848,7 @@ export function CanvasViewport({
       {wasmError && (
         <div
           role="alert"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-100 shadow-xl"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-400 shadow-xl"
         >
           {wasmError}
         </div>
@@ -2645,14 +2857,14 @@ export function CanvasViewport({
       {autoDetectedLowPower && lowPower && !lowPowerBannerDismissed && (
         <div
           role="status"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-1.5 rounded-full bg-slate-900 border border-emerald-500/40 text-xs text-slate-100 shadow-lg"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex items-center gap-3 px-4 py-1.5 rounded-full os-popover border border-emerald-500/40 text-xs os-text-primary shadow-lg"
         >
           <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>Low-Power Mode enabled for smooth performance on this device.</span>
           <button
             type="button"
             onClick={() => setLowPower(false)}
-            className="text-sky-400 hover:underline font-semibold"
+            className="text-[var(--vc-accent)] hover:underline font-semibold"
           >
             Turn off
           </button>
@@ -2660,7 +2872,7 @@ export function CanvasViewport({
             type="button"
             aria-label="Dismiss low-power notice"
             onClick={dismissLowPowerBanner}
-            className="text-slate-400 hover:text-slate-100"
+            className="os-text-muted hover:text-[var(--vc-text)]"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -2668,7 +2880,7 @@ export function CanvasViewport({
       )}
 
       {activeTool === "arrow" && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-xs font-medium text-sky-200 pointer-events-none">
+        <div className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-1.5 rounded-full os-popover border border-[var(--vc-accent)]/50 text-xs font-medium text-[var(--vc-accent)] pointer-events-none">
           {arrowSourceNodeId
             ? "Click a target card to complete the arrow (Esc to cancel)"
             : "Arrow Tool: Click a source card, then click a target card"}
@@ -2678,6 +2890,7 @@ export function CanvasViewport({
       {presentIdx === null && mode !== "focus" && (
         <>
           <TopBar
+            headerRef={topBarRef}
             roomId={roomId}
             localUser={localUser}
             status={status}
@@ -2750,7 +2963,7 @@ export function CanvasViewport({
               setMode("focus");
             }}
             openCommentCount={openCommentCount}
-            onToggleComments={() => setCommentsOpen((o) => !o)}
+            onToggleComments={handleToggleComments}
             onOpenTimeTravel={() => setTimeTravelOpen(true)}
             onPropagateDataFlow={() => void handlePropagateDataFlow()}
             autoShapeInk={autoShapeInk}
@@ -2759,7 +2972,7 @@ export function CanvasViewport({
             onToggleStylusOnlyInk={() => setStylusOnlyInk((v) => !v)}
             onCopyViewOnlyLink={() => setShareOpen(true)}
             theme={theme}
-            onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+            onToggleTheme={() => setTheme(theme === "light" ? "dark" : "light")}
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled(!soundEnabled)}
             level={gamification?.level ?? 1}
@@ -2774,6 +2987,7 @@ export function CanvasViewport({
             onInkColorChange={setInkColor}
             snapToGridEnabled={snapEnabled}
             onToggleSnapToGrid={() => setSnapEnabled((s) => !s)}
+            onInsertCloudStencil={handleInsertCloudStencil}
             readOnly={readOnly}
             primaryTools={companyProfile.primaryTools}
           />
@@ -2859,38 +3073,40 @@ export function CanvasViewport({
 
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="fixed bottom-4 right-[206px] z-30 hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/75 text-[11px] font-mono text-slate-400 shadow-lg"
+            className="fixed bottom-3 right-3 z-[var(--vc-z-hud)] hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl os-glass border text-[11px] font-mono os-text-muted shadow-lg"
           >
-            <span className="inline-flex items-center gap-1 text-sky-300" title="Spatial & Layout Engine">
+            <span className="inline-flex items-center gap-1 text-[var(--vc-accent)]" title="Spatial & Layout Engine">
               <Cpu className="w-3 h-3" />
               Rust/WASM
             </span>
-            <span className="text-slate-600">·</span>
+            <span className="opacity-45">·</span>
             <span>
               {visibleNodeIds.length}/{snapshot.nodes.length}
             </span>
-            <span className="text-slate-600">·</span>
+            <span className="opacity-45">·</span>
             <span>{Math.round(camera.zoom * 100)}%</span>
-            <span className="text-slate-600">·</span>
+            <span className="opacity-45">·</span>
             <span className={frameTimeMs <= 16.6 ? "text-emerald-400" : "text-amber-400"}>
               {frameTimeMs.toFixed(1)}ms
             </span>
           </div>
 
-          <Minimap
-            nodes={snapshot.nodes}
-            peers={peers}
-            camera={camera}
-            viewportWidth={viewportSize.width}
-            viewportHeight={viewportSize.height}
-            onNavigate={(wx, wy) => {
-              setCamera((c) => ({
-                ...c,
-                x: wx - viewportSize.width / (2 * c.zoom),
-                y: wy - viewportSize.height / (2 * c.zoom),
-              }));
-            }}
-          />
+          {!cueStageVisible && (
+            <Minimap
+              nodes={snapshot.nodes}
+              peers={peers}
+              camera={camera}
+              viewportWidth={viewportSize.width}
+              viewportHeight={viewportSize.height}
+              onNavigate={(wx, wy) => {
+                setCamera((c) => ({
+                  ...c,
+                  x: wx - viewportSize.width / (2 * c.zoom),
+                  y: wy - viewportSize.height / (2 * c.zoom),
+                }));
+              }}
+            />
+          )}
         </>
       )}
 
@@ -2922,30 +3138,10 @@ export function CanvasViewport({
         </>
       )}
 
-      {/* Sandbox / Auth-expired banner */}
-      <SandboxBanner
-        visible={(isSandboxMode || authExpired) && !readOnly && presentIdx === null}
-        boardTitle={roomId}
-        companyTab={companySegment}
-        pendingQueuedCount={pendingQueuedCount}
-        expiredSession={authExpired}
-        getSnapshotBase64={() => {
-          const doc = crdtDoc.current;
-          return doc ? toBase64(doc.encodeStateAsUpdate()) : null;
-        }}
-        onImported={({ boardId }) => {
-          showToast("Saved board to workspace", "success");
-          window.location.href = `/room/${encodeURIComponent(boardId)}`;
-        }}
-        onRequestSignIn={() => {
-          window.location.href = "/";
-        }}
-      />
-
       {readOnly && (
         <div
           role="status"
-          className="fixed top-16 left-4 z-40 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-semibold"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-16 z-[var(--vc-z-hud)] px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-semibold"
         >
           Read-Only Viewer Access
         </div>
@@ -3086,171 +3282,201 @@ export function CanvasViewport({
         />
       )}
 
-      {presentIdx !== null && (
-        <PresentationMode
-          frames={frames}
-          currentIndex={presentIdx}
-          onChangeIndex={setPresentIdx}
-          onExit={() => setPresentIdx(null)}
-        />
-      )}
-
-      {(workshopTimerOpen || workshopTimerState.running || voteModeActive) && (
-        <aside
-          aria-label="Workshop Facilitator Toolkit"
-          onPointerDown={(e) => e.stopPropagation()}
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl os-glass backdrop-blur-xl border shadow-2xl text-xs"
+      {(sandboxBannerVisible || workshopToolkitVisible || presentIdx !== null) && (
+        <div
+          aria-label="Bottom canvas HUD dock"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex flex-col-reverse items-center gap-2 pointer-events-none max-w-[calc(100vw-2rem)] sm:max-w-[calc(100vw-28rem)]"
         >
-          <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-sky-300">
-            <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-            {formatTimerMs(workshopTimerState.remainingMs)}
-          </span>
-          {!workshopTimerState.running ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = workshopRef.current?.startTimer(120);
-                  if (next) setWorkshopTimerState(next);
-                }}
-                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
-              >
-                2m
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = workshopRef.current?.startTimer(300);
-                  if (next) setWorkshopTimerState(next);
-                }}
-                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
-              >
-                5m
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next =
-                    workshopTimerState.remainingMs > 0
-                      ? workshopRef.current?.resumeTimer()
-                      : workshopRef.current?.startTimer(300);
-                  if (next) setWorkshopTimerState(next);
-                }}
-                aria-label="Start facilitation timer"
-                className="p-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300"
-              >
-                <Play className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                const next = workshopRef.current?.pauseTimer();
-                if (next) setWorkshopTimerState(next);
-              }}
-              aria-label="Pause facilitation timer"
-              className="p-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300"
-            >
-              <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const next = workshopRef.current?.resetTimer();
-              if (next) setWorkshopTimerState(next);
+          <SandboxBanner
+            visible={sandboxBannerVisible}
+            stacked
+            boardTitle={roomId}
+            companyTab={companySegment}
+            pendingQueuedCount={pendingQueuedCount}
+            expiredSession={authExpired}
+            getSnapshotBase64={() => {
+              const doc = crdtDoc.current;
+              return doc ? toBase64(doc.encodeStateAsUpdate()) : null;
             }}
-            aria-label="Reset facilitation timer"
-            className="p-1 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white"
-          >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-
-          <div className="w-px h-4 bg-slate-700/70" />
-
-          <button
-            type="button"
-            aria-pressed={voteModeActive}
-            onClick={() => setVoteModeActive((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
-              voteModeActive ? "bg-violet-500 text-slate-950" : "bg-slate-800 hover:bg-slate-700 text-violet-300"
-            }`}
-          >
-            <Vote className="w-3 h-3" aria-hidden="true" />
-            Dot Vote ({workshopRef.current?.getRemainingVotesFor() ?? 3})
-          </button>
-          {voteModeActive && selectedNodes[0] && !voteSummary.revealed && (
-            <button
-              type="button"
-              onClick={() => {
-                const targetId = selectedNodes[0]?.id;
-                if (!targetId || !workshopRef.current) return;
-                const res = workshopRef.current.castVote(targetId);
-                if (res.ok) {
-                  setVoteSummary(workshopRef.current.getVoteSummary());
-                  showToast("Cast anonymous dot vote", "success");
-                } else {
-                  showToast(res.reason === "vote_limit_reached" ? "No votes remaining" : "Voting closed", "info");
-                }
-              }}
-              className="px-2 py-0.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px] font-semibold"
-            >
-              +1 Vote
-            </button>
-          )}
-          {voteModeActive && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  const summary = workshopRef.current?.revealVotes();
-                  if (summary) setVoteSummary(summary);
-                }}
-                className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px]"
-              >
-                Reveal ({voteSummary.totalVotes})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  workshopRef.current?.resetVotes();
-                  setVoteSummary({
-                    revealed: false,
-                    totalVotes: 0,
-                    votesPerParticipantLimit: 3,
-                    countsByNodeId: {},
-                    votersByNodeId: {},
-                  });
-                }}
-                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
-              >
-                Reset
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={handleBringEveryoneToMe}
-            aria-label="Bring everyone to my viewport"
-            title="Bring Everyone to Me"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px]"
-          >
-            <Users className="w-3 h-3" aria-hidden="true" />
-            Bring All
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setWorkshopTimerOpen(false);
-              setVoteModeActive(false);
+            onImported={({ boardId }) => {
+              showToast("Saved board to workspace", "success");
+              window.location.href = `/room/${encodeURIComponent(boardId)}`;
             }}
-            aria-label="Close facilitator toolkit"
-            className="p-1 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </aside>
+            onRequestSignIn={() => {
+              window.location.href = "/";
+            }}
+          />
+
+          {presentIdx !== null && (
+            <PresentationMode
+              frames={frames}
+              currentIndex={presentIdx}
+              stacked
+              onChangeIndex={setPresentIdx}
+              onExit={() => setPresentIdx(null)}
+            />
+          )}
+
+          {workshopToolkitVisible && (
+            <aside
+              aria-label="Workshop Facilitator Toolkit"
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-2xl os-glass backdrop-blur-xl border shadow-2xl text-xs"
+            >
+              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--vc-accent)]">
+                <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                {formatTimerMs(workshopTimerState.remainingMs)}
+              </span>
+              {!workshopTimerState.running ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = workshopRef.current?.startTimer(120);
+                      if (next) setWorkshopTimerState(next);
+                    }}
+                    className="px-2 py-0.5 rounded-lg os-surface-btn border text-[11px]"
+                  >
+                    2m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = workshopRef.current?.startTimer(300);
+                      if (next) setWorkshopTimerState(next);
+                    }}
+                    className="px-2 py-0.5 rounded-lg os-surface-btn border text-[11px]"
+                  >
+                    5m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next =
+                        workshopTimerState.remainingMs > 0
+                          ? workshopRef.current?.resumeTimer()
+                          : workshopRef.current?.startTimer(300);
+                      if (next) setWorkshopTimerState(next);
+                    }}
+                    aria-label="Start facilitation timer"
+                    className="p-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400"
+                  >
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = workshopRef.current?.pauseTimer();
+                    if (next) setWorkshopTimerState(next);
+                  }}
+                  aria-label="Pause facilitation timer"
+                  className="p-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400"
+                >
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = workshopRef.current?.resetTimer();
+                  if (next) setWorkshopTimerState(next);
+                }}
+                aria-label="Reset facilitation timer"
+                className="p-1 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <div className="w-px h-4 os-divider" />
+
+              <button
+                type="button"
+                aria-pressed={voteModeActive}
+                onClick={() => setVoteModeActive((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+                  voteModeActive
+                    ? "bg-violet-500 text-slate-950"
+                    : "os-surface-btn border text-violet-400"
+                }`}
+              >
+                <Vote className="w-3 h-3" aria-hidden="true" />
+                Dot Vote ({workshopRef.current?.getRemainingVotesFor() ?? 3})
+              </button>
+              {voteModeActive && selectedNodes[0] && !voteSummary.revealed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = selectedNodes[0]?.id;
+                    if (!targetId || !workshopRef.current) return;
+                    const res = workshopRef.current.castVote(targetId);
+                    if (res.ok) {
+                      setVoteSummary(workshopRef.current.getVoteSummary());
+                      showToast("Cast anonymous dot vote", "success");
+                    } else {
+                      showToast(res.reason === "vote_limit_reached" ? "No votes remaining" : "Voting closed", "info");
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-[var(--vc-accent)] text-[11px] font-semibold"
+                >
+                  +1 Vote
+                </button>
+              )}
+              {voteModeActive && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summary = workshopRef.current?.revealVotes();
+                      if (summary) setVoteSummary(summary);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 text-[11px]"
+                  >
+                    Reveal ({voteSummary.totalVotes})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      workshopRef.current?.resetVotes();
+                      setVoteSummary({
+                        revealed: false,
+                        totalVotes: 0,
+                        votesPerParticipantLimit: 3,
+                        countsByNodeId: {},
+                        votersByNodeId: {},
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-lg os-surface-btn border text-[11px]"
+                  >
+                    Reset
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleBringEveryoneToMe}
+                aria-label="Bring everyone to my viewport"
+                title="Bring Everyone to Me"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 text-[11px]"
+              >
+                <Users className="w-3 h-3" aria-hidden="true" />
+                Bring All
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkshopTimerOpen(false);
+                  setVoteModeActive(false);
+                }}
+                aria-label="Close facilitator toolkit"
+                className="p-1 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </aside>
+          )}
+        </div>
       )}
 
       <CanvasModalsHost
@@ -3276,8 +3502,8 @@ export function CanvasViewport({
                 onClick={() => setImportFormat(fmt)}
                 className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold capitalize ${
                   importFormat === fmt
-                    ? "bg-sky-500 text-slate-950 border-sky-400"
-                    : "bg-slate-900/70 border-slate-700 text-slate-300 hover:text-white"
+                    ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] border-[var(--vc-accent)]"
+                    : "os-surface-btn"
                 }`}
               >
                 {fmt}
@@ -3286,7 +3512,7 @@ export function CanvasViewport({
             <button
               type="button"
               onClick={() => boardImportFileRef.current?.click()}
-              className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold"
+              className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold"
             >
               <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
               Upload Files
@@ -3303,20 +3529,21 @@ export function CanvasViewport({
           <label className="block">
             <span className="sr-only">Paste Miro JSON, Excalidraw JSON, Mermaid diagram, or Markdown</span>
             <textarea
+              data-wheel-trap="true"
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               rows={8}
               placeholder={"flowchart LR\n  A[Idea] --> B[Plan]\n  B --> C[Ship]"}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950/80 p-3 font-mono text-[11px] text-slate-100 outline-none focus:border-sky-400"
+              className="w-full rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3 font-mono text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)] overscroll-contain"
             />
           </label>
           {importError && (
-            <p role="alert" className="text-rose-300 font-medium">
+            <p role="alert" className="text-rose-400 font-medium">
               {importError}
             </p>
           )}
           {importWarnings.length > 0 && (
-            <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5">
+            <ul className="list-disc pl-4 text-amber-400 space-y-0.5">
               {importWarnings.slice(0, 5).map((w, idx) => (
                 <li key={idx}>{w}</li>
               ))}
@@ -3326,7 +3553,7 @@ export function CanvasViewport({
             <button
               type="button"
               onClick={() => setImportModalOpen(false)}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium"
+              className="px-3 py-1.5 rounded-lg os-surface-btn border font-medium"
             >
               Cancel
             </button>
@@ -3334,7 +3561,7 @@ export function CanvasViewport({
               type="button"
               disabled={readOnly || !importText.trim()}
               onClick={handleApplyBoardImport}
-              className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-semibold"
+              className="px-3.5 py-1.5 rounded-lg bg-[var(--vc-accent)] hover:opacity-90 disabled:opacity-40 text-[var(--vc-accent-contrast)] font-semibold"
             >
               Import to Board
             </button>

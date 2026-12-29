@@ -69,12 +69,22 @@ export function AuthCard({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
 
   const m = getMessages(locale);
   const safeRedirect =
     redirectTo.startsWith("/") && !redirectTo.startsWith("//")
       ? redirectTo
       : "/dashboard";
+  const localWorkspaceHref = safeRedirect.startsWith("/m/")
+    ? "/m/room/sandbox-local"
+    : "/room/team-workspace";
+
+  function markLoggedInHint() {
+    if (typeof document !== "undefined") {
+      document.cookie = "vc_logged_in=1; Path=/; SameSite=Lax";
+    }
+  }
 
   function handleLocaleChange(next: AppLocale) {
     setLocale(next);
@@ -85,14 +95,15 @@ export function AuthCard({
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setServiceUnavailable(false);
 
     if (mode === "signup") {
       if (password.length < 12) {
-        setError("Password must be at least 12 characters long.");
+        setError(m.auth.passwordTooShort);
         return;
       }
       if (!acceptTos) {
-        setError("Please accept the Terms of Service and Privacy Policy to continue.");
+        setError(m.auth.acceptTosRequired);
         return;
       }
     }
@@ -111,14 +122,19 @@ export function AuthCard({
         body: JSON.stringify(body),
       });
       const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (res.status === 503) {
+        setServiceUnavailable(true);
+        return;
+      }
       if (!res.ok) {
         setError(data.message || m.auth.invalidCredentials);
         return;
       }
+      markLoggedInHint();
       router.push(safeRedirect);
       router.refresh();
     } catch {
-      setError("Network error. Please try again.");
+      setError(m.auth.networkError);
     } finally {
       setLoading(false);
     }
@@ -128,6 +144,7 @@ export function AuthCard({
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setServiceUnavailable(false);
     setLoading(true);
     try {
       const res = await fetch("/api/auth/magic-link", {
@@ -136,15 +153,17 @@ export function AuthCard({
         body: JSON.stringify({ email, redirectTo: safeRedirect, locale }),
       });
       const data = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) {
-        setError(data.message || "Could not send sign-in link.");
+      if (res.status === 503) {
+        setServiceUnavailable(true);
         return;
       }
-      setNotice(
-        data.message || "If that email is eligible, a single-use sign-in link has been sent."
-      );
+      if (!res.ok) {
+        setError(data.message || m.auth.magicLinkFailed);
+        return;
+      }
+      setNotice(data.message || m.auth.magicLinkSent);
     } catch {
-      setError("Network error. Please try again.");
+      setError(m.auth.networkError);
     } finally {
       setLoading(false);
     }
@@ -153,8 +172,9 @@ export function AuthCard({
   async function handlePasskeyLogin() {
     setError(null);
     setNotice(null);
+    setServiceUnavailable(false);
     if (typeof window === "undefined" || !("credentials" in navigator)) {
-      setError("Passkeys are not supported in this browser.");
+      setError(m.auth.passkeyUnsupported);
       return;
     }
 
@@ -165,8 +185,12 @@ export function AuthCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(email.trim() ? { email: email.trim() } : {}),
       });
+      if (optsRes.status === 503) {
+        setServiceUnavailable(true);
+        return;
+      }
       if (!optsRes.ok) {
-        setError("Could not start Passkey sign-in.");
+        setError(m.auth.passkeyStartFailed);
         return;
       }
       const opts = (await optsRes.json()) as {
@@ -192,7 +216,7 @@ export function AuthCard({
       })) as PublicKeyCredential | null;
 
       if (!assertion) {
-        setError("Passkey authentication was canceled.");
+        setError(m.auth.passkeyCanceled);
         return;
       }
       const response = assertion.response as AuthenticatorAssertionResponse;
@@ -212,14 +236,19 @@ export function AuthCard({
         }),
       });
       const data = (await verifyRes.json().catch(() => ({}))) as { message?: string };
-      if (!verifyRes.ok) {
-        setError(data.message || "Passkey sign-in failed.");
+      if (verifyRes.status === 503) {
+        setServiceUnavailable(true);
         return;
       }
+      if (!verifyRes.ok) {
+        setError(data.message || m.auth.passkeyFailed);
+        return;
+      }
+      markLoggedInHint();
       router.push(safeRedirect);
       router.refresh();
     } catch {
-      setError("Passkey sign-in could not be completed.");
+      setError(m.auth.passkeyError);
     } finally {
       setLoading(false);
     }
@@ -267,9 +296,9 @@ export function AuthCard({
 
         <label className="inline-flex items-center gap-1.5 text-xs">
           <Globe className="h-3.5 w-3.5" style={{ color: "var(--vc-text-muted)" }} aria-hidden="true" />
-          <span className="sr-only">Language</span>
+          <span className="sr-only">{m.auth.languageLabel}</span>
           <select
-            aria-label="Language"
+            aria-label={m.auth.languageLabel}
             value={locale}
             onChange={(e) => handleLocaleChange(e.target.value as AppLocale)}
             className="rounded-md border px-2 py-1 text-xs focus:outline-none focus:ring-2"
@@ -291,7 +320,7 @@ export function AuthCard({
       {mode === "login" && (
         <div
           role="tablist"
-          aria-label="Sign-in method"
+          aria-label={m.auth.signInMethodLabel}
           className="mb-5 grid grid-cols-2 rounded-lg border p-1 text-xs font-medium"
           style={{
             backgroundColor: "var(--vc-surface-elevated)",
@@ -313,7 +342,7 @@ export function AuthCard({
                 : { color: "var(--vc-text-muted)" }
             }
           >
-            Email &amp; Password
+            {m.auth.emailPasswordTab}
           </button>
           <button
             type="button"
@@ -332,6 +361,31 @@ export function AuthCard({
           >
             {m.auth.magicLinkButton}
           </button>
+        </div>
+      )}
+
+      {serviceUnavailable && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 rounded-xl border p-3.5 text-sm space-y-3"
+          style={{
+            borderColor: "var(--vc-warning)",
+            backgroundColor: "color-mix(in srgb, var(--vc-warning) 12%, transparent)",
+            color: "var(--vc-text)",
+          }}
+        >
+          <p className="text-xs leading-relaxed">{m.auth.serviceUnavailableNotice}</p>
+          <Link
+            href={localWorkspaceHref}
+            className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg px-3.5 py-2 text-xs font-semibold transition hover:opacity-90"
+            style={{
+              backgroundColor: "var(--vc-accent)",
+              color: "var(--vc-accent-contrast)",
+            }}
+          >
+            {m.auth.continueLocalWorkspace}
+          </Link>
         </div>
       )}
 
@@ -470,11 +524,11 @@ export function AuthCard({
               <span style={{ color: "var(--vc-text-muted)" }}>
                 {m.auth.acceptTosLabel}{" "}
                 <Link href="/legal/terms" className="underline" style={{ color: "var(--vc-accent)" }}>
-                  ToS
+                  {m.auth.tosShort}
                 </Link>{" "}
                 ·{" "}
                 <Link href="/legal/privacy" className="underline" style={{ color: "var(--vc-accent)" }}>
-                  Privacy
+                  {m.auth.privacyShort}
                 </Link>
               </span>
             </label>
@@ -534,7 +588,7 @@ export function AuthCard({
 
       <div className="my-5 flex items-center gap-3 text-xs" style={{ color: "var(--vc-text-muted)" }}>
         <div className="h-px flex-1" style={{ backgroundColor: "var(--vc-border)" }} />
-        <span>or continue with</span>
+        <span>{m.auth.orContinueWith}</span>
         <div className="h-px flex-1" style={{ backgroundColor: "var(--vc-border)" }} />
       </div>
 
@@ -579,7 +633,7 @@ export function AuthCard({
       <p className="mt-6 text-center text-xs" style={{ color: "var(--vc-text-muted)" }}>
         {mode === "signup" ? (
           <>
-            Already have an account?{" "}
+            {m.auth.alreadyHaveAccount}{" "}
             <Link
               href={`/login?redirectTo=${encodeURIComponent(safeRedirect)}`}
               className="font-semibold underline"
@@ -590,7 +644,7 @@ export function AuthCard({
           </>
         ) : (
           <>
-            New to VeloCanvas?{" "}
+            {m.auth.newToApp}{" "}
             <Link
               href={`/signup?redirectTo=${encodeURIComponent(safeRedirect)}`}
               className="font-semibold underline"

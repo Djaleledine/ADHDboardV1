@@ -17,8 +17,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { BootProgressOverlay, type BootStage } from "@/components/BootProgressOverlay";
 import { PairMobileModal } from "@/components/companion/PairMobileModal";
 import { SandboxImportBanner } from "@/components/dashboard/SandboxImportBanner";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface OrgSummary {
   id: string;
@@ -56,6 +58,9 @@ export default function DashboardPage() {
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
   const [boards, setBoards] = useState<BoardSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [bootStage, setBootStage] = useState<BootStage>("storage");
+  const [bootProgress, setBootProgress] = useState(20);
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -68,17 +73,36 @@ export default function DashboardPage() {
 
   const loadBoardsAndWorkspaces = useCallback(async (orgId?: string) => {
     setLoading(true);
+    setBootStage("storage");
+    setBootProgress(25);
+    setServiceUnavailable(false);
     setError(null);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8_000);
+
     try {
-      const orgRes = await fetch("/api/orgs");
+      const orgRes = await fetch("/api/orgs", { signal: controller.signal });
       if (orgRes.status === 401) {
+        setBootStage("ready");
+        setBootProgress(100);
         router.push("/login?redirectTo=%2Fdashboard");
+        return;
+      }
+      if (orgRes.status === 503) {
+        setServiceUnavailable(true);
+        setBootStage("ready");
+        setBootProgress(100);
         return;
       }
       if (!orgRes.ok) {
         setError("Could not load organizations.");
+        setBootStage("ready");
+        setBootProgress(100);
         return;
       }
+      setBootStage("sync");
+      setBootProgress(55);
       const orgData = (await orgRes.json()) as { organizations?: OrgSummary[] };
       const orgList = orgData.organizations ?? [];
       setOrgs(orgList);
@@ -86,7 +110,8 @@ export default function DashboardPage() {
       setSelectedOrgId(activeOrgId);
 
       const wsRes = await fetch(
-        activeOrgId ? `/api/workspaces?orgId=${encodeURIComponent(activeOrgId)}` : "/api/workspaces"
+        activeOrgId ? `/api/workspaces?orgId=${encodeURIComponent(activeOrgId)}` : "/api/workspaces",
+        { signal: controller.signal }
       );
       const wsData = wsRes.ok
         ? ((await wsRes.json()) as { workspaces?: WorkspaceSummary[] })
@@ -96,14 +121,25 @@ export default function DashboardPage() {
       const activeWsId = wsList[0]?.id ?? "";
       setSelectedWorkspaceId(activeWsId);
 
-      const boardsRes = await fetch("/api/boards");
+      setBootProgress(82);
+      const boardsRes = await fetch("/api/boards", { signal: controller.signal });
       if (boardsRes.ok) {
         const bData = (await boardsRes.json()) as { boards?: BoardSummary[] };
         setBoards(bData.boards ?? []);
       }
-    } catch {
-      setError("Network error while loading your workspace.");
+      setBootProgress(100);
+      setBootStage("ready");
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === "AbortError";
+      setError(
+        aborted
+          ? "Dashboard request timed out after 8 seconds. Retry or open an offline sandbox."
+          : "Network error while loading your workspace."
+      );
+      setBootStage("ready");
+      setBootProgress(100);
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   }, [router]);
@@ -253,6 +289,7 @@ export default function DashboardPage() {
               <Settings className="h-3.5 w-3.5" aria-hidden="true" />
               Settings
             </Link>
+            <ThemeToggle />
             <button
               type="button"
               onClick={() => void handleSignOut()}
@@ -348,6 +385,58 @@ export default function DashboardPage() {
                 {ws.name}
               </button>
             ))}
+          </div>
+        )}
+
+        {serviceUnavailable && (
+          <div
+            role="status"
+            className="mb-6 rounded-2xl border p-5 text-sm space-y-3"
+            style={{
+              backgroundColor: "var(--vc-surface)",
+              borderColor: "var(--vc-warning)",
+            }}
+          >
+            <div className="space-y-1">
+              <h2 className="text-base font-bold">Cloud workspace backend unavailable (503)</h2>
+              <p className="text-xs" style={{ color: "var(--vc-text-muted)" }}>
+                Database storage is not configured in this environment. You can still launch an instant local-first sandbox board, pair your phone with Direct Live Room Sync, or explore the interactive demo.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/room/sandbox-local"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-4 text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--vc-accent)",
+                  color: "var(--vc-accent-contrast)",
+                }}
+              >
+                Open Local Sandbox
+              </Link>
+              <Link
+                href="/demo"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 text-xs font-medium"
+                style={{
+                  backgroundColor: "var(--vc-surface-elevated)",
+                  borderColor: "var(--vc-border)",
+                }}
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                Watch Demo
+              </Link>
+              <button
+                type="button"
+                onClick={() => void loadBoardsAndWorkspaces(selectedOrgId)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-4 text-xs font-medium"
+                style={{
+                  backgroundColor: "var(--vc-surface-elevated)",
+                  borderColor: "var(--vc-border)",
+                }}
+              >
+                Retry
+              </button>
+            </div>
           </div>
         )}
 
@@ -590,7 +679,21 @@ export default function DashboardPage() {
       <PairMobileModal
         open={pairOpen}
         boardId={visibleBoards[0]?.id}
+        roomId={visibleBoards[0]?.roomId}
         onClose={() => setPairOpen(false)}
+      />
+
+      <BootProgressOverlay
+        stage={bootStage}
+        progress={bootProgress}
+        error={error}
+        onContinueOffline={() => {
+          setBootStage("ready");
+          setBootProgress(100);
+          setLoading(false);
+          router.push("/room/sandbox-local");
+        }}
+        onRetry={() => void loadBoardsAndWorkspaces(selectedOrgId)}
       />
     </div>
   );

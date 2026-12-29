@@ -45,7 +45,7 @@ export interface RenderFrameParams {
   pointerWorld: Point2D | null;
   animTimeSec?: number;
   snapGuides?: SnapGuideLine[];
-  theme?: "dark" | "light";
+  theme?: "dark" | "light" | "amoled";
   renderBuffer?: Float32Array;
   lowPower?: boolean;
   dimmedPredicate?: ((nodeId: string) => boolean) | null;
@@ -100,7 +100,7 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // 1. Background
-  ctx.fillStyle = theme === "light" ? "#f4f6fa" : "#0b0f19";
+  ctx.fillStyle = theme === "light" ? "#f4f6fa" : theme === "amoled" ? "#000000" : "#0b0f19";
   ctx.fillRect(0, 0, width, height);
 
   // 2. Adaptive Infinite Dot Grid
@@ -307,7 +307,7 @@ function drawInfiniteGrid(
   width: number,
   height: number,
   camera: CameraState,
-  theme: "dark" | "light" = "dark"
+  theme: "dark" | "light" | "amoled" = "dark"
 ): void {
   let step = 32;
   while (step * camera.zoom < 18) step *= 2;

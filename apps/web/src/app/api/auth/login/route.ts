@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { isValidRole, type OrgRole } from "@velocanvas/db";
+import { DEFAULT_SESSION_TTL_SEC } from "@/lib/auth/jwt";
 import { consumeDummyPasswordCheck, verifyPassword } from "@/lib/auth/password";
-import { authErrorResponse, issueSessionForUser } from "@/lib/auth/session";
+import {
+  appendSessionCookies,
+  authErrorResponse,
+  isRequestSecure,
+  issueSessionForUser,
+} from "@/lib/auth/session";
 import { getDbClient } from "@/lib/db";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 
@@ -148,6 +154,10 @@ export async function POST(req: Request): Promise<Response> {
       req,
     });
 
+    const headers = new Headers();
+    headers.set("Cache-Control", "no-store");
+    appendSessionCookies(headers, session.token, DEFAULT_SESSION_TTL_SEC, isRequestSecure(req));
+
     return Response.json(
       {
         ok: true,
@@ -163,10 +173,7 @@ export async function POST(req: Request): Promise<Response> {
       },
       {
         status: 200,
-        headers: {
-          "Set-Cookie": session.cookie,
-          "Cache-Control": "no-store",
-        },
+        headers,
       }
     );
   } catch (err) {

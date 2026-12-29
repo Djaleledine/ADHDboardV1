@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, ShieldCheck } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { AccountMenuButton } from "@/components/auth/AccountMenuButton";
 
 interface OrgOption {
   id: string;
@@ -145,13 +147,8 @@ export default function PricingPage() {
             <Link href="/dashboard" style={{ color: "var(--vc-text-muted)" }}>
               Dashboard
             </Link>
-            <Link
-              href="/login"
-              className="rounded-lg border px-3 py-1.5"
-              style={{ borderColor: "var(--vc-border)" }}
-            >
-              Sign in
-            </Link>
+            <ThemeToggle />
+            <AccountMenuButton compact />
           </div>
         </div>
       </header>

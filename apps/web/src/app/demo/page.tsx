@@ -22,6 +22,7 @@ import {
 import { ScenarioSelectorBar } from "@/demo/ScenarioSelectorBar";
 import { SimulatedPeersOverlay } from "@/demo/SimulatedPeersOverlay";
 import { TabChaosCollapseIntro } from "@/demo/TabChaosCollapseIntro";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import type { DemoCardSeed, DemoDirectorState, DemoScenarioId } from "@/demo/types";
 
 function InteractiveDemoCanvas() {
@@ -169,12 +170,13 @@ function InteractiveDemoCanvas() {
             </p>
           </div>
 
-          <div className="max-w-md">
+          <div className="flex max-w-md items-start gap-2">
             <CompetitorCalloutPill
               label={state.currentAct.contrastPill.label}
               vsCompetitors={state.currentAct.contrastPill.vsCompetitors}
               detail={state.currentAct.contrastPill.detail}
             />
+            <ThemeToggle />
           </div>
         </div>
 

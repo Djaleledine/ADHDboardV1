@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { DEFAULT_SESSION_TTL_SEC } from "@/lib/auth/jwt";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/auth/password";
 import {
+  appendSessionCookies,
   authErrorResponse,
   ensurePersonalWorkspaceForUser,
+  isRequestSecure,
   issueSessionForUser,
 } from "@/lib/auth/session";
 import { getDbClient } from "@/lib/db";
@@ -152,6 +155,10 @@ export async function POST(req: Request): Promise<Response> {
       tags: ["auth", "welcome"],
     }).catch(() => undefined);
 
+    const headers = new Headers();
+    headers.set("Cache-Control", "no-store");
+    appendSessionCookies(headers, session.token, DEFAULT_SESSION_TTL_SEC, isRequestSecure(req));
+
     return Response.json(
       {
         ok: true,
@@ -167,10 +174,7 @@ export async function POST(req: Request): Promise<Response> {
       },
       {
         status: 201,
-        headers: {
-          "Set-Cookie": session.cookie,
-          "Cache-Control": "no-store",
-        },
+        headers,
       }
     );
   } catch (err) {

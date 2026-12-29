@@ -6,8 +6,10 @@ import {
   type OidcProfile,
   type OidcProvider,
 } from "@/lib/auth/oidc";
+import { DEFAULT_SESSION_TTL_SEC } from "@/lib/auth/jwt";
 import { sanitizeRelativeRedirect } from "@/lib/auth/magic-link";
 import {
+  appendSessionCookies,
   authErrorResponse,
   ensurePersonalWorkspaceForUser,
   isRequestSecure,
@@ -412,7 +414,7 @@ export async function GET(
     headers.set("Location", destination);
     headers.set("Cache-Control", "no-store");
     headers.append("Set-Cookie", clearOidcCookie(secure));
-    headers.append("Set-Cookie", session.cookie);
+    appendSessionCookies(headers, session.token, DEFAULT_SESSION_TTL_SEC, secure);
     return new Response(null, { status: 302, headers });
   } catch (err) {
     return authErrorResponse(err);

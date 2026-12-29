@@ -9,11 +9,19 @@ body {
   padding: 0;
   background: var(--vc-bg);
   color: var(--vc-text);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: none;
   transition:
     background-color var(--vc-motion-duration-slow) var(--vc-motion-ease-standard),
     color var(--vc-motion-duration-slow) var(--vc-motion-ease-standard);
+}
+
+/* Lock viewport overflow strictly on active infinite-canvas routes */
+html:has(.vc-canvas-lock),
+body:has(.vc-canvas-lock) {
+  overflow: hidden;
+  height: 100dvh;
 }
 
 /* Allow natural vertical scrolling on the Workspace Hub landing page */

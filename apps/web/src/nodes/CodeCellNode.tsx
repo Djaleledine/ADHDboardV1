@@ -27,8 +27,8 @@ export interface CodeToken {
   kind: "plain" | "comment" | "string" | "number" | "keyword" | "literal" | "property" | "arrow";
 }
 
-const DEFAULT_TIMEOUT_MS = 1000;
-const PARENT_GUARD_GRACE_MS = 150;
+const DEFAULT_TIMEOUT_MS = 1500;
+const SANDBOX_RUNNER_URL = "/sandbox/code-runner.html";
 
 const JS_TS_KEYWORDS = new Set([
   "async",
@@ -329,9 +329,9 @@ export function buildSandboxSrcDoc(
 }
 
 /**
- * Executes JavaScript strictly inside a dedicated Blob Web Worker nested within
- * a dynamically created opaque-origin `<iframe sandbox="allow-scripts">` with a
- * hard timeout terminating the worker and tearing down the frame.
+ * Executes JavaScript strictly inside an opaque-origin `<iframe sandbox="allow-scripts">`
+ * loading the isolated static runner `/sandbox/code-runner.html` via `postMessage`,
+ * enforcing a hard timeout (default 1500ms) that tears down the frame.
  */
 export function runCodeInSandboxedIframe(
   code: string,
@@ -359,7 +359,16 @@ export function runCodeInSandboxedIframe(
     iframe.style.pointerEvents = "none";
 
     let settled = false;
+    let dispatched = false;
     let timer: number | undefined;
+
+    const dispatch = () => {
+      if (settled || dispatched) return;
+      const win = iframe.contentWindow;
+      if (!win) return;
+      dispatched = true;
+      win.postMessage({ type: "vc-run-code", runId, code }, "*");
+    };
 
     const cleanup = () => {
       if (timer !== undefined) {
@@ -383,8 +392,18 @@ export function runCodeInSandboxedIframe(
       if (event.source !== iframe.contentWindow || event.origin !== "null") {
         return;
       }
-      const data = event.data as { runId?: unknown; output?: unknown } | null;
-      if (!data || typeof data !== "object" || data.runId !== runId) {
+      const data = event.data as { type?: unknown; runId?: unknown; output?: unknown } | null;
+      if (!data || typeof data !== "object") {
+        return;
+      }
+      if (data.type === "vc-runner-ready") {
+        dispatch();
+        return;
+      }
+      if (data.runId !== runId) {
+        return;
+      }
+      if (data.type !== undefined && data.type !== "vc-run-result") {
         return;
       }
       finish(typeof data.output === "string" ? data.output : String(data.output ?? ""));
@@ -393,9 +412,10 @@ export function runCodeInSandboxedIframe(
     window.addEventListener("message", onMessage);
     timer = window.setTimeout(() => {
       finish(`Error: Execution timed out (${effectiveTimeout}ms limit)`);
-    }, effectiveTimeout + PARENT_GUARD_GRACE_MS);
+    }, effectiveTimeout);
 
-    iframe.srcdoc = buildSandboxSrcDoc(code, runId, effectiveTimeout);
+    iframe.addEventListener("load", dispatch);
+    iframe.src = SANDBOX_RUNNER_URL;
     document.body.appendChild(iframe);
   });
 }
@@ -523,18 +543,35 @@ export function CodeCellNode({
 }: CodeCellNodeProps) {
   const [copied, setCopied] = useState(false);
   const [running, setRunning] = useState(false);
-  const [sandboxRun, setSandboxRun] = useState<{ runId: string; srcDoc: string } | null>(null);
+  const [sandboxRun, setSandboxRun] = useState<{ runId: string; code: string } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const highlightRef = useRef<HTMLPreElement | null>(null);
   const timeoutRef = useRef<number | null>(null);
+  const dispatchedRunIdRef = useRef<string | null>(null);
 
   const language = node.language as string;
   const canExecute = Boolean(allowCodeExecution || allowExecution) && !readOnly;
   const tokens = useMemo(() => tokenizeCode(node.code, language), [node.code, language]);
 
-  useEffect(() => {
+  const dispatchSandboxRun = () => {
     if (!sandboxRun) return;
-    const { runId } = sandboxRun;
+    if (dispatchedRunIdRef.current === sandboxRun.runId) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    dispatchedRunIdRef.current = sandboxRun.runId;
+    win.postMessage(
+      { type: "vc-run-code", runId: sandboxRun.runId, code: sandboxRun.code },
+      "*"
+    );
+  };
+
+  useEffect(() => {
+    if (!sandboxRun) {
+      dispatchedRunIdRef.current = null;
+      return;
+    }
+    const { runId, code } = sandboxRun;
+    dispatchedRunIdRef.current = null;
 
     const clearTimer = () => {
       if (timeoutRef.current !== null) {
@@ -548,8 +585,21 @@ export function CodeCellNode({
       if (!iframe || event.source !== iframe.contentWindow || event.origin !== "null") {
         return;
       }
-      const data = event.data as { runId?: unknown; output?: unknown } | null;
-      if (!data || typeof data !== "object" || data.runId !== runId) {
+      const data = event.data as { type?: unknown; runId?: unknown; output?: unknown } | null;
+      if (!data || typeof data !== "object") {
+        return;
+      }
+      if (data.type === "vc-runner-ready") {
+        if (dispatchedRunIdRef.current !== runId) {
+          dispatchedRunIdRef.current = runId;
+          iframe.contentWindow?.postMessage({ type: "vc-run-code", runId, code }, "*");
+        }
+        return;
+      }
+      if (data.runId !== runId) {
+        return;
+      }
+      if (data.type !== undefined && data.type !== "vc-run-result") {
         return;
       }
       clearTimer();
@@ -566,7 +616,7 @@ export function CodeCellNode({
       onPatch(node.id, {
         lastOutput: `Error: Execution timed out (${DEFAULT_TIMEOUT_MS}ms limit)`,
       });
-    }, DEFAULT_TIMEOUT_MS + PARENT_GUARD_GRACE_MS);
+    }, DEFAULT_TIMEOUT_MS);
 
     return () => {
       clearTimer();
@@ -578,7 +628,7 @@ export function CodeCellNode({
     if (!canExecute || running) return;
     if (language !== "javascript") {
       onPatch(node.id, {
-        lastOutput: `[${language}] Static snippet saved (sandboxed worker runner supports JavaScript only).`,
+        lastOutput: `[${language}] Static snippet saved (sandboxed runner supports JavaScript only).`,
       });
       return;
     }
@@ -587,7 +637,7 @@ export function CodeCellNode({
         ? crypto.randomUUID()
         : `run-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     setRunning(true);
-    setSandboxRun({ runId, srcDoc: buildSandboxSrcDoc(node.code, runId, DEFAULT_TIMEOUT_MS) });
+    setSandboxRun({ runId, code: node.code });
   };
 
   const copyCode = async () => {
@@ -633,7 +683,7 @@ export function CodeCellNode({
             className="hidden sm:inline-flex items-center gap-1 text-[10px] font-sans text-slate-400"
             title={
               canExecute
-                ? "Sandboxed opaque-origin iframe + terminable Web Worker (1000ms limit)"
+                ? `Sandboxed opaque-origin iframe (${DEFAULT_TIMEOUT_MS}ms limit)`
                 : "Static snippet mode (execution disabled)"
             }
           >
@@ -668,7 +718,7 @@ export function CodeCellNode({
               type="button"
               onClick={runCode}
               disabled={running}
-              aria-label="Run JavaScript in sandboxed worker"
+              aria-label="Run JavaScript in sandboxed runner"
               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-sans font-semibold text-white"
             >
               <Play className="w-3 h-3" />
@@ -692,8 +742,9 @@ export function CodeCellNode({
           <pre
             ref={highlightRef}
             aria-hidden={!readOnly}
+            data-wheel-trap={readOnly ? "true" : undefined}
             className={`absolute inset-0 m-0 p-3 text-xs leading-relaxed whitespace-pre-wrap break-words pointer-events-none overflow-hidden ${
-              readOnly ? "overflow-auto pointer-events-auto" : ""
+              readOnly ? "overflow-auto overscroll-contain pointer-events-auto" : ""
             }`}
           >
             {node.code ? (
@@ -712,12 +763,13 @@ export function CodeCellNode({
             <textarea
               value={node.code}
               aria-label="Code snippet editor"
+              data-wheel-trap="true"
               onChange={(e) => onPatch(node.id, { code: e.target.value })}
               onScroll={syncScroll}
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
-              className="relative z-10 h-full w-full resize-none bg-transparent p-3 text-xs leading-relaxed text-transparent caret-slate-100 selection:bg-sky-500/35 outline-none whitespace-pre-wrap break-words"
+              className="relative z-10 h-full w-full resize-none overscroll-contain bg-transparent p-3 text-xs leading-relaxed text-transparent caret-slate-100 selection:bg-sky-500/35 outline-none whitespace-pre-wrap break-words"
               placeholder="// Write snippet here..."
             />
           )}
@@ -730,7 +782,8 @@ export function CodeCellNode({
           title="Sandboxed code runner"
           aria-hidden="true"
           sandbox="allow-scripts"
-          srcDoc={sandboxRun.srcDoc}
+          src={SANDBOX_RUNNER_URL}
+          onLoad={dispatchSandboxRun}
           className="hidden"
         />
       )}
@@ -738,7 +791,8 @@ export function CodeCellNode({
       {node.lastOutput && (
         <pre
           aria-label="Code output"
-          className="max-h-24 overflow-y-auto border-t border-slate-800 bg-slate-950 px-3 py-2 text-[11px] text-sky-300 whitespace-pre-wrap"
+          data-wheel-trap="true"
+          className="max-h-24 overflow-y-auto overscroll-contain border-t border-slate-800 bg-slate-950 px-3 py-2 text-[11px] text-sky-300 whitespace-pre-wrap"
         >
           {node.lastOutput}
         </pre>

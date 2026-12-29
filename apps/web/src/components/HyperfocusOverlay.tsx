@@ -137,15 +137,16 @@ export function HyperfocusOverlay({
     <div
       role="region"
       aria-label="Focus mode controls"
-      className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2 rounded-2xl border border-violet-500/40 bg-slate-950/95 backdrop-blur-xl shadow-2xl text-slate-100 max-w-[95vw] flex-wrap justify-center"
+      onPointerDown={(e) => e.stopPropagation()}
+      className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex items-center gap-2.5 px-4 py-2 rounded-2xl border border-violet-500/40 os-popover backdrop-blur-xl shadow-2xl os-text-primary max-w-[95vw] flex-wrap justify-center"
     >
       <div className="flex items-center gap-2">
         <Brain className="w-4 h-4 text-violet-400" aria-hidden="true" />
-        <span className="text-xs font-bold text-violet-300">FOCUS</span>
+        <span className="text-xs font-bold text-violet-400">FOCUS</span>
       </div>
 
       <span
-        className="text-xs text-slate-300 max-w-[180px] truncate border-l border-slate-800 pl-2.5"
+        className="text-xs os-text-muted max-w-[180px] truncate border-l border-[var(--vc-border)] pl-2.5"
         title={focusTitle ?? "Single-task mode"}
       >
         {focusTitle ?? "Select a card to lock focus"}
@@ -157,7 +158,7 @@ export function HyperfocusOverlay({
           onClick={onCenterTarget}
           aria-label="Center camera on focused card"
           title="Center on focused card"
-          className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300"
+          className="p-1 rounded-lg os-surface-btn text-[var(--vc-accent)]"
         >
           <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -172,8 +173,8 @@ export function HyperfocusOverlay({
           title={locked ? "Unlock to switch focus card" : "Lock on selected card"}
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
             locked
-              ? "bg-violet-500/25 text-violet-200 border border-violet-400/40"
-              : "bg-slate-800 hover:bg-slate-700 text-slate-300"
+              ? "bg-violet-500/25 text-violet-400 border border-violet-400/40"
+              : "os-surface-btn os-text-muted"
           }`}
         >
           {locked ? (
@@ -185,11 +186,11 @@ export function HyperfocusOverlay({
         </button>
       )}
 
-      <div className="flex items-center gap-1.5 border-l border-slate-800 pl-2.5">
+      <div className="flex items-center gap-1.5 border-l border-[var(--vc-border)] pl-2.5">
         <span
           aria-live={completedBanner ? "assertive" : "off"}
           className={`font-mono text-sm font-bold ${
-            completedBanner ? "text-amber-300" : "text-emerald-400"
+            completedBanner ? "text-amber-400" : "text-emerald-400"
           }`}
         >
           {completedBanner ? "00:00 Done!" : `${mins}:${secs}`}
@@ -206,7 +207,7 @@ export function HyperfocusOverlay({
             setRunning((r) => !r);
           }}
           title={running ? "Pause sprint" : "Resume sprint"}
-          className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
+          className="p-1 rounded-lg os-surface-btn os-text-primary"
         >
           {running ? (
             <Pause className="w-3.5 h-3.5" aria-hidden="true" />
@@ -219,7 +220,7 @@ export function HyperfocusOverlay({
           aria-label="Reset 25 minute timer"
           onClick={handleReset}
           title="Reset 25m timer"
-          className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+          className="p-1 rounded-lg os-surface-btn os-text-muted"
         >
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -229,14 +230,14 @@ export function HyperfocusOverlay({
       <div
         role="group"
         aria-label="Focus soundscape"
-        className="flex items-center gap-1 border-l border-slate-800 pl-2.5"
+        className="flex items-center gap-1 border-l border-[var(--vc-border)] pl-2.5"
       >
         {soundMode === "off" ? (
-          <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+          <VolumeX className="w-3.5 h-3.5 os-text-muted shrink-0" aria-hidden="true" />
         ) : (
-          <Volume2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+          <Volume2 className="w-3.5 h-3.5 text-[var(--vc-accent)] shrink-0" aria-hidden="true" />
         )}
-        <div className="flex items-center gap-0.5 rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+        <div className="flex items-center gap-0.5 rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] p-0.5">
           {SOUNDSCAPE_OPTIONS.map((opt) => (
             <button
               key={opt.id}
@@ -245,8 +246,8 @@ export function HyperfocusOverlay({
               onClick={() => handleSelectSound(opt.id)}
               className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
                 soundMode === opt.id
-                  ? "bg-sky-500/25 text-sky-200 border border-sky-400/40"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  ? "bg-sky-500/25 text-[var(--vc-accent)] border border-[var(--vc-accent)]/40"
+                  : "os-text-muted hover:text-[var(--vc-text)] border border-transparent"
               }`}
             >
               {opt.label}
@@ -275,8 +276,8 @@ export function HyperfocusOverlay({
           onClick={() => onToggleXpHud(!xpHudEnabled)}
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
             xpHudEnabled
-              ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
-              : "bg-slate-800/80 border-slate-700 text-slate-400 hover:text-white"
+              ? "bg-amber-500/20 border-amber-400/50 text-amber-400"
+              : "os-surface-btn os-text-muted hover:text-[var(--vc-text)]"
           }`}
         >
           <Trophy className="w-3 h-3" aria-hidden="true" />
@@ -288,7 +289,7 @@ export function HyperfocusOverlay({
         type="button"
         onClick={onExit}
         aria-label="Exit Focus Mode"
-        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-xs font-semibold"
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-400 text-xs font-semibold"
       >
         <X className="w-3.5 h-3.5" aria-hidden="true" />
         Exit

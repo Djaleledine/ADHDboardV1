@@ -5,9 +5,17 @@ export type { CompanySegment };
 
 export type WorkspaceMode = "corporate" | "focus" | "meeting";
 
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = "dark" | "light" | "amoled";
 
 export const PREFS_STORAGE_KEY = "velocanvas_prefs";
+export const THEME_STORAGE_KEY = "velocanvas_theme";
+
+const VALID_THEMES = new Set<string>(["dark", "light", "amoled"]);
+const THEME_META_COLOR: Record<ThemeMode, string> = {
+  dark: "#090d16",
+  light: "#f8fafc",
+  amoled: "#000000",
+};
 
 const MODE_ORDER: readonly WorkspaceMode[] = ["corporate", "focus", "meeting"];
 const VALID_MODES = new Set<string>(MODE_ORDER);
@@ -53,39 +61,86 @@ function applyLowPowerClass(enabled: boolean): void {
   document.documentElement.classList.toggle("low-power", enabled);
 }
 
-function applyThemeClass(theme: ThemeMode): void {
+export function applyThemeClass(theme: ThemeMode): void {
   if (typeof document === "undefined" || !document.documentElement) return;
-  document.documentElement.classList.remove("dark", "light");
-  document.documentElement.classList.add(theme);
+  const root = document.documentElement;
+  root.classList.remove("dark", "light", "amoled");
+  if (theme === "light") {
+    root.classList.add("light");
+  } else if (theme === "amoled") {
+    root.classList.add("dark", "amoled");
+  } else {
+    root.classList.add("dark");
+  }
+  const metaColor = THEME_META_COLOR[theme];
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head?.appendChild(meta);
+  }
+  meta.content = metaColor;
+}
+
+export function readInitialTheme(): ThemeMode {
+  if (typeof window === "undefined") return "dark";
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored && VALID_THEMES.has(stored)) {
+      return stored as ThemeMode;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  if (typeof document !== "undefined" && document.documentElement) {
+    const cls = document.documentElement.classList;
+    if (cls.contains("amoled")) return "amoled";
+    if (cls.contains("light")) return "light";
+  }
+  return "dark";
+}
+
+function writePersistedTheme(theme: ThemeMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }
 
 function readPersistedPrefs(): PersistedPrefs {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
     const prefs: PersistedPrefs = {};
-    if (typeof parsed.mode === "string" && VALID_MODES.has(parsed.mode)) {
-      prefs.mode = parsed.mode as WorkspaceMode;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof parsed.mode === "string" && VALID_MODES.has(parsed.mode)) {
+        prefs.mode = parsed.mode as WorkspaceMode;
+      }
+      if (typeof parsed.companySegment === "string" && VALID_SEGMENTS.has(parsed.companySegment)) {
+        prefs.companySegment = parsed.companySegment as CompanySegment;
+      }
+      if (typeof parsed.lowPower === "boolean") {
+        prefs.lowPower = parsed.lowPower;
+      }
+      if (typeof parsed.lowPowerBannerDismissed === "boolean") {
+        prefs.lowPowerBannerDismissed = parsed.lowPowerBannerDismissed;
+      }
+      if (typeof parsed.xpHudEnabled === "boolean") {
+        prefs.xpHudEnabled = parsed.xpHudEnabled;
+      }
+      if (typeof parsed.soundEnabled === "boolean") {
+        prefs.soundEnabled = parsed.soundEnabled;
+      }
+      if (typeof parsed.theme === "string" && VALID_THEMES.has(parsed.theme)) {
+        prefs.theme = parsed.theme as ThemeMode;
+      }
     }
-    if (typeof parsed.companySegment === "string" && VALID_SEGMENTS.has(parsed.companySegment)) {
-      prefs.companySegment = parsed.companySegment as CompanySegment;
-    }
-    if (typeof parsed.lowPower === "boolean") {
-      prefs.lowPower = parsed.lowPower;
-    }
-    if (typeof parsed.lowPowerBannerDismissed === "boolean") {
-      prefs.lowPowerBannerDismissed = parsed.lowPowerBannerDismissed;
-    }
-    if (typeof parsed.xpHudEnabled === "boolean") {
-      prefs.xpHudEnabled = parsed.xpHudEnabled;
-    }
-    if (typeof parsed.soundEnabled === "boolean") {
-      prefs.soundEnabled = parsed.soundEnabled;
-    }
-    if (parsed.theme === "dark" || parsed.theme === "light") {
-      prefs.theme = parsed.theme;
+    const dedicatedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (dedicatedTheme && VALID_THEMES.has(dedicatedTheme)) {
+      prefs.theme = dedicatedTheme as ThemeMode;
     }
     return prefs;
   } catch {
@@ -234,6 +289,7 @@ export const useModeStore = create<ModeStoreState>((set, get) => ({
 
   setTheme: (theme) => {
     applyThemeClass(theme);
+    writePersistedTheme(theme);
     set({ theme });
     writePersistedPrefs(get());
   },
@@ -241,9 +297,10 @@ export const useModeStore = create<ModeStoreState>((set, get) => ({
   hydratePrefs: () => {
     const prefs = readPersistedPrefs();
     const current = get();
-    const nextTheme = prefs.theme ?? current.theme;
+    const nextTheme = prefs.theme ?? readInitialTheme();
     const nextLowPower = prefs.lowPower ?? current.lowPower;
     applyThemeClass(nextTheme);
+    writePersistedTheme(nextTheme);
     applyLowPowerClass(nextLowPower);
     set({
       mode: prefs.mode ?? current.mode,

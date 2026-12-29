@@ -1,12 +1,11 @@
-const STATIC_CACHE_NAME = "velocanvas-v3-static";
-const MEDIA_CACHE_NAME = "velocanvas-v3-media";
+const STATIC_CACHE_NAME = "velocanvas-v4-static";
+const MEDIA_CACHE_NAME = "velocanvas-v4-media";
 const ACTIVE_CACHES = new Set([STATIC_CACHE_NAME, MEDIA_CACHE_NAME]);
-const MAX_STATIC_ENTRIES = 100;
+const MAX_STATIC_ENTRIES = 120;
 const MAX_MEDIA_ENTRIES = 60;
 
-// Guaranteed shell assets (must succeed during install)
+// Guaranteed non-HTML shell assets (must succeed during install)
 const CORE_ASSETS = [
-  "/",
   "/manifest.json",
   "/m/manifest.webmanifest",
   "/icons/icon-192.png",
@@ -15,13 +14,21 @@ const CORE_ASSETS = [
   "/icons/icon-512.svg",
 ];
 
-// Best-effort mobile shell, WASM, and PDF worker assets (may be auth-gated or absent in dev)
+// Best-effort offline fallback, WASM, PDF worker, and sandbox runner assets
 const OPTIONAL_PRECACHE_ASSETS = [
-  "/m",
   "/m/offline",
   "/wasm/canvas_core.js",
   "/wasm/canvas_core_bg.wasm",
   "/pdfjs/pdf.worker.min.mjs",
+  "/sandbox/code-runner.html",
+];
+
+const IMMUTABLE_PREFIXES = [
+  "/_next/static/",
+  "/wasm/",
+  "/pdfjs/",
+  "/icons/",
+  "/sandbox/",
 ];
 
 const SENSITIVE_QUERY_PARAMS = ["token", "share", "ticket", "pass", "code"];
@@ -42,6 +49,10 @@ function isSensitiveRequest(url) {
   return false;
 }
 
+function isImmutableAsset(url) {
+  return IMMUTABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
+}
+
 function isMediaAsset(url) {
   if (url.pathname.startsWith("/icons/")) return false;
   const lower = url.pathname.toLowerCase();
@@ -50,6 +61,11 @@ function isMediaAsset(url) {
 
 function stripQueryKey(url) {
   return `${url.origin}${url.pathname}`;
+}
+
+function isHtmlResponse(res) {
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  return ct.includes("text/html");
 }
 
 async function trimCache(cache, maxEntries) {
@@ -109,37 +125,37 @@ self.addEventListener("fetch", (event) => {
   if (isSensitiveRequest(url)) return;
 
   const cacheKey = stripQueryKey(url);
-  const isMobileNav = url.pathname === "/m" || url.pathname.startsWith("/m/");
 
-  // Network-first for HTML navigations so rooms stay fresh; fall back cleanly offline
+  // Never cache dynamic nonced HTML navigations: network-first, falling back ONLY to /m/offline.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === "basic") {
-            const copy = res.clone();
-            event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
-          }
-          return res;
-        })
-        .catch(() =>
-          caches.open(STATIC_CACHE_NAME).then(async (cache) => {
-            const exact = await cache.match(cacheKey);
-            if (exact) return exact;
-            if (isMobileNav) {
-              const mobileOffline = await cache.match("/m/offline");
-              if (mobileOffline) return mobileOffline;
-              const mobileShell = await cache.match("/m");
-              if (mobileShell) return mobileShell;
-            }
-            const rootFallback = await cache.match("/");
-            if (rootFallback) return rootFallback;
-            return new Response("Offline", {
-              status: 503,
-              headers: { "Content-Type": "text/plain; charset=utf-8" },
-            });
-          }),
-        ),
+      fetch(req).catch(() =>
+        caches.open(STATIC_CACHE_NAME).then(async (cache) => {
+          const offlineFallback = await cache.match("/m/offline");
+          if (offlineFallback) return offlineFallback;
+          return new Response("Offline", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        }),
+      ),
+    );
+    return;
+  }
+
+  // Immutable cache-first for /_next/static/*, /wasm/*, /pdfjs/*, /icons/*, /sandbox/*
+  if (isImmutableAsset(url)) {
+    event.respondWith(
+      caches.open(STATIC_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res && res.status === 200 && res.type === "basic") {
+          const copy = res.clone();
+          event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
+        }
+        return res;
+      }),
     );
     return;
   }
@@ -165,13 +181,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets (JS, CSS, WASM, PDF worker, icons)
+  // Stale-while-revalidate for other non-HTML static assets (manifests, etc.)
   event.respondWith(
     caches.open(STATIC_CACHE_NAME).then((cache) =>
       cache.match(cacheKey).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
-            if (res && res.status === 200 && res.type === "basic") {
+            if (res && res.status === 200 && res.type === "basic" && !isHtmlResponse(res)) {
               const copy = res.clone();
               event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
             }

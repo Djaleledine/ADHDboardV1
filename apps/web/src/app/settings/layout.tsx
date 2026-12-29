@@ -12,6 +12,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const SETTINGS_NAV = [
   { href: "/settings", label: "Profile & Sessions", icon: User },
@@ -43,13 +44,16 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             </Link>
             <h1 className="text-base font-bold">Settings</h1>
           </div>
-          <span
-            className="hidden items-center gap-1.5 text-xs font-medium sm:inline-flex"
-            style={{ color: "var(--vc-success)" }}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            EU Hosted (`fra1` / `ams`)
-          </span>
+          <div className="flex items-center gap-3">
+            <span
+              className="hidden items-center gap-1.5 text-xs font-medium sm:inline-flex"
+              style={{ color: "var(--vc-success)" }}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              EU Hosted (`fra1` / `ams`)
+            </span>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 

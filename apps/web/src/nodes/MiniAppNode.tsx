@@ -54,12 +54,13 @@ export function MiniAppNode({
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-950/90 text-slate-100">
+    <div className="flex flex-col h-full bg-[var(--vc-surface)] text-[var(--vc-text)]">
       {/* Mini-App Switcher */}
       <div
         role="tablist"
         aria-label="Mini-app utilities"
-        className="flex items-center gap-1 px-2 py-1.5 border-b border-slate-800/80 bg-slate-900/70 overflow-x-auto"
+        data-wheel-trap="true"
+        className="flex items-center gap-1 px-2 py-1 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] overflow-x-auto overscroll-contain shrink-0"
       >
         {APP_TABS.map(({ id, label, icon: Icon }) => {
           const active = node.appKind === id;
@@ -74,8 +75,8 @@ export function MiniAppNode({
               onClick={() => switchApp(id)}
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-all disabled:opacity-60 ${
                 active
-                  ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+                  ? "bg-sky-500/20 text-[var(--vc-accent)] border border-sky-500/40"
+                  : "text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)]"
               }`}
             >
               <Icon className="w-3 h-3" />
@@ -86,7 +87,10 @@ export function MiniAppNode({
       </div>
 
       {/* Active Mini-App Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3">
+      <div
+        data-wheel-trap="true"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5"
+      >
         {node.appKind === "calculator" && (
           <CalculatorApp
             state={safeState}
@@ -97,7 +101,7 @@ export function MiniAppNode({
         )}
         {node.appKind === "workflow" && (
           <div className="flex flex-col items-center justify-center h-full text-center gap-3 p-3">
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-xs text-[var(--vc-text-muted)] leading-relaxed">
               The simulated workflow runner has been retired. Use real Rust/WASM Data-Flow edges,
               Checklists, or Kanban cards instead, or switch this card to a live utility:
             </p>
@@ -108,7 +112,7 @@ export function MiniAppNode({
                     key={id}
                     type="button"
                     onClick={() => switchApp(id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700 text-xs"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--vc-surface-elevated)] hover:bg-sky-500/20 hover:text-[var(--vc-accent)] border border-[var(--vc-border)] text-xs text-[var(--vc-text)]"
                   >
                     <Icon className="w-3.5 h-3.5" />
                     {label}
@@ -202,8 +206,8 @@ function CalculatorApp({
   ];
 
   return (
-    <div className="flex flex-col h-full gap-2.5">
-      <div className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-right">
+    <div className="flex flex-col h-full min-h-0 gap-2">
+      <div className="rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] px-3 py-1.5 text-right shrink-0">
         <input
           type="text"
           value={expr}
@@ -215,22 +219,22 @@ function CalculatorApp({
             if (e.key === "Enter") void press("=");
           }}
           placeholder="0"
-          className="w-full bg-transparent text-right text-xs font-mono text-slate-400 outline-none disabled:opacity-60"
+          className="w-full bg-transparent text-right text-xs font-mono text-[var(--vc-text-muted)] outline-none disabled:opacity-60"
         />
         <div
           aria-live="polite"
-          className="text-xl font-mono font-bold text-white truncate mt-0.5"
+          className="text-lg font-mono font-bold text-[var(--vc-text)] truncate mt-0.5 leading-tight"
         >
           {evaluating ? "..." : result}
         </div>
         {evalError && (
-          <div role="alert" className="text-[10px] text-rose-400 mt-0.5 truncate">
+          <div role="alert" className="text-[10px] text-[var(--vc-danger)] mt-0.5 truncate">
             {evalError}
           </div>
         )}
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-4 grid-rows-5 gap-1.5 flex-1 min-h-0">
         {keys.map((k) => {
           const isOp = ["/", "*", "-", "+"].includes(k);
           const isEq = k === "=";
@@ -242,14 +246,14 @@ function CalculatorApp({
               disabled={readOnly || evaluating}
               aria-label={k === "C" ? "Clear" : k === "⌫" ? "Backspace" : k === "=" ? "Evaluate" : k}
               onClick={() => void press(k)}
-              className={`py-2 rounded-lg text-xs font-mono font-semibold transition-all active:scale-95 disabled:opacity-50 ${
+              className={`min-h-[32px] py-1.5 rounded-lg text-xs font-mono font-semibold transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center ${
                 isEq
                   ? "bg-sky-500 hover:bg-sky-400 text-slate-950"
                   : isOp
-                    ? "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30"
+                    ? "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-400 border border-indigo-500/30"
                     : isClear
-                      ? "bg-rose-500/15 hover:bg-rose-500/25 text-rose-300"
-                      : "bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-800"
+                      ? "bg-rose-500/15 hover:bg-rose-500/25 text-[var(--vc-danger)]"
+                      : "bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] text-[var(--vc-text)] border border-[var(--vc-border)]"
               }`}
             >
               {k}
@@ -259,9 +263,12 @@ function CalculatorApp({
       </div>
 
       {history.length > 0 && (
-        <div className="pt-1 border-t border-slate-800/80 space-y-0.5">
+        <div
+          data-wheel-trap="true"
+          className="pt-1 border-t border-[var(--vc-border)] space-y-0.5 max-h-12 overflow-y-auto overscroll-contain shrink-0"
+        >
           {history.slice(0, 3).map((h, i) => (
-            <div key={i} className="text-[10px] font-mono text-slate-500 truncate text-right">
+            <div key={i} className="text-[10px] font-mono text-[var(--vc-text-muted)] truncate text-right">
               {h}
             </div>
           ))}
@@ -332,18 +339,18 @@ function FocusTimerApp({
             disabled={readOnly}
             aria-label={`Set timer to ${p.mins} minutes`}
             onClick={() => setPreset(p.mins)}
-            className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono text-slate-300 disabled:opacity-50"
+            className="px-2.5 py-1 rounded-lg bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] text-[11px] font-mono text-[var(--vc-text)] disabled:opacity-50"
           >
             {p.label}
           </button>
         ))}
       </div>
 
-      <div aria-live="off" className="text-4xl font-mono font-bold tracking-wider text-white">
+      <div aria-live="off" className="text-4xl font-mono font-bold tracking-wider text-[var(--vc-text)]">
         {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
       </div>
 
-      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+      <div className="w-full h-1.5 rounded-full bg-[var(--vc-border)] overflow-hidden">
         <div
           className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-500"
           style={{ width: `${pct}%` }}
@@ -367,12 +374,12 @@ function FocusTimerApp({
             setRunning(false);
             setRemaining(durationSec);
           }}
-          className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300"
+          className="p-2 rounded-xl bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] text-[var(--vc-text)]"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
       </div>
-      <span className="text-[11px] text-slate-400">Sessions completed: {sessions}</span>
+      <span className="text-[11px] text-[var(--vc-text-muted)]">Sessions completed: {sessions}</span>
     </div>
   );
 }
@@ -425,8 +432,8 @@ function UnitConverterApp({
             onClick={() => onChange({ category: c })}
             className={`py-1 rounded-lg text-[10px] uppercase font-bold border disabled:opacity-60 ${
               category === c
-                ? "bg-sky-500/20 border-sky-400 text-sky-300"
-                : "bg-slate-900 border-slate-800 text-slate-400"
+                ? "bg-sky-500/20 border-sky-400 text-[var(--vc-accent)]"
+                : "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] text-[var(--vc-text-muted)]"
             }`}
           >
             {c}
@@ -440,16 +447,16 @@ function UnitConverterApp({
         disabled={readOnly}
         aria-label="Value to convert"
         onChange={(e) => onChange({ value: e.target.value })}
-        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono text-white outline-none focus:border-sky-400 disabled:opacity-60"
+        className="w-full bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] rounded-xl px-3 py-2 text-sm font-mono text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)] disabled:opacity-60"
       />
       <div className="space-y-1.5">
         {(conversions[category] ?? conversions.length!).map((row) => (
           <div
             key={row.label}
-            className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-xs"
+            className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-xs"
           >
-            <span className="text-slate-400">{row.label}</span>
-            <span className="font-mono font-semibold text-emerald-300">{row.value}</span>
+            <span className="text-[var(--vc-text-muted)]">{row.label}</span>
+            <span className="font-mono font-semibold text-[var(--vc-success)]">{row.value}</span>
           </div>
         ))}
       </div>
@@ -473,15 +480,15 @@ function CounterApp({
 
   return (
     <div className="flex flex-col items-center justify-center h-full gap-3">
-      <div aria-live="polite" className="text-4xl font-mono font-bold text-white">
+      <div aria-live="polite" className="text-4xl font-mono font-bold text-[var(--vc-text)]">
         {count}
       </div>
       <div className="w-full space-y-1">
-        <div className="flex justify-between text-[11px] text-slate-400">
+        <div className="flex justify-between text-[11px] text-[var(--vc-text-muted)]">
           <span>Goal: {target}</span>
-          <span className="text-emerald-400 font-mono">{pct}%</span>
+          <span className="text-[var(--vc-success)] font-mono">{pct}%</span>
         </div>
-        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+        <div className="h-2 rounded-full bg-[var(--vc-border)] overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-violet-400 to-emerald-400 transition-all duration-300"
             style={{ width: `${pct}%` }}
@@ -494,7 +501,7 @@ function CounterApp({
           disabled={readOnly}
           aria-label="Decrement counter"
           onClick={() => onChange({ count: Math.max(0, count - 1) })}
-          className="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-lg font-bold disabled:opacity-50"
+          className="w-10 h-10 rounded-xl bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] text-lg font-bold text-[var(--vc-text)] disabled:opacity-50"
         >
           -
         </button>
@@ -512,7 +519,7 @@ function CounterApp({
           disabled={readOnly}
           aria-label="Reset counter"
           onClick={() => onChange({ count: 0 })}
-          className="px-2.5 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-400 disabled:opacity-50"
+          className="px-2.5 h-10 rounded-xl bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] disabled:opacity-50"
         >
           Reset
         </button>

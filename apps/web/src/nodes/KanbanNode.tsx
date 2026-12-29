@@ -112,20 +112,23 @@ export function KanbanNode({
   };
 
   return (
-    <div className="flex gap-3 h-full p-3 overflow-x-auto bg-slate-950/70">
+    <div
+      data-wheel-trap="true"
+      className="flex gap-3 h-full p-3 overflow-x-auto overscroll-contain bg-[var(--vc-surface)] text-[var(--vc-text)]"
+    >
       {node.columns.map((col, colIdx) => (
         <div
           key={col.id}
           role="group"
           aria-label={`Kanban column ${col.title}`}
-          className="flex flex-col w-52 shrink-0 rounded-xl bg-slate-900/90 border border-slate-800/90 p-2.5"
+          className="flex flex-col w-52 shrink-0 rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] p-2.5"
         >
           <div className="flex items-center justify-between gap-1 mb-2.5 px-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 truncate">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--vc-text)] truncate">
                 {col.title}
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-400">
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--vc-surface)] border border-[var(--vc-border)] text-[var(--vc-text-muted)]">
                 {col.cards.length}
               </span>
             </div>
@@ -135,14 +138,17 @@ export function KanbanNode({
                 onClick={() => removeColumn(col.id)}
                 aria-label={`Delete column ${col.title}`}
                 title="Delete column"
-                className="p-0.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+                className="p-0.5 rounded text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)] hover:bg-rose-500/10"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+          <div
+            data-wheel-trap="true"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2 pr-0.5"
+          >
             {col.cards.map((card) => {
               const subTotal = card.subtasks?.length ?? 0;
               const subDone = card.subtasks?.filter((s) => s.done).length ?? 0;
@@ -158,8 +164,8 @@ export function KanbanNode({
                   onClick={() => onInspectCard?.(node.id, col.id, card.id)}
                   className={`group/card p-2.5 rounded-lg text-xs border transition-all cursor-pointer ${
                     card.done
-                      ? "bg-slate-900/60 border-slate-800 text-slate-500"
-                      : "bg-slate-800/85 border-slate-700/60 hover:border-sky-500/50 text-slate-100"
+                      ? "bg-[var(--vc-surface)]/60 border-[var(--vc-border)] text-[var(--vc-text-muted)]"
+                      : "bg-[var(--vc-surface)] border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)] text-[var(--vc-text)]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
@@ -176,7 +182,7 @@ export function KanbanNode({
                       className={`mt-0.5 w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 transition-colors disabled:opacity-60 ${
                         card.done
                           ? "bg-emerald-500 border-emerald-400 text-slate-950"
-                          : "border-slate-500 hover:border-sky-400"
+                          : "border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)]"
                       }`}
                     >
                       {card.done && <Check className="w-2.5 h-2.5 stroke-[3]" />}
@@ -197,27 +203,27 @@ export function KanbanNode({
                   </div>
 
                   {hasMeta && (
-                    <div className="flex flex-wrap items-center gap-1.5 mt-2 pl-5 text-[10px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2 pl-5 text-[10px] text-[var(--vc-text-muted)]">
                       {card.dueDate && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-700/60">
-                          <Calendar className="w-2.5 h-2.5 text-sky-400" />
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)]">
+                          <Calendar className="w-2.5 h-2.5 text-[var(--vc-accent)]" />
                           {card.dueDate}
                         </span>
                       )}
                       {card.assignee && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-700/60">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)]">
                           <User className="w-2.5 h-2.5 text-violet-400" />
                           {card.assignee}
                         </span>
                       )}
                       {subTotal > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-700/60 text-emerald-300">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-[var(--vc-success)]">
                           <ListChecks className="w-2.5 h-2.5" />
                           {subDone}/{subTotal}
                         </span>
                       )}
                       {card.notes?.trim() && (
-                        <span title="Has notes" className="text-slate-400">
+                        <span title="Has notes" className="text-[var(--vc-text-muted)]">
                           <FileText className="w-2.5 h-2.5" />
                         </span>
                       )}
@@ -235,7 +241,7 @@ export function KanbanNode({
                             e.stopPropagation();
                             moveCard(colIdx, card.id, -1);
                           }}
-                          className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
+                          className="p-0.5 rounded hover:bg-sky-500/20 text-[var(--vc-accent)]"
                         >
                           <ArrowLeft className="w-3 h-3" />
                         </button>
@@ -248,7 +254,7 @@ export function KanbanNode({
                           e.stopPropagation();
                           moveCard(colIdx, card.id, 1);
                         }}
-                        className="p-0.5 rounded hover:bg-sky-500/20 text-sky-400"
+                        className="p-0.5 rounded hover:bg-sky-500/20 text-[var(--vc-accent)]"
                       >
                         <ArrowRight className="w-3 h-3" />
                       </button>
@@ -260,7 +266,7 @@ export function KanbanNode({
                           e.stopPropagation();
                           removeCard(col.id, card.id);
                         }}
-                        className="p-0.5 rounded hover:bg-rose-500/20 text-rose-400"
+                        className="p-0.5 rounded hover:bg-rose-500/20 text-[var(--vc-danger)]"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -282,7 +288,7 @@ export function KanbanNode({
                   if (e.key === "Enter") addCard(col.id);
                 }}
                 placeholder="Add card..."
-                className="flex-1 min-w-0 bg-slate-950 border border-slate-800 focus:border-sky-500/60 rounded-md px-2 py-1 text-[11px] text-slate-200 outline-none"
+                className="flex-1 min-w-0 bg-[var(--vc-surface)] border border-[var(--vc-border)] focus:border-[var(--vc-accent)] rounded-md px-2 py-1 text-[11px] text-[var(--vc-text)] placeholder:text-[var(--vc-text-muted)] outline-none"
               />
               <button
                 type="button"
@@ -301,7 +307,7 @@ export function KanbanNode({
       {!readOnly && (
         <div className="w-40 shrink-0">
           {addingCol ? (
-            <div className="rounded-xl bg-slate-900/90 border border-slate-700 p-2.5 space-y-2">
+            <div className="rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border-strong)] p-2.5 space-y-2">
               <input
                 autoFocus
                 type="text"
@@ -313,7 +319,7 @@ export function KanbanNode({
                   if (e.key === "Escape") setAddingCol(false);
                 }}
                 placeholder="Column name..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-md px-2 py-1 text-[11px] text-white outline-none"
+                className="w-full bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-md px-2 py-1 text-[11px] text-[var(--vc-text)] placeholder:text-[var(--vc-text-muted)] outline-none"
               />
               <div className="flex items-center gap-1.5">
                 <button
@@ -326,7 +332,7 @@ export function KanbanNode({
                 <button
                   type="button"
                   onClick={() => setAddingCol(false)}
-                  className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 text-[10px]"
+                  className="px-2 py-1 rounded-md bg-[var(--vc-surface)] border border-[var(--vc-border)] text-[var(--vc-text-muted)] text-[10px]"
                 >
                   Cancel
                 </button>
@@ -337,7 +343,7 @@ export function KanbanNode({
               type="button"
               aria-label="Add Kanban column"
               onClick={() => setAddingCol(true)}
-              className="w-full py-2.5 px-3 rounded-xl border border-dashed border-slate-700 hover:border-sky-400 text-[11px] text-slate-400 hover:text-sky-300 flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)] text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-accent)] flex items-center justify-center gap-1.5 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Column

@@ -16,6 +16,7 @@ import {
 } from "@/demo/scenarios";
 import { ScenarioSelectorBar } from "@/demo/ScenarioSelectorBar";
 import { TabChaosCollapseIntro } from "@/demo/TabChaosCollapseIntro";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import type { DemoCardSeed, DemoDirectorState, DemoScenarioId } from "@/demo/types";
 
 function MobileDemoContent() {
@@ -132,17 +133,20 @@ function MobileDemoContent() {
               Installable /m PWA · Mode: {state.mode}
             </p>
           </div>
-          <Link
-            href="/m"
-            className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg px-3 text-[11px] font-semibold"
-            style={{
-              backgroundColor: "var(--vc-accent)",
-              color: "var(--vc-accent-contrast)",
-            }}
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Install App
-          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ThemeToggle />
+            <Link
+              href="/m"
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg px-3 text-[11px] font-semibold"
+              style={{
+                backgroundColor: "var(--vc-accent)",
+                color: "var(--vc-accent-contrast)",
+              }}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Install App
+            </Link>
+          </div>
         </div>
 
         <CompetitorCalloutPill

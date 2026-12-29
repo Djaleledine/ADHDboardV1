@@ -34,6 +34,50 @@ import {
   getCompanyProfile,
   type TemplateId,
 } from "../canvas/templates";
+import { DEFAULT_CAMERA, useCameraStore } from "../stores/useCameraStore";
+
+export type BootStage = "wasm" | "storage" | "sync" | "ready";
+
+export interface BootProgressState {
+  stage: BootStage;
+  progress: number;
+  error: string | null;
+}
+
+const IDB_LOAD_TIMEOUT_MS = 4_000;
+const STARTER_CAMERA_OFFSET_X = 84;
+
+let currentBootProgress: BootProgressState = {
+  stage: "wasm",
+  progress: 15,
+  error: null,
+};
+const bootProgressListeners = new Set<() => void>();
+
+function publishBootProgress(next: BootProgressState): void {
+  if (
+    currentBootProgress.stage === next.stage &&
+    currentBootProgress.progress === next.progress &&
+    currentBootProgress.error === next.error
+  ) {
+    return;
+  }
+  currentBootProgress = next;
+  for (const listener of bootProgressListeners) {
+    listener();
+  }
+}
+
+export function getBootProgressSnapshot(): BootProgressState {
+  return currentBootProgress;
+}
+
+export function subscribeBootProgress(listener: () => void): () => void {
+  bootProgressListeners.add(listener);
+  return () => {
+    bootProgressListeners.delete(listener);
+  };
+}
 
 const USER_COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#fb7185", "#fbbf24", "#f97316"];
 
@@ -151,7 +195,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         x: -60,
         y: -60,
         width: 1320,
-        height: 700,
+        height: 750,
         zIndex: 0,
         title: "01 — VeloCanvas Overview",
         color: "#1e293b",
@@ -239,7 +283,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         x: 470,
         y: 255,
         width: 320,
-        height: 345,
+        height: 410,
         zIndex: 5,
         title: "ROI & Expression Calc",
         color: "#111827",
@@ -363,6 +407,8 @@ export function useWorkspace(
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
   const [workerBackend] = useState<"rust-wasm">("rust-wasm");
   const [wasmError, setWasmError] = useState<string | null>(null);
+  const [bootStage, setBootStage] = useState<BootStage>("wasm");
+  const [bootProgress, setBootProgress] = useState<number>(15);
   const [ready, setReady] = useState(false);
   const [localUser, setLocalUser] = useState(() => getOrCreateLocalUser());
   const [lastCompanionSignal, setLastCompanionSignal] = useState<CompanionSignalEvent | null>(null);
@@ -525,9 +571,40 @@ export function useWorkspace(
       void fullSpatialSync(crdtDoc.getSnapshot());
     };
 
+    let rafId: number | null = null;
+    let fallbackTimerId: ReturnType<typeof setTimeout> | null = null;
+    let snapshotDirty = false;
+    let lastBootError: string | null = null;
+
+    const updateBoot = (stage: BootStage, progress: number, error: string | null = lastBootError) => {
+      if (cancelled) return;
+      lastBootError = error;
+      setBootStage(stage);
+      setBootProgress(progress);
+      publishBootProgress({ stage, progress, error });
+    };
+
+    const flushSnapshot = () => {
+      rafId = null;
+      fallbackTimerId = null;
+      if (cancelled || !snapshotDirty) return;
+      snapshotDirty = false;
+      setSnapshot(crdtDoc.getSnapshot());
+    };
+
+    const scheduleSnapshot = () => {
+      snapshotDirty = true;
+      if (rafId !== null || fallbackTimerId !== null) return;
+      if (typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(flushSnapshot);
+      } else {
+        fallbackTimerId = setTimeout(flushSnapshot, 16);
+      }
+    };
+
     const unsubscribeDelta = crdtDoc.subscribeDelta((delta) => {
       if (cancelled) return;
-      setSnapshot(crdtDoc.getSnapshot());
+      scheduleSnapshot();
       void applyIncrementalDiff(delta);
     });
 
@@ -535,17 +612,60 @@ export function useWorkspace(
       if (!cancelled) setTeamCueRules(rules);
     });
 
+    async function loadStorageWithTimeout(): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let rejectBlocked: ((reason: Error) => void) | null = null;
+      const timeoutOrBlocked = new Promise<void>((_, reject) => {
+        rejectBlocked = reject;
+        timer = setTimeout(() => {
+          reject(new Error(`IndexedDB load timed out after ${IDB_LOAD_TIMEOUT_MS}ms`));
+        }, IDB_LOAD_TIMEOUT_MS);
+      });
+
+      const maybeHooked = idb as IndexedDBPersistence & { onblocked?: () => void };
+      maybeHooked.onblocked = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        rejectBlocked?.(new Error("IndexedDB open was blocked by another tab"));
+      };
+
+      const loadPromise = idb.load().catch((err: unknown) => {
+        if (!cancelled) {
+          console.warn("[useWorkspace] IndexedDB load failed, continuing in memory:", err);
+        }
+      });
+
+      try {
+        await Promise.race([loadPromise, timeoutOrBlocked]);
+      } catch (err) {
+        if (!cancelled) {
+          console.warn("[useWorkspace] IndexedDB fallback active:", err);
+        }
+      } finally {
+        if (timer !== null) {
+          clearTimeout(timer);
+        }
+      }
+    }
+
     async function boot() {
+      updateBoot("wasm", 15, null);
       try {
         await spatial.init();
         wasmReady = true;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to load Rust/WASM engine";
+        lastBootError = msg;
         if (!cancelled) {
-          setWasmError(err instanceof Error ? err.message : "Failed to load Rust/WASM engine");
+          setWasmError(msg);
         }
       }
+      if (cancelled) return;
 
-      await idb.load();
+      updateBoot("storage", 45);
+      await loadStorageWithTimeout();
       if (cancelled) return;
 
       if (crdtDoc.nodesMap.size === 0) {
@@ -581,10 +701,34 @@ export function useWorkspace(
         }
       }
 
+      // Offset initial starter camera so the left Canvas Tools sidebar never overlaps
+      // the starter "01 — VeloCanvas Overview" frame (worldToScreen x = node.x - cam.x).
+      if (typeof window !== "undefined" && crdtDoc.nodesMap.has("frame-welcome")) {
+        const cam = useCameraStore.getState().camera;
+        if (
+          cam.x === DEFAULT_CAMERA.x &&
+          cam.y === DEFAULT_CAMERA.y &&
+          cam.zoom === DEFAULT_CAMERA.zoom
+        ) {
+          useCameraStore.getState().setCamera({
+            x: DEFAULT_CAMERA.x - STARTER_CAMERA_OFFSET_X,
+            y: DEFAULT_CAMERA.y,
+            zoom: DEFAULT_CAMERA.zoom,
+          });
+        }
+      }
+
+      updateBoot("sync", 75);
+
       const initialSnap = crdtDoc.getSnapshot();
       setSnapshot(initialSnap);
       setTeamCueRules(crdtDoc.getTeamCueRules());
-      await fullSpatialSync(initialSnap);
+      if (wasmReady) {
+        await fullSpatialSync(initialSnap).catch(() => {
+          // Non-blocking graceful fallback if spatial worker fails during sync
+        });
+      }
+      if (cancelled) return;
 
       const user = getOrCreateLocalUser();
       if (!cancelled) setLocalUser(user);
@@ -614,13 +758,24 @@ export function useWorkspace(
         },
       });
       providerRef.current = provider;
-      if (!cancelled) setReady(true);
+      if (!cancelled) {
+        updateBoot("ready", 100);
+        setReady(true);
+      }
     }
 
     void boot();
 
     return () => {
       cancelled = true;
+      if (rafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (fallbackTimerId !== null) {
+        clearTimeout(fallbackTimerId);
+        fallbackTimerId = null;
+      }
       unsubscribeDelta();
       unsubscribeCueRules();
       provider?.destroy();
@@ -927,6 +1082,8 @@ export function useWorkspace(
 
   return {
     ready,
+    bootStage,
+    bootProgress,
     snapshot,
     teamCueRules,
     localUser,

@@ -1,34 +1,32 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import type { CompanySegment } from "@velocanvas/sync";
+import { BootProgressOverlay } from "../../../components/BootProgressOverlay";
 import { DlpWatermarkOverlay } from "../../../components/canvas/DlpWatermarkOverlay";
 import { ErrorBoundary } from "../../../components/ErrorBoundary";
+import {
+  getBootProgressSnapshot,
+  subscribeBootProgress,
+  type BootProgressState,
+} from "../../../hooks/useWorkspace";
+
+const SERVER_BOOT_SNAPSHOT: BootProgressState = {
+  stage: "wasm",
+  progress: 15,
+  error: null,
+};
+
+function getServerBootProgressSnapshot(): BootProgressState {
+  return SERVER_BOOT_SNAPSHOT;
+}
 
 const CanvasViewport = dynamic(
   () => import("../../../canvas/CanvasViewport").then((mod) => mod.CanvasViewport),
   {
     ssr: false,
-    loading: () => (
-      <div
-        className="w-screen h-screen flex flex-col items-center justify-center bg-[#090d16] text-slate-200 gap-4 select-none"
-        role="status"
-        aria-live="polite"
-      >
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
-          <span className="text-lg font-black text-slate-950">VC</span>
-        </div>
-        <div className="text-center space-y-1">
-          <div className="text-sm font-bold tracking-tight text-white">
-            Starting VeloCanvas Workspace
-          </div>
-          <div className="text-xs text-slate-400">
-            Loading Rust/WASM spatial engine &amp; local-first CRDT sync…
-          </div>
-        </div>
-      </div>
-    ),
+    loading: () => <BootProgressOverlay stage="wasm" progress={10} />,
   }
 );
 
@@ -102,6 +100,17 @@ export function RoomClientLoader({
   disableCopyExport = false,
 }: RoomClientLoaderProps) {
   const [resolvedTicket, setResolvedTicket] = useState<string | undefined>(initialTicketProp);
+  const [bootDismissed, setBootDismissed] = useState(false);
+
+  const bootState = useSyncExternalStore(
+    subscribeBootProgress,
+    getBootProgressSnapshot,
+    getServerBootProgressSnapshot
+  );
+
+  useEffect(() => {
+    setBootDismissed(false);
+  }, [roomId]);
 
   useEffect(() => {
     if (initialShareToken || typeof window === "undefined") return;
@@ -114,6 +123,12 @@ export function RoomClientLoader({
       setResolvedTicket(initialTicketProp);
     } else if (urlTicket) {
       setResolvedTicket(urlTicket);
+    }
+
+    const isLoggedIn = document.cookie.includes("vc_logged_in=1");
+    if (!isLoggedIn && !initialTicketProp && !urlTicket) {
+      // Unauthenticated sandbox rooms stay local-first with zero 401 console errors.
+      return;
     }
 
     let cancelled = false;
@@ -129,7 +144,7 @@ export function RoomClientLoader({
 
     const scheduleRefresh = (expiresAtIso?: string) => {
       clearTimer();
-      if (cancelled) return;
+      if (cancelled || !document.cookie.includes("vc_logged_in=1")) return;
       const delayMs = computeTicketRefreshDelayMs(expiresAtIso);
       refreshTimer = window.setTimeout(() => {
         void mintTicket();
@@ -137,6 +152,7 @@ export function RoomClientLoader({
     };
 
     const mintTicket = async () => {
+      if (!document.cookie.includes("vc_logged_in=1")) return;
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
@@ -166,7 +182,7 @@ export function RoomClientLoader({
     };
 
     // If an explicit URL or prop ticket was already provided, schedule a proactive refresh;
-    // otherwise mint the initial ticket immediately.
+    // otherwise mint the initial ticket immediately for signed-in users.
     if (initialTicketProp || urlTicket) {
       scheduleRefresh(undefined);
     } else {
@@ -190,15 +206,26 @@ export function RoomClientLoader({
     return parseShareWatermarkUnsafe(initialShareToken);
   }, [watermarkEmail, disableCopyExport, initialShareToken]);
 
+  const showBootOverlay = bootState.stage !== "ready" && !bootDismissed;
+
   return (
     <ErrorBoundary fallbackTitle="VeloCanvas Workspace Recovery">
-      <div className="relative w-screen h-screen overflow-hidden">
+      <div className="vc-canvas-lock relative w-screen h-screen overflow-hidden">
         <CanvasViewport
           roomId={roomId}
           initialTicket={resolvedTicket}
           initialShareToken={initialShareToken}
           initialSegment={initialSegment}
         />
+        {showBootOverlay && (
+          <BootProgressOverlay
+            stage={bootState.stage}
+            progress={bootState.progress}
+            error={bootState.error}
+            onContinueOffline={() => setBootDismissed(true)}
+            onRetry={() => window.location.reload()}
+          />
+        )}
         {watermarkMeta && (
           <DlpWatermarkOverlay
             viewerEmail={watermarkMeta.viewerEmail}

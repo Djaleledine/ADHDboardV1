@@ -5,6 +5,7 @@ import { CloudUpload, HardDrive, Loader2, X } from "lucide-react";
 
 export interface SandboxBannerProps {
   visible?: boolean;
+  stacked?: boolean;
   boardTitle?: string;
   companyTab?: string;
   pendingQueuedCount?: number;
@@ -17,6 +18,7 @@ export interface SandboxBannerProps {
 
 export function SandboxBanner({
   visible = true,
+  stacked = false,
   boardTitle = "Local Sandbox Board",
   companyTab = "sales",
   pendingQueuedCount = 0,
@@ -91,14 +93,18 @@ export function SandboxBanner({
       role="status"
       aria-live="polite"
       onPointerDown={(e) => e.stopPropagation()}
-      className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] flex items-center gap-3 px-4 py-2 rounded-2xl border shadow-2xl backdrop-blur-xl text-xs ${
+      className={`${
+        stacked
+          ? "pointer-events-auto"
+          : "fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)]"
+      } max-w-[92vw] flex items-center gap-3 px-4 py-2 rounded-2xl border shadow-2xl backdrop-blur-xl text-xs ${
         expiredSession
           ? "bg-amber-950/95 border-amber-500/40 text-amber-100"
-          : "bg-slate-900/95 border-slate-700/80 text-slate-200"
+          : "os-glass"
       }`}
     >
       <HardDrive
-        className={`w-4 h-4 shrink-0 ${expiredSession ? "text-amber-400" : "text-sky-400"}`}
+        className={`w-4 h-4 shrink-0 ${expiredSession ? "text-amber-400" : "text-[var(--vc-accent)]"}`}
         aria-hidden="true"
       />
       <div className="min-w-0">
@@ -113,7 +119,7 @@ export function SandboxBanner({
           </span>
         )}
         {error && (
-          <span role="alert" className="block text-[11px] text-rose-300 mt-0.5">
+          <span role="alert" className="block text-[11px] text-rose-400 mt-0.5">
             {error}
           </span>
         )}
@@ -126,7 +132,7 @@ export function SandboxBanner({
         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-[11px] shrink-0 transition-colors disabled:opacity-60 ${
           expiredSession
             ? "bg-amber-400 hover:bg-amber-300 text-slate-950"
-            : "bg-sky-500 hover:bg-sky-400 text-slate-950"
+            : "bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)]"
         }`}
       >
         {saving ? (
@@ -144,7 +150,7 @@ export function SandboxBanner({
           setDismissed(true);
           onDismiss?.();
         }}
-        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
+        className="p-1 rounded-lg os-text-muted hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)] shrink-0"
       >
         <X className="w-3.5 h-3.5" />
       </button>

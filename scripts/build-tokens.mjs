@@ -59,7 +59,7 @@ function assertThemeComplete(themeName, theme) {
 }
 
 export function generateTokensCss(tokens) {
-  const { themes, radius, motion } = tokens;
+  const { themes, radius, motion, z } = tokens;
   assertThemeComplete("dark", themes?.dark);
   assertThemeComplete("light", themes?.light);
   assertThemeComplete("amoled", themes?.amoled);
@@ -120,6 +120,8 @@ export function generateTokensCss(tokens) {
   ];
   const lowPowerDuration = motion.lowPowerDuration ?? "0.01ms";
 
+  const zEntries = z && typeof z === "object" ? Object.entries(z) : [];
+
   const lines = [
     "/* VeloCanvas Semantic Design Tokens",
     " * Generated from apps/web/src/styles/tokens.json",
@@ -138,6 +140,13 @@ export function generateTokensCss(tokens) {
     "",
     "  /* Motion & effects scale */",
     ...motionKeys.map((key) => `  --vc-motion-${toKebabCase(key)}: ${motion[key]};`),
+    ...(zEntries.length > 0
+      ? [
+          "",
+          "  /* Z-index layering scale */",
+          ...zEntries.map(([key, val]) => `  --vc-z-${toKebabCase(key)}: ${val};`),
+        ]
+      : []),
     "",
     "  /* Legacy --os-* aliases backed by --vc-* tokens */",
     "  --os-bg: var(--vc-bg);",

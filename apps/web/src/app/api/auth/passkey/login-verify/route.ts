@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { isValidRole, type OrgRole } from "@velocanvas/db";
-import { authErrorResponse, issueSessionForUser } from "@/lib/auth/session";
+import { DEFAULT_SESSION_TTL_SEC } from "@/lib/auth/jwt";
+import {
+  appendSessionCookies,
+  authErrorResponse,
+  isRequestSecure,
+  issueSessionForUser,
+} from "@/lib/auth/session";
 import {
   buildClearPasskeyChallengeCookie,
   verifyAuthenticationAssertion,
@@ -137,7 +143,7 @@ export async function POST(req: Request): Promise<Response> {
 
     const headers = new Headers();
     headers.append("Set-Cookie", clearCookie);
-    headers.append("Set-Cookie", session.cookie);
+    appendSessionCookies(headers, session.token, DEFAULT_SESSION_TTL_SEC, isRequestSecure(req));
     headers.set("Cache-Control", "no-store");
 
     return Response.json(

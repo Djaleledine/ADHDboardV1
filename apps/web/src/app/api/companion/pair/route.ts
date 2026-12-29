@@ -47,7 +47,7 @@ export async function POST(req: Request): Promise<Response> {
 
     const { session, board } = await requireBoardPermission(req, parsed.data.boardId, "board:read");
 
-    const pairingCode = crypto.randomBytes(32).toString("base64url");
+    const pairingCode = crypto.randomBytes(16).toString("base64url");
     const tokenHash = crypto.createHash("sha256").update(pairingCode, "utf8").digest("hex");
     const shortCode = crypto.randomBytes(4).toString("hex").toUpperCase();
     const deviceLabel = (parsed.data.deviceLabel ?? parsed.data.pcClientId ?? "").trim() || null;

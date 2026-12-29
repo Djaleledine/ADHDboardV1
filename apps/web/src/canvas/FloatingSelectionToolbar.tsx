@@ -51,26 +51,26 @@ export function FloatingSelectionToolbar({
       aria-label={`Selection actions (${selectedCount} selected)`}
       style={{
         left: `${Math.max(12, anchorX)}px`,
-        top: `${clampedTop}px`,
+        top: `max(calc(var(--vc-topbar-h, 64px) + 8px), ${Math.round(clampedTop)}px)`,
         transform: "translateX(-50%)",
-        backgroundColor: "var(--vc-surface-elevated, #0f172a)",
-        borderColor: "var(--vc-border-strong, rgba(148,163,184,0.3))",
-        color: "var(--vc-text, #f1f5f9)",
+        backgroundColor: "var(--vc-surface-elevated)",
+        borderColor: "var(--vc-border-strong)",
+        color: "var(--vc-text)",
+        boxShadow: "var(--vc-shadow-glass)",
       }}
-      className="fixed z-40 inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 shadow-xl backdrop-blur-md"
+      className="fixed z-[var(--vc-z-hud-dock)] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 backdrop-blur-md"
     >
-      <span className="px-1.5 text-[11px] font-semibold text-slate-300 tabular-nums">
+      <span className="px-1.5 text-[11px] font-semibold text-[var(--vc-text-muted)] tabular-nums">
         {selectedCount}
       </span>
 
       {onChangeColor && (
         <div
-          className="inline-flex items-center gap-1 px-1.5 border-l border-r"
-          style={{ borderColor: "var(--vc-border, rgba(148,163,184,0.2))" }}
+          className="inline-flex items-center gap-1 px-1.5 border-l border-r border-[var(--vc-border)]"
           role="group"
           aria-label="Node color"
         >
-          <Palette className="w-3.5 h-3.5 text-slate-400 mr-0.5" aria-hidden="true" />
+          <Palette className="w-3.5 h-3.5 text-[var(--vc-text-muted)] mr-0.5" aria-hidden="true" />
           {SWATCH_COLORS.map((hex) => (
             <button
               key={hex}
@@ -78,7 +78,7 @@ export function FloatingSelectionToolbar({
               onClick={() => onChangeColor(hex)}
               aria-label={`Set color ${hex}`}
               style={{ backgroundColor: hex }}
-              className="w-4 h-4 rounded-full border border-white/25 hover:scale-110 transition-transform"
+              className="w-4 h-4 rounded-full border border-[var(--vc-border-strong)] hover:scale-110 transition-transform"
             />
           ))}
         </div>
@@ -90,7 +90,7 @@ export function FloatingSelectionToolbar({
           onClick={onAutoOrganize}
           aria-label="Auto-organize selection"
           title="Auto-organize selection"
-          className="p-1.5 rounded-lg hover:bg-slate-800 text-sky-300"
+          className="p-1.5 rounded-lg hover:bg-[var(--vc-surface-hover)] text-[var(--vc-accent)]"
         >
           <Sparkles className="w-3.5 h-3.5" />
         </button>
@@ -102,7 +102,7 @@ export function FloatingSelectionToolbar({
           onClick={onDuplicate}
           aria-label="Duplicate selected nodes"
           title="Duplicate"
-          className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-200"
+          className="p-1.5 rounded-lg hover:bg-[var(--vc-surface-hover)] text-[var(--vc-text)]"
         >
           <Copy className="w-3.5 h-3.5" />
         </button>
@@ -115,9 +115,9 @@ export function FloatingSelectionToolbar({
           aria-pressed={isLocked}
           aria-label={isLocked ? "Unlock selection" : "Lock selection"}
           title={isLocked ? "Unlock" : "Lock"}
-          className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-200"
+          className="p-1.5 rounded-lg hover:bg-[var(--vc-surface-hover)] text-[var(--vc-text)]"
         >
-          {isLocked ? <Lock className="w-3.5 h-3.5 text-amber-300" /> : <Unlock className="w-3.5 h-3.5" />}
+          {isLocked ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : <Unlock className="w-3.5 h-3.5" />}
         </button>
       )}
 
@@ -127,7 +127,7 @@ export function FloatingSelectionToolbar({
           onClick={onDelete}
           aria-label="Delete selected nodes"
           title="Delete"
-          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400"
+          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-[var(--vc-danger)]"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>

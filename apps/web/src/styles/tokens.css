@@ -53,6 +53,18 @@
   --vc-motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --vc-motion-backdrop-blur: 20px;
 
+  /* Z-index layering scale */
+  --vc-z-canvas: 0;
+  --vc-z-hud: 100;
+  --vc-z-hud-dock: 150;
+  --vc-z-drawer: 200;
+  --vc-z-popover-backdrop: 290;
+  --vc-z-popover: 300;
+  --vc-z-modal: 400;
+  --vc-z-lightbox: 500;
+  --vc-z-toast: 600;
+  --vc-z-dev: 700;
+
   /* Legacy --os-* aliases backed by --vc-* tokens */
   --os-bg: var(--vc-bg);
   --os-surface: var(--vc-surface-glass);

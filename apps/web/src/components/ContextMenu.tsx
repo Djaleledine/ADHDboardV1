@@ -75,10 +75,11 @@ export function ContextMenu({
   const top = typeof window !== "undefined" ? Math.min(menu.screenY, window.innerHeight - 320) : menu.screenY;
 
   const itemCls =
-    "w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800 hover:text-white transition-colors text-left";
+    "w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs os-text-primary hover:bg-[var(--vc-surface-hover)] transition-colors text-left";
 
   return (
     <div
+      role="presentation"
       onPointerDown={(e) => {
         e.stopPropagation();
         onClose();
@@ -87,14 +88,15 @@ export function ContextMenu({
         e.preventDefault();
         onClose();
       }}
-      className="fixed inset-0 z-50"
+      className="fixed inset-0 z-[var(--vc-z-popover-backdrop)]"
     >
       <div
         role="menu"
         aria-label="Canvas context menu"
+        data-wheel-trap="true"
         onPointerDown={(e) => e.stopPropagation()}
         style={{ left, top }}
-        className="fixed w-56 rounded-2xl bg-slate-900/98 backdrop-blur-xl border border-slate-700/80 shadow-2xl p-1.5 space-y-0.5 vc-animate-pop"
+        className="fixed z-[var(--vc-z-popover)] w-56 rounded-2xl os-popover backdrop-blur-xl border shadow-2xl p-1.5 space-y-0.5 vc-animate-pop"
       >
         {menu.kind === "canvas" && (
           <>

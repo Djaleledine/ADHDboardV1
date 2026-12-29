@@ -82,7 +82,7 @@ export function MobileWorkspace({
   const tabs: readonly {
     id: WorkspaceTab;
     label: string;
-    icon: React.ComponentType<{ className?: string }>;
+    icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   }[] = [
     { id: "board", label: "Board", icon: LayoutGrid },
     { id: "capture", label: "Capture", icon: Mic },

@@ -42,6 +42,7 @@ export function ShareDialog({
   const [creating, setCreating] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [serviceUnavailable, setServiceUnavailable] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [justCreatedUrl, setJustCreatedUrl] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -53,8 +54,14 @@ export function ShareDialog({
   const loadLinks = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setServiceUnavailable(false);
     try {
       const res = await fetch(apiBase, { method: "GET", credentials: "same-origin" });
+      if (res.status === 503) {
+        setLinks([]);
+        setServiceUnavailable(true);
+        return;
+      }
       if (res.status === 401 || res.status === 404) {
         setLinks([]);
         setError(
@@ -85,6 +92,7 @@ export function ShareDialog({
     if (!open) {
       setJustCreatedUrl(null);
       setCopiedId(null);
+      setServiceUnavailable(false);
       return;
     }
     void loadLinks();
@@ -109,14 +117,20 @@ export function ShareDialog({
       setCopiedId(id);
       window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
-      window.prompt("Copy read-only share link:", text);
+      window.prompt("Copy room URL:", text);
     }
+  };
+
+  const handleCopyLiveRoomUrl = async () => {
+    if (typeof window === "undefined") return;
+    await copyText("live-room", window.location.href);
   };
 
   const handleCreate = async () => {
     if (readOnly || creating) return;
     setCreating(true);
     setError(null);
+    setServiceUnavailable(false);
     setJustCreatedUrl(null);
     try {
       const res = await fetch(apiBase, {
@@ -128,8 +142,15 @@ export function ShareDialog({
           expiresInHours,
         }),
       });
+      if (res.status === 503) {
+        setServiceUnavailable(true);
+        return;
+      }
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+          message?: string;
+        } | null;
         throw new Error(body?.message ?? body?.error ?? `Failed to create share link (${res.status})`);
       }
       const created = (await res.json()) as ShareLinkRecord;
@@ -155,6 +176,10 @@ export function ShareDialog({
         method: "DELETE",
         credentials: "same-origin",
       });
+      if (res.status === 503) {
+        setServiceUnavailable(true);
+        return;
+      }
       if (!res.ok) {
         throw new Error(`Failed to revoke share link (${res.status})`);
       }
@@ -168,8 +193,10 @@ export function ShareDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-      onClick={(e) => {
+      data-wheel-trap="true"
+      className="fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overscroll-contain"
+      style={{ zIndex: "var(--vc-z-modal)" }}
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
@@ -178,19 +205,49 @@ export function ShareDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="share-dialog-title"
-        className="w-full max-w-lg rounded-2xl border border-slate-700/80 bg-slate-900/95 shadow-2xl overflow-hidden text-slate-100"
+        data-wheel-trap="true"
+        className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden overscroll-contain"
+        style={{
+          backgroundColor: "var(--vc-surface-popover)",
+          borderColor: "var(--vc-border)",
+          color: "var(--vc-text)",
+          boxShadow: "var(--vc-shadow-popover)",
+        }}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <div
+          className="flex items-center justify-between px-5 py-4 border-b"
+          style={{ borderColor: "var(--vc-border)" }}
+        >
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-indigo-500/15 text-indigo-400">
+            <div
+              className="p-2 rounded-xl"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                color: "var(--vc-accent)",
+              }}
+            >
               <Link2 className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 id="share-dialog-title" className="text-sm font-bold text-white">
+              <h2
+                id="share-dialog-title"
+                className="text-sm font-bold"
+                style={{ color: "var(--vc-text)" }}
+              >
                 Share Board
               </h2>
-              <p className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-semibold">
+              <p
+                className="text-[11px] flex items-center gap-1.5 mt-0.5"
+                style={{ color: "var(--vc-text-muted)" }}
+              >
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: "color-mix(in srgb, var(--vc-warning) 14%, transparent)",
+                    borderColor: "color-mix(in srgb, var(--vc-warning) 35%, transparent)",
+                    color: "var(--vc-warning)",
+                  }}
+                >
                   <Eye className="w-2.5 h-2.5" aria-hidden="true" />
                   Read-Only Viewer Access
                 </span>
@@ -202,15 +259,56 @@ export function ShareDialog({
             type="button"
             onClick={onClose}
             aria-label="Close Share dialog"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg transition-colors hover:opacity-80"
+            style={{ color: "var(--vc-text-muted)" }}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto overscroll-contain">
+          {serviceUnavailable && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border p-3.5 space-y-2.5"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--vc-accent) 10%, transparent)",
+                borderColor: "color-mix(in srgb, var(--vc-accent) 32%, transparent)",
+                color: "var(--vc-text)",
+              }}
+            >
+              <p className="text-xs leading-relaxed">
+                Expiring share links are not configured on this server yet. You can still invite
+                collaborators directly by copying this live room URL.
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleCopyLiveRoomUrl()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: "var(--vc-accent)",
+                  color: "var(--vc-accent-contrast)",
+                }}
+              >
+                {copiedId === "live-room" ? (
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {copiedId === "live-room" ? "Live Room URL Copied" : "Copy Live Room URL"}
+              </button>
+            </div>
+          )}
+
           {!readOnly ? (
-            <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div
+              className="space-y-2.5 p-3.5 rounded-xl border"
+              style={{
+                backgroundColor: "var(--vc-surface-elevated)",
+                borderColor: "var(--vc-border)",
+              }}
+            >
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
@@ -218,13 +316,23 @@ export function ShareDialog({
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder="Link label (e.g. Client review)"
-                  className="sm:col-span-2 bg-slate-900 border border-slate-800 focus:border-indigo-400 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                  className="sm:col-span-2 border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2"
+                  style={{
+                    backgroundColor: "var(--vc-surface)",
+                    borderColor: "var(--vc-border)",
+                    color: "var(--vc-text)",
+                  }}
                 />
                 <select
                   aria-label="Share link expiry"
                   value={expiresInHours}
                   onChange={(e) => setExpiresInHours(Number(e.target.value))}
-                  className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-200 outline-none"
+                  className="border rounded-xl px-2.5 py-2 text-xs outline-none focus:ring-2"
+                  style={{
+                    backgroundColor: "var(--vc-surface)",
+                    borderColor: "var(--vc-border)",
+                    color: "var(--vc-text)",
+                  }}
                 >
                   {EXPIRY_OPTIONS.map((opt) => (
                     <option key={opt.hours} value={opt.hours}>
@@ -235,16 +343,27 @@ export function ShareDialog({
               </div>
               <button
                 type="button"
-                disabled={creating}
+                disabled={creating || serviceUnavailable}
                 onClick={() => void handleCreate()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl disabled:opacity-50 text-xs font-semibold transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: "var(--vc-accent)",
+                  color: "var(--vc-accent-contrast)",
+                }}
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 {creating ? "Creating link..." : "Create Read-Only Share Link"}
               </button>
             </div>
           ) : (
-            <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300">
+            <div
+              className="px-3 py-2 rounded-xl border text-[11px]"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--vc-warning) 10%, transparent)",
+                borderColor: "color-mix(in srgb, var(--vc-warning) 30%, transparent)",
+                color: "var(--vc-warning)",
+              }}
+            >
               Read-only viewers cannot create or revoke share links.
             </div>
           )}
@@ -253,20 +372,29 @@ export function ShareDialog({
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs"
+              className="flex items-center gap-2 p-2.5 rounded-xl border text-xs"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--vc-success) 10%, transparent)",
+                borderColor: "color-mix(in srgb, var(--vc-success) 32%, transparent)",
+              }}
             >
               <input
                 type="text"
                 readOnly
                 aria-label="Newly created share URL"
                 value={justCreatedUrl}
-                className="flex-1 min-w-0 bg-transparent font-mono text-[11px] text-emerald-200 outline-none"
+                className="flex-1 min-w-0 bg-transparent font-mono text-[11px] outline-none"
+                style={{ color: "var(--vc-text)" }}
               />
               <button
                 type="button"
                 onClick={() => void copyText("latest", justCreatedUrl)}
                 aria-label="Copy new share URL"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-semibold shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: "color-mix(in srgb, var(--vc-success) 20%, transparent)",
+                  color: "var(--vc-success)",
+                }}
               >
                 {copiedId === "latest" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copiedId === "latest" ? "Copied" : "Copy"}
@@ -277,21 +405,43 @@ export function ShareDialog({
           {error && (
             <div
               role="alert"
-              className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300"
+              className="px-3 py-2 rounded-xl border text-[11px]"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--vc-danger) 10%, transparent)",
+                borderColor: "color-mix(in srgb, var(--vc-danger) 32%, transparent)",
+                color: "var(--vc-danger)",
+              }}
             >
               {error}
             </div>
           )}
 
           <div className="space-y-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wider"
+              style={{ color: "var(--vc-text-muted)" }}
+            >
               Active Share Links ({links.length})
             </div>
-            <div className="max-h-56 overflow-y-auto space-y-2">
+            <div
+              data-wheel-trap="true"
+              className="max-h-56 overflow-y-auto overscroll-contain space-y-2"
+            >
               {loading ? (
-                <div className="py-6 text-center text-xs text-slate-400">Loading links...</div>
+                <div
+                  className="py-6 text-center text-xs"
+                  style={{ color: "var(--vc-text-muted)" }}
+                >
+                  Loading links...
+                </div>
               ) : links.length === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-500 rounded-xl border border-dashed border-slate-800">
+                <div
+                  className="py-6 text-center text-xs rounded-xl border border-dashed"
+                  style={{
+                    color: "var(--vc-text-muted)",
+                    borderColor: "var(--vc-border)",
+                  }}
+                >
                   No active share links yet.
                 </div>
               ) : (
@@ -300,18 +450,34 @@ export function ShareDialog({
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/80 border border-slate-800"
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl border"
+                      style={{
+                        backgroundColor: "var(--vc-surface-elevated)",
+                        borderColor: "var(--vc-border)",
+                      }}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-white truncate">
+                          <span
+                            className="text-xs font-semibold truncate"
+                            style={{ color: "var(--vc-text)" }}
+                          >
                             {item.label}
                           </span>
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                          <span
+                            className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                            style={{
+                              backgroundColor: "color-mix(in srgb, var(--vc-warning) 15%, transparent)",
+                              color: "var(--vc-warning)",
+                            }}
+                          >
                             Read-Only
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
+                        <div
+                          className="text-[10px] mt-0.5"
+                          style={{ color: "var(--vc-text-muted)" }}
+                        >
                           Expires {new Date(item.expiresAt).toLocaleString()}
                         </div>
                       </div>
@@ -321,11 +487,16 @@ export function ShareDialog({
                             type="button"
                             aria-label={`Copy share link ${item.label}`}
                             onClick={() => void copyText(item.id, url)}
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+                            className="p-1.5 rounded-lg border transition-colors hover:opacity-85"
+                            style={{
+                              backgroundColor: "var(--vc-surface)",
+                              borderColor: "var(--vc-border)",
+                              color: "var(--vc-text)",
+                            }}
                             title="Copy link"
                           >
                             {copiedId === item.id ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <Check className="w-3.5 h-3.5" style={{ color: "var(--vc-success)" }} />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
@@ -337,7 +508,11 @@ export function ShareDialog({
                             disabled={revokingId === item.id}
                             aria-label={`Revoke share link ${item.label}`}
                             onClick={() => void handleRevoke(item.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold disabled:opacity-50"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold disabled:opacity-50 transition-opacity hover:opacity-85"
+                            style={{
+                              backgroundColor: "color-mix(in srgb, var(--vc-danger) 15%, transparent)",
+                              color: "var(--vc-danger)",
+                            }}
                           >
                             <Trash2 className="w-3 h-3" aria-hidden="true" />
                             Revoke
@@ -351,7 +526,10 @@ export function ShareDialog({
             </div>
           </div>
 
-          <p className="text-[10px] text-slate-500 leading-relaxed">
+          <p
+            className="text-[10px] leading-relaxed"
+            style={{ color: "var(--vc-text-muted)" }}
+          >
             Revoking a link immediately disconnects active viewer sessions holding that token.
             Traffic is encrypted in transit via TLS/WSS.
           </p>

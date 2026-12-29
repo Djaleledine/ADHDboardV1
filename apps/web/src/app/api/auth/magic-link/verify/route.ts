@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { DEFAULT_SESSION_TTL_SEC } from "@/lib/auth/jwt";
 import { consumeMagicLinkToken, sanitizeRelativeRedirect } from "@/lib/auth/magic-link";
 import {
+  appendSessionCookies,
   authErrorResponse,
   ensurePersonalWorkspaceForUser,
+  isRequestSecure,
   issueSessionForUser,
 } from "@/lib/auth/session";
 import { getDbClient } from "@/lib/db";
@@ -50,14 +53,15 @@ async function handleVerify(req: Request, rawToken: string, redirectResponse: bo
 
     const destination = sanitizeRelativeRedirect(consumed.redirectTo, "/");
 
+    const headers = new Headers();
+    headers.set("Cache-Control", "no-store");
+    appendSessionCookies(headers, session.token, DEFAULT_SESSION_TTL_SEC, isRequestSecure(req));
+
     if (redirectResponse) {
+      headers.set("Location", destination);
       return new Response(null, {
         status: 302,
-        headers: {
-          Location: destination,
-          "Set-Cookie": session.cookie,
-          "Cache-Control": "no-store",
-        },
+        headers,
       });
     }
 
@@ -75,10 +79,7 @@ async function handleVerify(req: Request, rawToken: string, redirectResponse: bo
       },
       {
         status: 200,
-        headers: {
-          "Set-Cookie": session.cookie,
-          "Cache-Control": "no-store",
-        },
+        headers,
       }
     );
   } catch (err) {

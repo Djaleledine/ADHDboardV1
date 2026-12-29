@@ -534,19 +534,21 @@ export function CallDock({
       <section
         aria-label="Meeting Co-Pilot Call Dock"
         data-testid="call-dock"
-        className="fixed top-14 left-1/2 -translate-x-1/2 z-40 w-[min(920px,calc(100vw-1.5rem))] os-glass rounded-2xl border shadow-xl pointer-events-auto"
+        data-wheel-trap="true"
+        onPointerDown={(e) => e.stopPropagation()}
+        className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] w-[min(920px,calc(100vw-1.5rem))] os-glass rounded-2xl border shadow-xl pointer-events-auto"
       >
         {/* Top Control Row */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2">
             <span
               className={`w-2 h-2 rounded-full ${
-                callActive ? "bg-emerald-400" : "bg-slate-500"
+                callActive ? "bg-emerald-400" : "bg-[var(--vc-text-muted)]"
               }`}
               aria-hidden="true"
             />
             <span
-              className="font-mono text-xs font-bold text-white tabular-nums"
+              className="font-mono text-xs font-bold os-text-primary tabular-nums"
               aria-label={`Call elapsed time ${formatCallTime(elapsedSec)}`}
             >
               {formatCallTime(elapsedSec)}
@@ -560,7 +562,7 @@ export function CallDock({
               value={callProvider}
               disabled={callActive}
               onChange={(e) => setCallProvider(e.target.value as StoreCallProviderKind)}
-              className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-sky-400 disabled:opacity-60"
+              className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2 py-1 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)] disabled:opacity-60"
             >
               {(Object.keys(PROVIDER_LABELS) as StoreCallProviderKind[]).map((p) => (
                 <option key={p} value={p}>
@@ -569,8 +571,8 @@ export function CallDock({
               ))}
             </select>
 
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-300 px-1.5">
-              <Users className="w-3 h-3 text-slate-400" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 text-[11px] os-text-muted px-1.5">
+              <Users className="w-3 h-3 os-text-muted" aria-hidden="true" />
               {participantCount}
             </span>
 
@@ -579,8 +581,8 @@ export function CallDock({
               title="100% local Presenter / Prospect talk-time ratio (zero meeting bot)"
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${
                 showTalkNudge
-                  ? "bg-amber-500/15 border-amber-400/50 text-amber-200"
-                  : "bg-slate-900/90 border-slate-700 text-slate-300"
+                  ? "bg-amber-500/15 border-amber-400/50 text-amber-400"
+                  : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
               }`}
             >
               <span>Talk:</span>
@@ -605,8 +607,8 @@ export function CallDock({
                   aria-label={muted ? "Unmute microphone" : "Mute microphone"}
                   className={`p-1.5 rounded-lg border text-[11px] ${
                     muted
-                      ? "bg-rose-500/20 border-rose-400/50 text-rose-200"
-                      : "bg-slate-800 border-slate-700 text-slate-200 hover:text-white"
+                      ? "bg-rose-500/20 border-rose-400/50 text-rose-400"
+                      : "os-surface-btn"
                   }`}
                 >
                   {muted ? (
@@ -634,8 +636,8 @@ export function CallDock({
               aria-pressed={popoutOpen}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                 popoutOpen
-                  ? "bg-rose-500/20 border-rose-400/60 text-rose-200"
-                  : "bg-slate-900 border-slate-700 text-slate-200 hover:text-white"
+                  ? "bg-rose-500/20 border-rose-400/60 text-rose-400"
+                  : "os-surface-btn"
               }`}
               title="Open Private Pop-Out Cue HUD (hidden from screen share)"
             >
@@ -646,7 +648,7 @@ export function CallDock({
             <button
               type="button"
               onClick={() => setAiDeckOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-sky-300"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold text-[var(--vc-accent)]"
             >
               <Sparkles className="w-3 h-3" aria-hidden="true" />
               AI Deck
@@ -655,7 +657,7 @@ export function CallDock({
             <button
               type="button"
               onClick={() => setRuleEditorOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold os-text-primary"
             >
               <Settings2 className="w-3 h-3" aria-hidden="true" />
               Rules ({allRules.length})
@@ -664,7 +666,7 @@ export function CallDock({
             <button
               type="button"
               onClick={() => setDryRunOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold os-text-primary"
             >
               <Play className="w-3 h-3" aria-hidden="true" />
               Dry-Run
@@ -674,7 +676,7 @@ export function CallDock({
               type="button"
               onClick={() => void handleSpawnActionCards()}
               disabled={!onSpawnActionCards}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-[11px] font-semibold text-emerald-300"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn disabled:opacity-40 border text-[11px] font-semibold text-emerald-400"
               title="Create post-call action checklist and summary cards on the canvas"
             >
               <ListPlus className="w-3 h-3" aria-hidden="true" />
@@ -686,7 +688,7 @@ export function CallDock({
               onClick={() => setCollapsed((c) => !c)}
               aria-expanded={!collapsed}
               aria-label={collapsed ? "Expand call controls" : "Collapse call controls"}
-              className="p-1 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="p-1 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
             >
               {collapsed ? (
                 <ChevronDown className="w-4 h-4" aria-hidden="true" />
@@ -699,11 +701,11 @@ export function CallDock({
 
         {/* Collapsible Transcript Source & Provider Panel */}
         {!collapsed && (
-          <div className="px-3 pb-3 pt-2 border-t border-slate-700/60 space-y-2">
+          <div className="px-3 pb-3 pt-2 border-t border-[var(--vc-border)] space-y-2 max-h-[45vh] overflow-y-auto overscroll-contain">
             {callError && (
               <div
                 role="alert"
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200"
+                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-400"
               >
                 {callError}
               </div>
@@ -747,8 +749,8 @@ export function CallDock({
                   onClick={() => setSourceKind(opt.id)}
                   className={`px-2 py-1 rounded-lg border font-medium transition-colors ${
                     sourceKind === opt.id
-                      ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
-                      : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
+                      ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
+                      : "os-surface-btn os-text-muted"
                   }`}
                 >
                   {opt.label}
@@ -764,8 +766,8 @@ export function CallDock({
                 }
                 className={`ml-auto px-2.5 py-1 rounded-lg font-semibold ${
                   sourceStatus.state === "listening" || sourceStatus.state === "paired"
-                    ? "bg-rose-500/20 border border-rose-400/50 text-rose-200"
-                    : "bg-sky-500 hover:bg-sky-400 text-slate-950"
+                    ? "bg-rose-500/20 border border-rose-400/50 text-rose-400"
+                    : "bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)]"
                 }`}
               >
                 {sourceStatus.state === "listening" || sourceStatus.state === "paired"
@@ -775,22 +777,22 @@ export function CallDock({
             </div>
 
             {sourceKind === "extension-caption" && (
-              <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2">
-                <span className="text-slate-300">Pairing code:</span>
-                <code className="font-mono font-bold text-sky-300 tracking-widest px-2 py-0.5 rounded bg-slate-900 border border-slate-700">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] rounded-xl px-3 py-2">
+                <span className="os-text-muted">Pairing code:</span>
+                <code className="font-mono font-bold text-[var(--vc-accent)] tracking-widest px-2 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)]">
                   {pairingNonce || "Click Start"}
                 </code>
                 {pairingNonce && (
                   <button
                     type="button"
                     onClick={() => void copyPairingNonce()}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded os-surface-btn border"
                   >
                     <Copy className="w-3 h-3" aria-hidden="true" />
                     {copiedNonce ? "Copied" : "Copy"}
                   </button>
                 )}
-                <span className="text-slate-400 ml-auto">
+                <span className="os-text-muted ml-auto">
                   Paste in VeloCanvas Chrome Caption Bridge popup
                 </span>
               </div>
@@ -802,7 +804,7 @@ export function CallDock({
                   aria-label="Streaming STT provider"
                   value={sttProvider}
                   onChange={(e) => setSttProvider(e.target.value as StreamingSttProvider)}
-                  className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-[11px] text-white outline-none focus:border-sky-400"
+                  className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2 py-1.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 >
                   <option value="deepgram">Deepgram</option>
                   <option value="openai-realtime">OpenAI Realtime</option>
@@ -814,7 +816,7 @@ export function CallDock({
                   onChange={(e) => setSttUrl(e.target.value)}
                   placeholder="wss://api.deepgram.com/v1/listen or http://localhost:8080/transcribe"
                   aria-label="Streaming STT endpoint URL"
-                  className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-sky-400"
+                  className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2.5 py-1.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 />
                 <input
                   type="password"
@@ -823,7 +825,7 @@ export function CallDock({
                   onChange={(e) => setSttKey(e.target.value)}
                   placeholder="Optional BYOK API key"
                   aria-label="Optional STT API key"
-                  className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-sky-400"
+                  className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2.5 py-1.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 />
               </div>
             )}
@@ -832,7 +834,7 @@ export function CallDock({
               <div
                 role={sourceStatus.state === "error" ? "alert" : "status"}
                 className={`text-[11px] ${
-                  sourceStatus.state === "error" ? "text-rose-300" : "text-slate-400"
+                  sourceStatus.state === "error" ? "text-rose-400" : "os-text-muted"
                 }`}
               >
                 {sourceStatus.message}
@@ -843,23 +845,23 @@ export function CallDock({
               <div
                 role="status"
                 data-testid="talk-time-nudge-banner"
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-200"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-400"
               >
                 <span>{talkSnapshot.nudge.message}</span>
-                <span className="shrink-0 text-[10px] font-mono text-amber-300/80">
+                <span className="shrink-0 text-[10px] font-mono opacity-80">
                   Local Coach
                 </span>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--vc-border)] text-[11px]">
               <div
                 role="group"
                 aria-label="Caption language switcher"
                 className="flex flex-wrap items-center gap-1"
               >
-                <span className="inline-flex items-center gap-1 text-slate-400 font-semibold mr-0.5">
-                  <Languages className="w-3 h-3 text-sky-400" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 os-text-muted font-semibold mr-0.5">
+                  <Languages className="w-3 h-3 text-[var(--vc-accent)]" aria-hidden="true" />
                   Captions:
                 </span>
                 {SUPPORTED_CAPTION_LOCALES.map((loc) => (
@@ -871,8 +873,8 @@ export function CallDock({
                     onClick={() => handleSelectCaptionLocale(loc)}
                     className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase transition-colors ${
                       captionLocale === loc
-                        ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
-                        : "bg-slate-900 border-slate-700 text-slate-400 hover:text-white"
+                        ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
+                        : "os-surface-btn os-text-muted"
                     }`}
                   >
                     {loc}
@@ -881,17 +883,17 @@ export function CallDock({
               </div>
 
               <label
-                className="inline-flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[10px] os-text-muted cursor-pointer"
                 title="Opt-in GDPR / EU AI Act Art. 50 consent for throttled semantic intent cue matching alongside the instant Rust matcher"
               >
                 <input
                   type="checkbox"
                   checked={aiConsentGranted}
                   onChange={(e) => setAiConsentGranted(e.target.checked)}
-                  className="rounded border-slate-600 accent-sky-500"
+                  className="rounded border-[var(--vc-border-strong)] accent-sky-500"
                 />
                 <ShieldCheck
-                  className={`w-3 h-3 ${aiConsentGranted ? "text-emerald-400" : "text-slate-500"}`}
+                  className={`w-3 h-3 ${aiConsentGranted ? "text-emerald-400" : "os-text-muted"}`}
                   aria-hidden="true"
                 />
                 <span>EU AI Semantic Cues (opt-in)</span>
@@ -901,15 +903,15 @@ export function CallDock({
             {latestCaption && (
               <div
                 data-testid="live-bilingual-caption-bar"
-                className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px]"
+                className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-[11px]"
               >
                 <div className="min-w-0">
-                  <span className="font-semibold text-sky-300">{latestCaption.speaker}:</span>{" "}
-                  <span className="text-slate-200">
+                  <span className="font-semibold text-[var(--vc-accent)]">{latestCaption.speaker}:</span>{" "}
+                  <span className="os-text-primary">
                     {latestCaption.translatedText ?? latestCaption.sourceText}
                   </span>
                 </div>
-                <span className="shrink-0 font-mono text-[9px] uppercase text-slate-400">
+                <span className="shrink-0 font-mono text-[9px] uppercase os-text-muted">
                   {latestCaption.targetLocale}
                   {latestCaption.aiGenerated ? " · AI" : ""}
                 </span>
@@ -921,7 +923,7 @@ export function CallDock({
               <div
                 ref={zoomContainerRef}
                 data-testid="zoom-mount-container"
-                className="min-h-[180px] rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-xs text-slate-500"
+                className="min-h-[180px] rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border)] flex items-center justify-center text-xs os-text-muted"
               >
                 {!callActive && "Zoom Component View mounts here when you start the call."}
               </div>

@@ -1,35 +1,67 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, RefreshCw, Smartphone, X } from "lucide-react";
+import { Check, Copy, RefreshCw, ShieldCheck, Smartphone, Wifi, X } from "lucide-react";
 
 export interface PairMobileModalProps {
   open: boolean;
   boardId?: string;
+  roomId?: string;
   onClose: () => void;
 }
 
+type PairingMode = "secure" | "direct";
+
 interface PairingPayload {
+  mode: PairingMode;
   pairCode: string;
   pairUrl: string;
-  expiresAt: string;
+  expiresAt: string | null;
+  roomId?: string;
 }
 
-/**
- * Pure-TS GF(256) / Reed-Solomon QR Code generator (Byte mode, ECC Level L, Versions 1..4)
- * so PC -> Mobile PWA pairing renders a real, camera-scannable SVG with zero npm dependencies.
- */
-const QR_VERSION_CAPACITY: ReadonlyArray<{
+interface QrBlockGroup {
+  count: number;
+  dataBytes: number;
+}
+
+interface QrVersionSpec {
   version: number;
   size: number;
   totalDataBytes: number;
   ecBytesPerBlock: number;
-  alignment: number[];
-}> = [
-  { version: 1, size: 21, totalDataBytes: 19, ecBytesPerBlock: 7, alignment: [] },
-  { version: 2, size: 25, totalDataBytes: 34, ecBytesPerBlock: 10, alignment: [6, 18] },
-  { version: 3, size: 29, totalDataBytes: 55, ecBytesPerBlock: 15, alignment: [6, 22] },
-  { version: 4, size: 33, totalDataBytes: 80, ecBytesPerBlock: 20, alignment: [6, 26] },
+  blocks: readonly QrBlockGroup[];
+  alignment: readonly number[];
+  countBits: 8 | 16;
+}
+
+/**
+ * Pure-TS GF(256) / Reed-Solomon QR Code generator (Byte mode, ECC Level L, Versions 1..10)
+ * handling up to 271 bytes with multi-block interleaving and BCH version info (V7..V10).
+ * Zero npm dependencies so PC -> Mobile PWA pairing always renders a real, scannable SVG.
+ */
+const QR_VERSION_CAPACITY: ReadonlyArray<QrVersionSpec> = [
+  { version: 1, size: 21, totalDataBytes: 19, ecBytesPerBlock: 7, blocks: [{ count: 1, dataBytes: 19 }], alignment: [], countBits: 8 },
+  { version: 2, size: 25, totalDataBytes: 34, ecBytesPerBlock: 10, blocks: [{ count: 1, dataBytes: 34 }], alignment: [6, 18], countBits: 8 },
+  { version: 3, size: 29, totalDataBytes: 55, ecBytesPerBlock: 15, blocks: [{ count: 1, dataBytes: 55 }], alignment: [6, 22], countBits: 8 },
+  { version: 4, size: 33, totalDataBytes: 80, ecBytesPerBlock: 20, blocks: [{ count: 1, dataBytes: 80 }], alignment: [6, 26], countBits: 8 },
+  { version: 5, size: 37, totalDataBytes: 108, ecBytesPerBlock: 26, blocks: [{ count: 1, dataBytes: 108 }], alignment: [6, 30], countBits: 8 },
+  { version: 6, size: 41, totalDataBytes: 136, ecBytesPerBlock: 18, blocks: [{ count: 2, dataBytes: 68 }], alignment: [6, 34], countBits: 8 },
+  { version: 7, size: 45, totalDataBytes: 156, ecBytesPerBlock: 20, blocks: [{ count: 2, dataBytes: 78 }], alignment: [6, 22, 38], countBits: 8 },
+  { version: 8, size: 49, totalDataBytes: 194, ecBytesPerBlock: 24, blocks: [{ count: 2, dataBytes: 97 }], alignment: [6, 24, 42], countBits: 8 },
+  { version: 9, size: 53, totalDataBytes: 232, ecBytesPerBlock: 30, blocks: [{ count: 2, dataBytes: 116 }], alignment: [6, 26, 46], countBits: 8 },
+  {
+    version: 10,
+    size: 57,
+    totalDataBytes: 274,
+    ecBytesPerBlock: 18,
+    blocks: [
+      { count: 2, dataBytes: 68 },
+      { count: 2, dataBytes: 69 },
+    ],
+    alignment: [6, 28, 50],
+    countBits: 16,
+  },
 ];
 
 const GF_EXP = new Uint8Array(512);
@@ -83,9 +115,22 @@ function rsComputeEcc(data: Uint8Array, ecCount: number): Uint8Array {
   return res;
 }
 
-function encodeQrMatrix(text: string): boolean[][] | null {
+function computeVersionInfoBits(version: number): number {
+  let d = version << 12;
+  for (let i = 17; i >= 12; i--) {
+    if ((d >> i) & 1) {
+      d ^= 0x1f25 << (i - 12);
+    }
+  }
+  return (version << 12) | d;
+}
+
+export function encodeQrMatrix(text: string): boolean[][] | null {
   const bytes = new TextEncoder().encode(text);
-  const spec = QR_VERSION_CAPACITY.find((s) => bytes.length + 2 <= s.totalDataBytes);
+  const spec = QR_VERSION_CAPACITY.find((s) => {
+    const headerBytes = s.countBits === 16 ? 3 : 2;
+    return bytes.length + headerBytes <= s.totalDataBytes;
+  });
   if (!spec) return null;
 
   const bits: number[] = [];
@@ -95,7 +140,7 @@ function encodeQrMatrix(text: string): boolean[][] | null {
     }
   };
   pushBits(0b0100, 4); // Byte mode
-  pushBits(bytes.length, 8);
+  pushBits(bytes.length, spec.countBits);
   for (let i = 0; i < bytes.length; i++) pushBits(bytes[i] ?? 0, 8);
   const maxBits = spec.totalDataBytes * 8;
   for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0);
@@ -114,10 +159,32 @@ function encodeQrMatrix(text: string): boolean[][] | null {
     padToggle = !padToggle;
   }
 
-  const ecc = rsComputeEcc(data, spec.ecBytesPerBlock);
-  const codewords = new Uint8Array(data.length + ecc.length);
-  codewords.set(data, 0);
-  codewords.set(ecc, data.length);
+  // Split data into ISO/IEC 18004 blocks and interleave data + ECC codewords
+  const dataBlocks: Uint8Array[] = [];
+  const eccBlocks: Uint8Array[] = [];
+  let offset = 0;
+  let maxDataLen = 0;
+  for (const group of spec.blocks) {
+    for (let b = 0; b < group.count; b++) {
+      const slice = data.slice(offset, offset + group.dataBytes);
+      offset += group.dataBytes;
+      dataBlocks.push(slice);
+      eccBlocks.push(rsComputeEcc(slice, spec.ecBytesPerBlock));
+      if (slice.length > maxDataLen) maxDataLen = slice.length;
+    }
+  }
+
+  const codewords: number[] = [];
+  for (let i = 0; i < maxDataLen; i++) {
+    for (const blk of dataBlocks) {
+      if (i < blk.length) codewords.push(blk[i] ?? 0);
+    }
+  }
+  for (let i = 0; i < spec.ecBytesPerBlock; i++) {
+    for (const blk of eccBlocks) {
+      codewords.push(blk[i] ?? 0);
+    }
+  }
 
   const size = spec.size;
   const grid: Array<Array<boolean | null>> = Array.from({ length: size }, () =>
@@ -147,12 +214,23 @@ function encodeQrMatrix(text: string): boolean[][] | null {
   drawFinder(0, size - 7);
   drawFinder(size - 7, 0);
 
+  // Alignment patterns (skipping the three finder corners)
   if (spec.alignment.length >= 2) {
-    const center = spec.alignment[1] ?? 18;
-    for (let r = -2; r <= 2; r++) {
-      for (let c = -2; c <= 2; c++) {
-        const dark = Math.max(Math.abs(r), Math.abs(c)) !== 1;
-        setMod(center + r, center + c, dark);
+    const lastIdx = spec.alignment.length - 1;
+    for (let ri = 0; ri < spec.alignment.length; ri++) {
+      for (let ci = 0; ci < spec.alignment.length; ci++) {
+        const isTopLeft = ri === 0 && ci === 0;
+        const isTopRight = ri === 0 && ci === lastIdx;
+        const isBottomLeft = ri === lastIdx && ci === 0;
+        if (isTopLeft || isTopRight || isBottomLeft) continue;
+        const centerR = spec.alignment[ri] ?? 0;
+        const centerC = spec.alignment[ci] ?? 0;
+        for (let r = -2; r <= 2; r++) {
+          for (let c = -2; c <= 2; c++) {
+            const dark = Math.max(Math.abs(r), Math.abs(c)) !== 1;
+            setMod(centerR + r, centerC + c, dark);
+          }
+        }
       }
     }
   }
@@ -171,6 +249,16 @@ function encodeQrMatrix(text: string): boolean[][] | null {
   for (let i = size - 8; i < size; i++) {
     if (grid[8]?.[i] === null) setMod(8, i, false);
     if (grid[i]?.[8] === null) setMod(i, 8, false);
+  }
+
+  // Reserve version info bits for Versions 7..10
+  if (spec.version >= 7) {
+    for (let i = 0; i < 18; i++) {
+      const a = Math.floor(i / 3);
+      const b = size - 11 + (i % 3);
+      setMod(b, a, false);
+      setMod(a, b, false);
+    }
   }
 
   // Place data bits with mask 0 ((r + c) % 2 === 0)
@@ -210,10 +298,33 @@ function encodeQrMatrix(text: string): boolean[][] | null {
     else setMod(size - 15 + i, 8, bit);
   }
 
+  // Write BCH(18, 6) version info bits for Versions 7..10
+  if (spec.version >= 7) {
+    const vInfo = computeVersionInfoBits(spec.version);
+    for (let i = 0; i < 18; i++) {
+      const bit = ((vInfo >> i) & 1) === 1;
+      const a = Math.floor(i / 3);
+      const b = size - 11 + (i % 3);
+      setMod(b, a, bit);
+      setMod(a, b, bit);
+    }
+  }
+
   return grid.map((row) => row.map((cell) => Boolean(cell)));
 }
 
-export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps) {
+function buildDirectPairingPayload(origin: string, roomId: string): PairingPayload {
+  const safeRoom = roomId.trim() || "team-workspace";
+  return {
+    mode: "direct",
+    roomId: safeRoom,
+    pairCode: safeRoom.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12).toUpperCase() || "DIRECT",
+    pairUrl: `${origin}/m/remote?room=${encodeURIComponent(safeRoom)}&pair=direct`,
+    expiresAt: null,
+  };
+}
+
+export function PairMobileModal({ open, boardId, roomId, onClose }: PairMobileModalProps) {
   const [pairing, setPairing] = useState<PairingPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -223,33 +334,60 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
   const mintPairing = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://adhdboardv1.vercel.app";
+    const fallbackRoom = (roomId || boardId || "team-workspace").trim() || "team-workspace";
+
     try {
+      const targetBoardId = boardId || roomId;
+      if (!targetBoardId) {
+        setPairing(buildDirectPairingPayload(origin, fallbackRoom));
+        return;
+      }
+
       const res = await fetch("/api/companion/pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(boardId ? { boardId } : {}),
+        body: JSON.stringify({ boardId: targetBoardId }),
       });
+
+      if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 503) {
+        // Automatic fallback to Direct Live Room Sync when unauthenticated, sandboxed, or DB unconfigured
+        setPairing(buildDirectPairingPayload(origin, fallbackRoom));
+        return;
+      }
+
       const data = (await res.json().catch(() => ({}))) as Partial<PairingPayload> & {
         pairingCode?: string;
         qrUrl?: string;
         message?: string;
         code?: string;
       };
+
       if (!res.ok) {
         setError(data.message || "Could not create mobile pairing code.");
+        setPairing(buildDirectPairingPayload(origin, fallbackRoom));
         return;
       }
+
       const code = data.pairingCode || data.pairCode || data.code || "";
-      const origin = typeof window !== "undefined" ? window.location.origin : "https://adhdboardv1.vercel.app";
-      const pairUrl = data.qrUrl || data.pairUrl || `${origin}/m/pair?code=${encodeURIComponent(code)}`;
+      const pairUrl =
+        data.qrUrl || data.pairUrl || `${origin}/m/pair?code=${encodeURIComponent(code)}`;
       const expiresAt = data.expiresAt || new Date(Date.now() + 120_000).toISOString();
-      setPairing({ pairCode: code, pairUrl, expiresAt });
+      setPairing({
+        mode: "secure",
+        pairCode: code,
+        pairUrl,
+        expiresAt,
+        roomId: data.roomId || fallbackRoom,
+      });
     } catch {
-      setError("Network error while creating pairing code.");
+      // Network/offline fallback so local-first room sync remains scannable
+      setPairing(buildDirectPairingPayload(origin, fallbackRoom));
     } finally {
       setLoading(false);
     }
-  }, [boardId]);
+  }, [boardId, roomId]);
 
   useEffect(() => {
     if (!open) return;
@@ -257,11 +395,15 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
   }, [open, mintPairing]);
 
   useEffect(() => {
-    if (!open || !pairing) return;
+    if (!open || !pairing || !pairing.expiresAt) {
+      setSecondsLeft(0);
+      return;
+    }
+    const expiresAt = pairing.expiresAt;
     const tick = () => {
       const remaining = Math.max(
         0,
-        Math.ceil((new Date(pairing.expiresAt).getTime() - Date.now()) / 1000)
+        Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000)
       );
       setSecondsLeft(remaining);
     };
@@ -286,7 +428,8 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-[var(--vc-z-modal)] flex items-center justify-center p-4"
+      style={{ backgroundColor: "color-mix(in srgb, var(--vc-bg) 72%, transparent)", backdropFilter: "blur(4px)" }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pair-mobile-title"
@@ -317,10 +460,50 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
           </button>
         </div>
 
+        {pairing && !loading && (
+          <div className="mt-3">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+              style={{
+                backgroundColor: "var(--vc-surface-elevated)",
+                borderColor: pairing.mode === "direct" ? "var(--vc-accent)" : "var(--vc-success)",
+                color: pairing.mode === "direct" ? "var(--vc-accent)" : "var(--vc-success)",
+              }}
+            >
+              {pairing.mode === "direct" ? (
+                <>
+                  <Wifi className="h-3 w-3" aria-hidden="true" />
+                  Direct Live Room Sync
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  Encrypted Single-Use Pairing
+                </>
+              )}
+            </span>
+          </div>
+        )}
+
         <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
-          Scan with your phone camera to open the installable VeloCanvas Mobile Companion as a
-          second-screen Live Cue HUD &amp; Remote. Single-use link expires in 120 seconds.
+          {pairing?.mode === "direct"
+            ? "Scan with your phone camera to connect directly to this live room as a second-screen Cue HUD & Remote."
+            : "Scan with your phone camera to open the installable VeloCanvas Mobile Companion as a second-screen Live Cue HUD & Remote. Single-use link expires in 120 seconds."}
         </p>
+
+        {error && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl border p-2.5 text-center text-[11px]"
+            style={{
+              backgroundColor: "var(--vc-surface-elevated)",
+              borderColor: "var(--vc-warning)",
+              color: "var(--vc-text)",
+            }}
+          >
+            {error} Showing Direct Live Room Sync QR instead.
+          </div>
+        )}
 
         <div className="my-5 flex flex-col items-center justify-center">
           {loading ? (
@@ -332,33 +515,28 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
                 color: "var(--vc-text-muted)",
               }}
             >
-              Generating secure QR…
-            </div>
-          ) : error ? (
-            <div
-              role="alert"
-              className="w-full rounded-xl border p-4 text-center text-xs"
-              style={{
-                borderColor: "var(--vc-danger)",
-                color: "var(--vc-text)",
-              }}
-            >
-              {error}
+              Generating QR code…
             </div>
           ) : qrMatrix ? (
-            <div className="rounded-xl bg-white p-3 shadow-inner">
+            <div
+              className="rounded-xl border p-3 shadow-inner"
+              style={{
+                backgroundColor: "#ffffff",
+                borderColor: "var(--vc-border)",
+              }}
+            >
               <svg
-                width="184"
-                height="184"
-                viewBox={`0 0 ${qrMatrix.length + 4} ${qrMatrix.length + 4}`}
+                width="196"
+                height="196"
+                viewBox={`0 0 ${qrMatrix.length + 8} ${qrMatrix.length + 8}`}
                 role="img"
                 aria-label={`QR code for pairing link ${pairing?.pairCode ?? ""}`}
               >
-                <rect x="0" y="0" width={qrMatrix.length + 4} height={qrMatrix.length + 4} fill="#ffffff" />
+                <rect x="0" y="0" width={qrMatrix.length + 8} height={qrMatrix.length + 8} fill="#ffffff" />
                 {qrMatrix.map((row, r) =>
                   row.map((dark, c) =>
                     dark ? (
-                      <rect key={`${r}-${c}`} x={c + 2} y={r + 2} width={1} height={1} fill="#0b0f19" />
+                      <rect key={`${r}-${c}`} x={c + 4} y={r + 4} width={1} height={1} fill="#0b0f19" />
                     ) : null
                   )
                 )}
@@ -370,6 +548,7 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
               style={{
                 backgroundColor: "var(--vc-surface-elevated)",
                 borderColor: "var(--vc-border)",
+                color: "var(--vc-text-muted)",
               }}
             >
               Use manual pairing code below
@@ -377,18 +556,27 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
           )}
 
           {pairing && !loading && (
-            <div className="mt-4 w-full space-y-2 text-center">
-              <p className="font-mono text-lg font-bold tracking-widest">
+            <div className="mt-4 w-full space-y-1.5 text-center">
+              <p className="break-all font-mono text-sm font-bold tracking-wider">
                 {pairing.pairCode || "—"}
               </p>
               <p
                 className="text-xs font-medium"
                 style={{
-                  color: secondsLeft <= 20 ? "var(--vc-warning)" : "var(--vc-text-muted)",
+                  color:
+                    pairing.mode === "direct"
+                      ? "var(--vc-text-muted)"
+                      : secondsLeft <= 20
+                        ? "var(--vc-warning)"
+                        : "var(--vc-text-muted)",
                 }}
                 aria-live="polite"
               >
-                {secondsLeft > 0 ? `Expires in ${secondsLeft}s` : "Pairing code expired"}
+                {pairing.mode === "direct"
+                  ? `Room: ${pairing.roomId ?? "team-workspace"} · No expiry`
+                  : secondsLeft > 0
+                    ? `Expires in ${secondsLeft}s`
+                    : "Pairing code expired"}
               </p>
             </div>
           )}
@@ -406,7 +594,7 @@ export function PairMobileModal({ open, boardId, onClose }: PairMobileModalProps
               color: "var(--vc-text)",
             }}
           >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
             {copied ? "Copied" : "Copy link"}
           </button>
           <button

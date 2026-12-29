@@ -206,9 +206,12 @@ export function shouldRedirectToMobile(req: RequestLike): boolean {
 export function isProtectedRoute(pathname: string): boolean {
   if (pathname === "/dashboard" || pathname === "/dashboard/") return true;
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return true;
-  if (pathname === "/m/boards" || pathname.startsWith("/m/boards/")) return true;
   return false;
 }
+
+export const SANDBOX_CODE_RUNNER_PATH = "/sandbox/code-runner.html";
+export const SANDBOX_RUNNER_CSP =
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'none'; connect-src 'none'; img-src 'none'; frame-ancestors 'self';";
 
 function appendVary(headers: Headers, value: string): void {
   const existing = headers.get("vary") ?? "";
@@ -239,10 +242,20 @@ function appendVary(headers: Headers, value: string): void {
 }
 
 export function middleware(req: NextRequest): NextResponse {
-  const nonce = generateNonce();
-  const csp = buildCspHeader(nonce);
   const url = req.nextUrl;
   const pathname = url.pathname;
+
+  // 0. Dedicated strict isolated CSP for the opaque-origin sandbox code runner iframe.
+  if (pathname === SANDBOX_CODE_RUNNER_PATH) {
+    const response = NextResponse.next();
+    response.headers.set("Content-Security-Policy", SANDBOX_RUNNER_CSP);
+    response.headers.set("X-Frame-Options", "SAMEORIGIN");
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    return response;
+  }
+
+  const nonce = generateNonce();
+  const csp = buildCspHeader(nonce);
   const mobileTargetPath = resolveMobileRedirectPath(pathname);
 
   // 1. Automatic mobile phone redirect (307 preserving query string).
@@ -256,7 +269,7 @@ export function middleware(req: NextRequest): NextResponse {
     return response;
   }
 
-  // 2. Auth guard for protected routes (/dashboard, /settings/*, /m/boards).
+  // 2. Auth guard for protected routes (/dashboard, /settings/*).
   if (isProtectedRoute(pathname)) {
     const cookies = parseCookies(req.headers.get("cookie"));
     const sessionCookie = cookies[SESSION_COOKIE_NAME]?.trim() ?? "";

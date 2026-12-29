@@ -186,16 +186,16 @@ export function TaskModeDrawer({
   return (
     <aside
       aria-label="Task Mode drawer"
+      data-wheel-trap="true"
       onPointerDown={(e) => e.stopPropagation()}
-      onWheel={(e) => e.stopPropagation()}
-      className="fixed left-[72px] top-20 bottom-6 z-40 w-[340px] flex flex-col rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden vc-animate-slide-left"
+      className="fixed left-[72px] top-[calc(var(--vc-topbar-h,64px)+0.75rem)] bottom-6 z-[var(--vc-z-drawer)] w-[340px] flex flex-col rounded-2xl os-popover backdrop-blur-xl border shadow-2xl os-text-primary overflow-hidden vc-animate-slide-left"
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--vc-border)] bg-[var(--vc-surface)]">
         <div className="flex items-center gap-2">
           <CheckSquare className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-          <h2 className="text-xs font-bold tracking-tight text-white">Task Mode</h2>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+          <h2 className="text-xs font-bold tracking-tight os-text-primary">Task Mode</h2>
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
             {openCount} open
           </span>
         </div>
@@ -208,8 +208,8 @@ export function TaskModeDrawer({
             title="Dim non-task cards on canvas"
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
               focusCanvas
-                ? "bg-sky-500 text-slate-950"
-                : "bg-slate-800 text-slate-300 hover:text-white"
+                ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
+                : "os-surface-btn os-text-muted hover:text-[var(--vc-text)]"
             }`}
           >
             <Eye className="w-3 h-3" aria-hidden="true" />
@@ -219,7 +219,7 @@ export function TaskModeDrawer({
             type="button"
             aria-label="Close Task Mode drawer"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
+            className="p-1 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -227,9 +227,9 @@ export function TaskModeDrawer({
       </div>
 
       {/* Board-wide Progress */}
-      <div className="px-4 py-3 border-b border-slate-800/80 space-y-2.5 bg-slate-950/50">
+      <div className="px-4 py-3 border-b border-[var(--vc-border)] space-y-2.5 bg-[var(--vc-surface-elevated)]">
         <div className="flex items-center justify-between text-[11px]">
-          <span className="text-slate-400">
+          <span className="os-text-muted">
             Board Progress ({completed}/{total})
           </span>
           <span className="font-mono font-semibold text-emerald-400">{pct}%</span>
@@ -240,7 +240,7 @@ export function TaskModeDrawer({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label="Board task progress"
-          className="h-2 w-full rounded-full bg-slate-800 overflow-hidden"
+          className="h-2 w-full rounded-full bg-[var(--vc-surface-hover)] overflow-hidden"
         >
           <div
             className="h-full bg-gradient-to-r from-sky-400 via-teal-400 to-emerald-400 transition-all duration-300"
@@ -258,8 +258,8 @@ export function TaskModeDrawer({
               onClick={() => setFilter(f)}
               className={`py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide transition-colors ${
                 filter === f
-                  ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800"
+                  ? "bg-sky-500/20 text-[var(--vc-accent)] border border-[var(--vc-accent)]/40"
+                  : "bg-[var(--vc-surface)] os-text-muted hover:text-[var(--vc-text)] border border-[var(--vc-border)]"
               }`}
             >
               {f}
@@ -270,12 +270,12 @@ export function TaskModeDrawer({
 
       {/* Quick Add */}
       {!readOnly && (
-        <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center gap-2 bg-slate-900/60">
+        <div className="px-3.5 py-2.5 border-b border-[var(--vc-border)] flex items-center gap-2 bg-[var(--vc-surface)]">
           <select
             aria-label="New task priority"
             value={quickPrio}
             onChange={(e) => setQuickPrio(e.target.value as TaskPriority)}
-            className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-[10px] uppercase font-bold text-slate-300 outline-none"
+            className="bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] rounded-lg px-2 py-1.5 text-[10px] uppercase font-bold os-text-primary outline-none"
           >
             <option value="high">High</option>
             <option value="med">Med</option>
@@ -290,7 +290,7 @@ export function TaskModeDrawer({
               if (e.key === "Enter") handleQuickAdd();
             }}
             placeholder="Quick-add task to board..."
-            className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+            className="flex-1 min-w-0 bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] rounded-lg px-2.5 py-1.5 text-xs os-text-primary outline-none focus:border-[var(--vc-accent)]"
           />
           <button
             type="button"
@@ -305,9 +305,12 @@ export function TaskModeDrawer({
       )}
 
       {/* Unified Task List */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2">
+      <div
+        data-wheel-trap="true"
+        className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2"
+      >
         {filtered.length === 0 ? (
-          <div className="py-12 text-center text-xs text-slate-500">
+          <div className="py-12 text-center text-xs os-text-muted">
             No tasks match this filter.
           </div>
         ) : (
@@ -321,8 +324,8 @@ export function TaskModeDrawer({
                   task.inspect ? "cursor-pointer" : ""
                 } ${
                   task.done
-                    ? "bg-slate-950/40 border-slate-800/60 opacity-65"
-                    : "bg-slate-950/90 border-slate-800 hover:border-sky-500/45"
+                    ? "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] opacity-65"
+                    : "bg-[var(--vc-surface)] border-[var(--vc-border)] hover:border-[var(--vc-accent)]/45"
                 }`}
               >
                 <button
@@ -337,7 +340,7 @@ export function TaskModeDrawer({
                   className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors disabled:opacity-60 ${
                     task.done
                       ? "bg-emerald-500 border-emerald-400 text-slate-950"
-                      : "border-slate-600 hover:border-sky-400 bg-slate-900"
+                      : "border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)] bg-[var(--vc-surface-elevated)]"
                   }`}
                 >
                   {task.done && <Check className="w-3 h-3 stroke-[3]" />}
@@ -345,41 +348,41 @@ export function TaskModeDrawer({
                 <div className="flex-1 min-w-0">
                   <p
                     className={`text-xs leading-snug ${
-                      task.done ? "line-through text-slate-500" : "text-slate-100"
+                      task.done ? "line-through os-text-muted" : "os-text-primary"
                     }`}
                   >
                     {task.text}
                   </p>
                   <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--vc-surface-elevated)] text-[var(--vc-accent)]">
                       {task.source}
                     </span>
-                    <span className="text-[10px] text-slate-400 truncate max-w-[115px]">
+                    <span className="text-[10px] os-text-muted truncate max-w-[115px]">
                       {task.nodeTitle}
                     </span>
                     {task.meta && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-300">
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--vc-surface-elevated)] os-text-muted">
                         {task.meta}
                       </span>
                     )}
                     {task.priority === "high" && !task.done && (
-                      <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                      <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400">
                         high
                       </span>
                     )}
                     {task.dueDate && (
-                      <span className="inline-flex items-center gap-0.5 text-[9px] text-sky-300">
+                      <span className="inline-flex items-center gap-0.5 text-[9px] text-[var(--vc-accent)]">
                         <Calendar className="w-2.5 h-2.5" />
                         {task.dueDate}
                       </span>
                     )}
                     {task.subtaskSummary && (
-                      <span className="inline-flex items-center gap-0.5 text-[9px] text-emerald-300">
+                      <span className="inline-flex items-center gap-0.5 text-[9px] text-emerald-400">
                         <ListChecks className="w-2.5 h-2.5" />
                         {task.subtaskSummary}
                       </span>
                     )}
-                    {task.hasNotes && <FileText className="w-2.5 h-2.5 text-slate-400" />}
+                    {task.hasNotes && <FileText className="w-2.5 h-2.5 os-text-muted" />}
                   </div>
                 </div>
                 {targetNode && (
@@ -390,7 +393,7 @@ export function TaskModeDrawer({
                       onJumpToNode(targetNode);
                     }}
                     title={`Jump to ${targetNode.title}`}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-sky-400 hover:bg-slate-800 shrink-0"
+                    className="p-1.5 rounded-lg os-text-muted hover:text-[var(--vc-accent)] hover:bg-[var(--vc-surface-hover)] shrink-0"
                   >
                     <Compass className="w-3.5 h-3.5" />
                   </button>

@@ -72,14 +72,14 @@ export function NodeFrame({
         width: node.width,
         height: collapsed ? 38 : node.height,
         zIndex: node.zIndex,
-        backgroundColor: isSticky ? node.color : "#111827",
+        backgroundColor: isSticky ? node.color : "var(--vc-surface)",
       }}
       className={`group flex flex-col rounded-xl border shadow-xl transition-shadow select-none ${
         selected
-          ? "border-sky-400 ring-2 ring-sky-400/50"
+          ? "border-[var(--vc-accent)] ring-2 ring-sky-400/50"
           : isSticky
             ? "border-black/15"
-            : "border-slate-700/80"
+            : "border-[var(--vc-border-strong)]"
       }`}
     >
       {/* Drag Handle Header */}
@@ -95,7 +95,7 @@ export function NodeFrame({
         } ${canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
           isSticky
             ? "border-black/10 text-slate-900"
-            : "border-slate-800 bg-slate-900/85 text-slate-200"
+            : "border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-[var(--vc-text)]"
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -110,7 +110,7 @@ export function NodeFrame({
               if (!readOnly) onPatch(node.id, { title: e.target.value });
             }}
             className={`bg-transparent text-xs font-semibold truncate outline-none w-full disabled:cursor-default ${
-              isSticky ? "text-slate-900" : "text-slate-100"
+              isSticky ? "text-slate-900" : "text-[var(--vc-text)]"
             }`}
             aria-label={`Card title: ${node.title || node.type}`}
           />
@@ -168,7 +168,7 @@ export function NodeFrame({
       {/* Node Body */}
       {!collapsed && (
         <div
-          className="flex-1 min-h-0 overflow-hidden select-text"
+          className="flex-1 min-h-0 overflow-hidden overscroll-contain select-text"
           onPointerDown={(e) => e.stopPropagation()}
         >
           {children}
@@ -191,7 +191,7 @@ export function NodeFrame({
               e.stopPropagation();
               onConnectEnd(node.id, side);
             }}
-            className={`absolute ${className} w-3.5 h-3.5 rounded-full bg-sky-400 border-2 border-slate-950 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:scale-125 transition-all cursor-crosshair`}
+            className={`absolute ${className} w-3.5 h-3.5 rounded-full bg-sky-400 border-2 border-[var(--vc-surface)] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:scale-125 transition-all cursor-crosshair`}
           />
         ))}
 
@@ -205,7 +205,7 @@ export function NodeFrame({
             onResizeStart(node.id, e);
           }}
           style={{ transform: `scale(${Math.max(0.8, Math.min(1.4, 1 / zoom))})` }}
-          className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-sky-400 border-2 border-slate-950 cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity"
+          className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-sky-400 border-2 border-[var(--vc-surface)] cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity"
           title="Resize"
         />
       )}

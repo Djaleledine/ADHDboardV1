@@ -12,6 +12,8 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { ThemeToggle } from "../ThemeToggle";
+import { AccountMenuButton } from "../auth/AccountMenuButton";
 import { MobileInstallPrompt } from "./MobileInstallPrompt";
 
 export type MobileSyncTone = "synced" | "syncing" | "offline";
@@ -29,7 +31,7 @@ export interface MobileAppShellProps {
   headerRight?: React.ReactNode;
   /** Hide install banner on full-bleed views like teleprompter */
   hideInstallBanner?: boolean;
-  /** Optional AMOLED black theme hint */
+  /** Optional AMOLED black theme hint (used on call teleprompter remote) */
   amoled?: boolean;
   children: React.ReactNode;
 }
@@ -39,7 +41,7 @@ interface NavTab {
   label: string;
   href: string;
   match: (pathname: string) => boolean;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 }
 
 const DESKTOP_PREF_COOKIE = "vc_device_pref=desktop; Path=/; Max-Age=31536000; SameSite=Lax";
@@ -56,7 +58,8 @@ function resolveDefaultDesktopHref(pathname: string): string {
 /**
  * Shared mobile PWA application shell:
  * - `100dvh` + `env(safe-area-inset-*)` notch/Dynamic Island/gesture-bar safe
- * - Compact header with sync pill, Install CTA, and 1-tap "Desktop View" override
+ * - Compact header with ThemeToggle, AccountMenuButton, sync pill, Install CTA & Desktop View override
+ * - Semantic `--vc-*` tokens across Light, Dark, and AMOLED themes
  * - 4-tab bottom NavigationBar with >= 44x44px touch targets
  */
 export function MobileAppShell({
@@ -156,38 +159,45 @@ export function MobileAppShell({
         amoled ? "bg-black text-zinc-50" : "bg-[var(--vc-bg)] text-[var(--vc-text)]"
       }`}
     >
-      {/* Compact Safe-Area Top Header */}
-      <header className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--vc-border)] bg-[var(--vc-surface)]">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Compact Safe-Area Top Header (no overflow-hidden so AccountMenu popover renders cleanly) */}
+      <header
+        className={`relative z-30 shrink-0 flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-[var(--vc-border)] ${
+          amoled ? "bg-black" : "bg-[var(--vc-surface)]"
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <Link
             href="/m"
-            className="text-sm font-bold tracking-tight truncate min-h-[44px] inline-flex items-center"
+            className="text-sm font-bold tracking-tight truncate min-h-[40px] inline-flex items-center text-[var(--vc-text)]"
           >
             {title}
           </Link>
           <span
             aria-live="polite"
-            className={`inline-flex items-center gap-1 rounded-full border bg-[var(--vc-surface-elevated)] px-2 py-0.5 text-[11px] font-medium shrink-0 ${syncColor}`}
+            className={`inline-flex items-center gap-1 rounded-full border bg-[var(--vc-surface-elevated)] px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${syncColor}`}
           >
             {effectiveSync === "offline" ? (
               <WifiOff className="w-3 h-3" aria-hidden="true" />
             ) : (
               <Wifi className="w-3 h-3" aria-hidden="true" />
             )}
-            <span>{syncLabel}</span>
+            <span className="hidden xs:inline sm:inline">{syncLabel}</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {headerRight}
           <MobileInstallPrompt compact />
+          <ThemeToggle variant="icon" className="!h-10 !w-10" />
+          <AccountMenuButton compact />
           <button
             type="button"
             onClick={handleDesktopView}
             aria-label="Switch to Desktop View"
-            className="min-h-[44px] min-w-[44px] px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-xs font-medium text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)]"
+            title="Switch to Desktop View"
+            className="h-10 w-10 sm:w-auto sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-xs font-medium text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)] shrink-0"
           >
-            <Monitor className="w-3.5 h-3.5 shrink-0" />
+            <Monitor className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">Desktop</span>
           </button>
         </div>
@@ -203,7 +213,7 @@ export function MobileAppShell({
       {/* Bottom 4-Tab Navigation Bar (>= 44x44px touch targets) */}
       <nav
         aria-label="Mobile workspace navigation"
-        className={`shrink-0 grid grid-cols-4 border-t border-[var(--vc-border)] ${
+        className={`relative z-20 shrink-0 grid grid-cols-4 border-t border-[var(--vc-border)] ${
           amoled ? "bg-black" : "bg-[var(--vc-surface)]"
         }`}
       >

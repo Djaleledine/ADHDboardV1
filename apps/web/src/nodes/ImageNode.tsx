@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import type { ContentAddressedBlobStore } from "@velocanvas/sync";
 import { Image as ImageIcon, Maximize2, MessageSquare, X } from "lucide-react";
 
 export interface ImageCommentMarker {
@@ -16,6 +17,7 @@ export interface ImageNodeDataLike {
   id: string;
   title: string;
   blobHash?: string;
+  src?: string;
   srcUrl?: string;
   fileName?: string;
   caption?: string;
@@ -24,6 +26,8 @@ export interface ImageNodeDataLike {
 
 export interface ImageNodeProps {
   node: ImageNodeDataLike;
+  /** Optional BlobStore used to resolve `node.blobHash` when `src`/`srcUrl` is empty or `blob:`. */
+  blobStore?: ContentAddressedBlobStore;
   /** Optional resolver mapping an authenticated blob hash to a fetchable URL/object URL. */
   resolveBlobUrl?: (blobHash: string) => string | null;
   onPatch?: (id: string, patch: Partial<ImageNodeDataLike>) => void;
@@ -56,6 +60,7 @@ function isSafeImageSrc(raw: string | null | undefined): string | null {
  */
 export function ImageNode({
   node,
+  blobStore,
   resolveBlobUrl,
   onPatch,
   onAddMarker,
@@ -66,10 +71,42 @@ export function ImageNode({
   const [placingMarker, setPlacingMarker] = useState(false);
   const [activeMarkerId, setActiveMarkerId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [blobObjectUrl, setBlobObjectUrl] = useState<string | null>(null);
+
+  const inlineSrc = node.src ?? node.srcUrl;
+  const needsBlobResolution =
+    Boolean(node.blobHash) && (!inlineSrc || inlineSrc.startsWith("blob:"));
+
+  useEffect(() => {
+    if (!blobStore || !node.blobHash || !needsBlobResolution) {
+      setBlobObjectUrl(null);
+      return;
+    }
+    let cancelled = false;
+    let urlToRevoke: string | null = null;
+    void blobStore.getObjectUrl(node.blobHash).then((url) => {
+      if (!url) return;
+      if (cancelled) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      urlToRevoke = url;
+      setBlobObjectUrl(url);
+    });
+    return () => {
+      cancelled = true;
+      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
+    };
+  }, [blobStore, node.blobHash, needsBlobResolution]);
 
   const resolvedFromHash =
     node.blobHash && resolveBlobUrl ? resolveBlobUrl(node.blobHash) : null;
-  const safeSrc = isSafeImageSrc(resolvedFromHash ?? node.srcUrl);
+  const safeSrc = isSafeImageSrc(blobObjectUrl ?? resolvedFromHash ?? inlineSrc);
+
+  useEffect(() => {
+    setLoadError(false);
+  }, [safeSrc]);
+
   const markers = node.markers ?? [];
   const activeMarker = activeMarkerId
     ? markers.find((m) => m.id === activeMarkerId) ?? null
@@ -92,15 +129,10 @@ export function ImageNode({
 
   return (
     <div
-      className="flex flex-col h-full overflow-hidden rounded-lg"
-      style={{
-        backgroundColor: "var(--vc-surface, #0f172a)",
-        color: "var(--vc-text, #f1f5f9)",
-      }}
+      className="flex flex-col h-full overflow-hidden rounded-lg bg-[var(--vc-surface)] text-[var(--vc-text)]"
     >
       <div
-        className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b text-[11px]"
-        style={{ borderColor: "var(--vc-border, rgba(148,163,184,0.2))" }}
+        className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--vc-border)] text-[11px]"
       >
         <span className="truncate font-medium">
           {node.fileName || node.title || "Image"}
@@ -112,7 +144,7 @@ export function ImageNode({
               onClick={() => setShowMarkers((prev) => !prev)}
               aria-pressed={showMarkers}
               aria-label={showMarkers ? "Hide comment markers" : "Show comment markers"}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-800/70 text-[10px]"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--vc-surface-hover)] text-[10px]"
             >
               <MessageSquare className="w-3 h-3" />
               {markers.length}
@@ -128,7 +160,7 @@ export function ImageNode({
               className={`px-1.5 py-0.5 rounded text-[10px] ${
                 placingMarker
                   ? "bg-sky-500 text-slate-950 font-semibold"
-                  : "hover:bg-slate-800/70"
+                  : "hover:bg-[var(--vc-surface-hover)]"
               }`}
             >
               + Pin
@@ -140,7 +172,7 @@ export function ImageNode({
               onClick={() => setInspectOpen(true)}
               aria-label="Inspect image fullscreen"
               title="Inspect image"
-              className="p-1 rounded hover:bg-slate-800/70"
+              className="p-1 rounded hover:bg-[var(--vc-surface-hover)]"
             >
               <Maximize2 className="w-3 h-3" />
             </button>
@@ -150,7 +182,7 @@ export function ImageNode({
 
       <div
         onClick={handleImageClick}
-        className={`relative flex-1 min-h-0 flex items-center justify-center bg-slate-950/60 overflow-hidden ${
+        className={`relative flex-1 min-h-0 flex items-center justify-center bg-[var(--vc-surface-elevated)] overflow-hidden ${
           placingMarker ? "cursor-crosshair" : ""
         }`}
       >
@@ -165,7 +197,7 @@ export function ImageNode({
             className="max-w-full max-h-full w-auto h-auto object-contain select-none"
           />
         ) : (
-          <div className="flex flex-col items-center gap-1.5 text-slate-400 p-4 text-center">
+          <div className="flex flex-col items-center gap-1.5 text-[var(--vc-text-muted)] p-4 text-center">
             <ImageIcon className="w-7 h-7 opacity-60" aria-hidden="true" />
             <span className="text-[11px]">
               {loadError ? "Image unavailable (Blob Store auth required)" : "No image attached"}
@@ -197,31 +229,31 @@ export function ImageNode({
 
         {activeMarker && (
           <div
+            data-wheel-trap="true"
             onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-2 left-2 right-2 rounded-md border border-slate-700 bg-slate-950/95 px-2.5 py-1.5 text-[11px] shadow-lg"
+            className="absolute bottom-2 left-2 right-2 max-h-24 overflow-y-auto overscroll-contain rounded-md border border-[var(--vc-border-strong)] bg-[var(--vc-surface-popover)] px-2.5 py-1.5 text-[11px] shadow-lg"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-amber-300 truncate">{activeMarker.author}</span>
+              <span className="font-semibold text-[var(--vc-warning)] truncate">{activeMarker.author}</span>
               <button
                 type="button"
                 onClick={() => setActiveMarkerId(null)}
                 aria-label="Close marker preview"
-                className="text-slate-400 hover:text-white"
+                className="text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
               >
                 <X className="w-3 h-3" />
               </button>
             </div>
-            <p className="text-slate-200 mt-0.5 line-clamp-2">{activeMarker.text}</p>
+            <p className="text-[var(--vc-text)] mt-0.5 line-clamp-2">{activeMarker.text}</p>
           </div>
         )}
       </div>
 
       <div
-        className="px-2.5 py-1.5 border-t"
-        style={{ borderColor: "var(--vc-border, rgba(148,163,184,0.2))" }}
+        className="px-2.5 py-1.5 border-t border-[var(--vc-border)]"
       >
         {readOnly || !onPatch ? (
-          <p className="text-[11px] truncate" style={{ color: "var(--vc-text-muted, #94a3b8)" }}>
+          <p className="text-[11px] truncate text-[var(--vc-text-muted)]">
             {node.caption || "—"}
           </p>
         ) : (
@@ -231,7 +263,7 @@ export function ImageNode({
             aria-label="Image caption"
             onChange={(e) => onPatch(node.id, { caption: e.target.value })}
             placeholder="Add a caption..."
-            className="w-full bg-transparent text-[11px] outline-none placeholder:text-slate-500"
+            className="w-full bg-transparent text-[11px] text-[var(--vc-text)] outline-none placeholder:text-[var(--vc-text-muted)]"
           />
         )}
       </div>

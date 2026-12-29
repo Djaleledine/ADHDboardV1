@@ -195,33 +195,35 @@ export function CommentsDrawer({
   return (
     <aside
       aria-label="Comments drawer"
-      className="fixed top-16 right-4 bottom-20 z-40 w-80 rounded-2xl border border-slate-700/80 bg-slate-900/95 backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden text-slate-100"
+      data-wheel-trap="true"
+      onPointerDown={(e) => e.stopPropagation()}
+      className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] right-4 bottom-20 z-[var(--vc-z-drawer)] w-80 rounded-2xl border os-popover backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden os-text-primary"
     >
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--vc-border)]">
         <div className="flex items-center gap-2 min-w-0">
-          <MessageSquare className="w-4 h-4 text-sky-400 shrink-0" />
+          <MessageSquare className="w-4 h-4 text-[var(--vc-accent)] shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-xs font-bold text-white truncate">
+            <h2 className="text-xs font-bold os-text-primary truncate">
               {selectedNode ? `Comments: ${selectedNode.title}` : "All Board Comments"}
             </h2>
-            <div className="text-[10px] text-slate-400">Threaded · @mentions · CRDT synced</div>
+            <div className="text-[10px] os-text-muted">Threaded · @mentions · CRDT synced</div>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close comments drawer"
-          className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+          className="p-1 rounded-lg os-text-muted hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)]"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="px-4 py-2 border-b border-slate-800/80 flex items-center justify-between text-[11px]">
-        <span className="text-slate-400" aria-live="polite">
+      <div className="px-4 py-2 border-b border-[var(--vc-border)] flex items-center justify-between text-[11px]">
+        <span className="os-text-muted" aria-live="polite">
           {threadEntries.length} thread{threadEntries.length === 1 ? "" : "s"}
         </span>
-        <label className="inline-flex items-center gap-1.5 text-slate-400 cursor-pointer">
+        <label className="inline-flex items-center gap-1.5 os-text-muted cursor-pointer">
           <input
             type="checkbox"
             checked={showResolved}
@@ -232,9 +234,12 @@ export function CommentsDrawer({
         </label>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div
+        data-wheel-trap="true"
+        className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2.5"
+      >
         {threadEntries.length === 0 ? (
-          <div className="py-10 text-center text-xs text-slate-500">
+          <div className="py-10 text-center text-xs os-text-muted">
             No open comments{selectedNode ? " on this card" : ""}.
             {allowPosting ? " Select a card and post below!" : ""}
           </div>
@@ -244,8 +249,8 @@ export function CommentsDrawer({
               key={root.id}
               className={`p-3 rounded-xl border text-xs space-y-2 ${
                 root.resolved
-                  ? "bg-slate-950/40 border-slate-800/60 opacity-65"
-                  : "bg-slate-950/90 border-slate-800"
+                  ? "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] opacity-65"
+                  : "bg-[var(--vc-surface)] border-[var(--vc-border)]"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -288,11 +293,11 @@ export function CommentsDrawer({
                 </div>
               </div>
 
-              <p className="text-slate-200 leading-relaxed whitespace-pre-wrap">
+              <p className="os-text-primary leading-relaxed whitespace-pre-wrap">
                 {renderCommentText(root.text)}
               </p>
 
-              <div className="text-[10px] text-slate-500 flex items-center justify-between">
+              <div className="text-[10px] os-text-muted flex items-center justify-between">
                 <span>{root.author}</span>
                 <span>
                   {new Date(root.createdAt).toLocaleTimeString([], {
@@ -303,13 +308,13 @@ export function CommentsDrawer({
               </div>
 
               {replies.length > 0 && (
-                <div className="pl-2.5 ml-1 border-l-2 border-slate-800 space-y-2 pt-1">
+                <div className="pl-2.5 ml-1 border-l-2 border-[var(--vc-border)] space-y-2 pt-1">
                   {replies.map((reply) => (
                     <div key={reply.id} className="space-y-0.5">
-                      <p className="text-[11px] text-slate-300 leading-snug whitespace-pre-wrap">
+                      <p className="text-[11px] os-text-primary leading-snug whitespace-pre-wrap">
                         {renderCommentText(reply.text)}
                       </p>
-                      <div className="text-[10px] text-slate-500 flex items-center justify-between">
+                      <div className="text-[10px] os-text-muted flex items-center justify-between">
                         <span>{reply.author}</span>
                         <span>
                           {new Date(reply.createdAt).toLocaleTimeString([], {
@@ -327,12 +332,12 @@ export function CommentsDrawer({
         )}
       </div>
 
-      <div className="relative p-3 border-t border-slate-800 bg-slate-950/70 space-y-1.5">
+      <div className="relative p-3 border-t border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] space-y-1.5">
         {mentionQuery !== null && filteredMentions.length > 0 && (
           <ul
             role="listbox"
             aria-label="Mention suggestions"
-            className="absolute left-3 right-3 bottom-full mb-1 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden z-50"
+            className="absolute left-3 right-3 bottom-full mb-1 rounded-xl os-popover border shadow-2xl overflow-hidden z-[var(--vc-z-popover)]"
           >
             {filteredMentions.map((name, idx) => (
               <li key={name} role="option" aria-selected={idx === mentionIndex}>
@@ -341,8 +346,8 @@ export function CommentsDrawer({
                   onClick={() => applyMention(name)}
                   className={`w-full text-left px-3 py-1.5 text-xs ${
                     idx === mentionIndex
-                      ? "bg-sky-500/20 text-sky-200"
-                      : "text-slate-300 hover:bg-slate-800"
+                      ? "bg-sky-500/20 text-[var(--vc-accent)]"
+                      : "os-text-primary hover:bg-[var(--vc-surface-hover)]"
                   }`}
                 >
                   @{name}
@@ -353,19 +358,19 @@ export function CommentsDrawer({
         )}
 
         {!allowPosting ? (
-          <div className="text-[11px] text-amber-300/90 text-center py-1">
+          <div className="text-[11px] text-amber-400 text-center py-1">
             Read-only viewer access — commenting is disabled.
           </div>
         ) : targetNode ? (
           <>
             {replyingTo && (
-              <div className="flex items-center justify-between text-[10px] text-sky-300 bg-sky-500/10 border border-sky-500/25 rounded-lg px-2 py-1">
+              <div className="flex items-center justify-between text-[10px] text-[var(--vc-accent)] bg-sky-500/10 border border-sky-500/25 rounded-lg px-2 py-1">
                 <span>Replying to {replyingTo.author}</span>
                 <button
                   type="button"
                   onClick={() => setReplyingTo(null)}
                   aria-label="Cancel reply"
-                  className="hover:text-white"
+                  className="hover:text-[var(--vc-text)]"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -404,20 +409,20 @@ export function CommentsDrawer({
                     ? `Reply to @${replyingTo.author}...`
                     : `Comment on "${targetNode.title.slice(0, 18)}" (@name)...`
                 }
-                className="flex-1 min-w-0 bg-slate-900 border border-slate-800 focus:border-sky-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                className="flex-1 min-w-0 bg-[var(--vc-surface)] border border-[var(--vc-border)] focus:border-[var(--vc-accent)] rounded-xl px-3 py-2 text-xs os-text-primary outline-none"
               />
               <button
                 type="button"
                 aria-label="Post comment"
                 onClick={handleAddComment}
-                className="p-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950"
+                className="p-2 rounded-xl bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)]"
               >
                 <Send className="w-3.5 h-3.5" />
               </button>
             </div>
           </>
         ) : (
-          <div className="text-[11px] text-slate-500 text-center">Add a card to start commenting</div>
+          <div className="text-[11px] os-text-muted text-center">Add a card to start commenting</div>
         )}
       </div>
     </aside>

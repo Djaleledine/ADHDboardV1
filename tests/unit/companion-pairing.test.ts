@@ -133,4 +133,34 @@ describe("companion pairing security model", () => {
     const owner = store.claim(issued.pairingCode, "owner-1", t0 + 6_000);
     expect(owner.status).toBe(200);
   });
+
+  it("encodes 107+ byte and 260+ byte pairing URLs into valid square QR matrices (V1..V10)", async () => {
+    const { encodeQrMatrix } = await import(
+      "../../apps/web/src/components/companion/PairMobileModal"
+    );
+
+    const urls = [
+      "https://v.eu/m",
+      `https://adhdboardv1.vercel.app/m/pair?code=${"A".repeat(65)}`,
+      `https://adhdboardv1.vercel.app/m/pair?code=${"B".repeat(120)}`,
+      `https://adhdboardv1.vercel.app/m/pair?code=${"C".repeat(220)}`,
+    ];
+
+    for (const url of urls) {
+      const matrix = encodeQrMatrix(url);
+      expect(matrix).not.toBeNull();
+      const size = matrix!.length;
+      expect(size).toBeGreaterThanOrEqual(21);
+      expect(matrix![0]?.length).toBe(size);
+      // Verify 7x7 top-left finder outer border
+      for (let i = 0; i < 7; i++) {
+        expect(matrix![0]?.[i]).toBe(true);
+        expect(matrix![6]?.[i]).toBe(true);
+        expect(matrix![i]?.[0]).toBe(true);
+        expect(matrix![i]?.[6]).toBe(true);
+      }
+    }
+
+    expect(encodeQrMatrix("X".repeat(280))).toBeNull();
+  });
 });

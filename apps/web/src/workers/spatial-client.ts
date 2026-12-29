@@ -37,17 +37,20 @@ import type {
 interface PendingCall {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 export const MAX_RESTARTS = 3;
+export const INIT_RPC_TIMEOUT_MS = 6_000;
+export const DEFAULT_RPC_TIMEOUT_MS = 8_000;
 
 const DEFAULT_SPRING_STIFFNESS = 180.0;
 const DEFAULT_SPRING_DAMPING = 26.832815729997478; // 2 * sqrt(180)
 
 /**
  * Mandatory Rust/WASM RPC client communicating with `spatial.worker.ts` off the main thread.
- * Includes crash recovery (`worker.onerror` / `worker.onmessageerror`) rejecting all pending
- * RPCs immediately and restarting up to `MAX_RESTARTS` times.
+ * Includes crash recovery (`worker.onerror` / `worker.onmessageerror`) and per-RPC timeouts
+ * rejecting all pending RPCs immediately and restarting up to `MAX_RESTARTS` times.
  */
 export class SpatialWorkerClient {
   public readonly backend = "rust-wasm" as const;
@@ -82,6 +85,9 @@ export class SpatialWorkerClient {
       const call = this.pending.get(data.id);
       if (!call) return;
       this.pending.delete(data.id);
+      if (call.timer !== null) {
+        clearTimeout(call.timer);
+      }
       if (data.ok) {
         call.resolve(data.result);
       } else {
@@ -106,6 +112,9 @@ export class SpatialWorkerClient {
     const entries = Array.from(this.pending.values());
     this.pending.clear();
     for (const call of entries) {
+      if (call.timer !== null) {
+        clearTimeout(call.timer);
+      }
       call.reject(error);
     }
   }
@@ -125,7 +134,7 @@ export class SpatialWorkerClient {
       this.restartCount += 1;
       this.spawnWorker();
       if (this.initialized && this.worker) {
-        void this.rpc<{ backend: "rust-wasm" }>({ type: "init" })
+        void this.rpc<{ backend: "rust-wasm" }>({ type: "init" }, INIT_RPC_TIMEOUT_MS)
           .then(() => {
             if (!this.destroyed) {
               this.onRestart?.();
@@ -142,7 +151,10 @@ export class SpatialWorkerClient {
     return this.restartCount;
   }
 
-  private rpc<T>(payload: Record<string, unknown>): Promise<T> {
+  private rpc<T>(
+    payload: Record<string, unknown>,
+    timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS
+  ): Promise<T> {
     if (this.destroyed) {
       return Promise.reject(new Error("Spatial worker client has been destroyed"));
     }
@@ -150,14 +162,26 @@ export class SpatialWorkerClient {
       return Promise.reject(new Error("Rust/WASM spatial worker unavailable"));
     }
     const id = this.nextId++;
+    const rpcType = typeof payload.type === "string" ? payload.type : "unknown";
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      const timer = setTimeout(() => {
+        const call = this.pending.get(id);
+        if (!call) return;
+        this.pending.delete(id);
+        call.reject(new Error(`Spatial worker RPC "${rpcType}" timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      this.pending.set(id, {
+        resolve: resolve as (v: unknown) => void,
+        reject,
+        timer,
+      });
       this.worker!.postMessage({ id, ...payload });
     });
   }
 
   public async init(): Promise<"rust-wasm"> {
-    const res = await this.rpc<{ backend: "rust-wasm" }>({ type: "init" });
+    const res = await this.rpc<{ backend: "rust-wasm" }>({ type: "init" }, INIT_RPC_TIMEOUT_MS);
     this.initialized = true;
     return res.backend;
   }

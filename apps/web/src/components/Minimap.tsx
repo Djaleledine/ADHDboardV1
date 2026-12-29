@@ -69,9 +69,9 @@ export function Minimap({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => setCollapsed(false)}
         title="Show Minimap"
-        className="fixed right-3 bottom-5 z-40 inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 text-xs text-slate-300 hover:text-white shadow-xl"
+        className="fixed right-3 bottom-12 z-[var(--vc-z-hud)] inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl os-glass backdrop-blur-md border text-xs os-text-primary hover:bg-[var(--vc-surface-hover)] shadow-xl"
       >
-        <MapIcon className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+        <MapIcon className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
         Map
       </button>
     );
@@ -98,19 +98,20 @@ export function Minimap({
     <div
       role="region"
       aria-label="Board minimap"
+      data-wheel-trap="true"
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed right-3 bottom-5 z-40 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl overflow-hidden"
+      className="fixed right-3 bottom-12 z-[var(--vc-z-hud)] rounded-2xl os-glass backdrop-blur-md border shadow-2xl overflow-hidden"
     >
-      <div className="flex items-center justify-between px-2.5 py-1 border-b border-slate-800 text-[10px] font-mono text-slate-400">
+      <div className="flex items-center justify-between px-2.5 py-1 border-b border-[var(--vc-border)] text-[10px] font-mono os-text-muted">
         <span className="inline-flex items-center gap-1">
-          <MapIcon className="w-3 h-3 text-sky-400" aria-hidden="true" />
+          <MapIcon className="w-3 h-3 text-[var(--vc-accent)]" aria-hidden="true" />
           Radar ({nodes.length})
         </span>
         <button
           type="button"
           aria-label="Collapse minimap"
           onClick={() => setCollapsed(true)}
-          className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
+          className="p-0.5 rounded hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
           title="Collapse Minimap"
         >
           <Minimize2 className="w-3 h-3" />
@@ -120,7 +121,7 @@ export function Minimap({
         width={MAP_W}
         height={MAP_H}
         aria-label="Click or drag to navigate board"
-        className="block cursor-crosshair bg-slate-950/90"
+        className="block cursor-crosshair bg-[var(--vc-canvas-bg)]"
         onPointerDown={(e) => {
           e.stopPropagation();
           draggingRef.current = true;
