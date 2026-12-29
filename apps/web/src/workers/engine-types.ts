@@ -10,6 +10,11 @@ export const NODE_TYPE_IDS: Readonly<Record<string, number>> = {
   code: 7,
   kanban: 8,
   frame: 9,
+  gantt: 10,
+  table: 11,
+  chart: 12,
+  mindmap: 13,
+  decision: 14,
 };
 
 /**
@@ -222,6 +227,58 @@ export interface DataFlowUpdate {
   value: number;
   formatted: string;
   source_count: number;
+}
+
+export interface FormulaEvalResult {
+  ok: boolean;
+  value: number;
+  formatted: string;
+  error_code: string | null;
+  error_message: string | null;
+  tip: string | null;
+  missing_vars: string[];
+}
+
+export interface DataFlowV2Node {
+  id: string;
+  kind: string;
+  value: number;
+  expr?: string | null;
+  variable_name?: string | null;
+  locked?: boolean;
+}
+
+export interface DataFlowV2Edge {
+  id: string;
+  from_id: string;
+  to_id: string;
+  mode: "one-way" | "two-way";
+  variable_name?: string | null;
+  paused?: boolean;
+}
+
+export interface DataFlowV2Diagnostic {
+  code: string;
+  message: string;
+  tip: string;
+  node_id: string | null;
+  edge_id: string | null;
+}
+
+export interface DataFlowV2Update {
+  id: string;
+  value: number;
+  formatted: string;
+  source_count: number;
+  error: DataFlowV2Diagnostic | null;
+}
+
+export interface DataFlowV2Result {
+  updates: DataFlowV2Update[];
+  variable_updates: Record<string, number>;
+  diagnostics: DataFlowV2Diagnostic[];
+  cycle_node_ids: string[];
+  evaluation_order: string[];
 }
 
 export interface GamificationInput {

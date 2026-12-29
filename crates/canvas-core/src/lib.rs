@@ -20,7 +20,12 @@ use cue_engine::{CueEngine, CueRuleInput};
 use gamify::{compute_gamification_state, GamificationInput};
 use geometry::{route_orthogonal_connector, AnchorSide, Point2D, RoutedConnector};
 use gesture::{classify_swipe, recognize_shape, solve_pinch_zoom};
-use workflow::{compute_workflow_stats, evaluate_expression, propagate_data_flow, topological_sort_board, DataFlowNode, WorkflowStepInput};
+use std::collections::HashMap;
+use workflow::{
+    compute_workflow_stats, evaluate_expression, evaluate_formula_with_vars, propagate_data_flow,
+    propagate_data_flow_v2, topological_sort_board, DataFlowNode, DataFlowV2Edge, DataFlowV2Node,
+    WorkflowStepInput,
+};
 use ink::{generate_stroke_outline, simplify_douglas_peucker, smooth_catmull_rom, InkPoint};
 use layout::{
     align_rects, auto_organize_dag, compute_snap_guides, distribute_rects, hit_test_polyline_edges, EdgePolylineInput,
@@ -300,6 +305,22 @@ impl CanvasCoreEngine {
         serde_wasm_bindgen::to_value(&res).unwrap_or(JsValue::NULL)
     }
 
+    /// Word-boundary formula lexer + recursive-descent evaluator with named variables.
+    pub fn evaluate_formula_with_vars(
+        &self,
+        expr: &str,
+        vars_js: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let vars: HashMap<String, f64> = if vars_js.is_null() || vars_js.is_undefined() {
+            HashMap::new()
+        } else {
+            serde_wasm_bindgen::from_value(vars_js)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?
+        };
+        let res = evaluate_formula_with_vars(expr, &vars);
+        serde_wasm_bindgen::to_value(&res).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     /// Computes workflow DAG progress, ready/blocked steps, and critical path in Rust.
     pub fn compute_workflow_stats(&self, steps_js: JsValue) -> Result<JsValue, JsValue> {
         let steps: Vec<WorkflowStepInput> = serde_wasm_bindgen::from_value(steps_js)
@@ -429,6 +450,35 @@ impl CanvasCoreEngine {
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let updates = propagate_data_flow(&nodes, &edges);
         serde_wasm_bindgen::to_value(&updates).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Evaluates v2 data flow across one-way and two-way bindings with named variables and cycle diagnostics.
+    pub fn propagate_data_flow_v2(
+        &self,
+        nodes_js: JsValue,
+        edges_js: JsValue,
+        vars_js: JsValue,
+        changed_ids_js: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let nodes: Vec<DataFlowV2Node> = serde_wasm_bindgen::from_value(nodes_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let edges: Vec<DataFlowV2Edge> = serde_wasm_bindgen::from_value(edges_js)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let vars: HashMap<String, f64> = if vars_js.is_null() || vars_js.is_undefined() {
+            HashMap::new()
+        } else {
+            serde_wasm_bindgen::from_value(vars_js)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?
+        };
+        let changed_node_ids: Vec<String> =
+            if changed_ids_js.is_null() || changed_ids_js.is_undefined() {
+                Vec::new()
+            } else {
+                serde_wasm_bindgen::from_value(changed_ids_js)
+                    .map_err(|e| JsValue::from_str(&e.to_string()))?
+            };
+        let res = propagate_data_flow_v2(&nodes, &edges, &vars, &changed_node_ids);
+        serde_wasm_bindgen::to_value(&res).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Pure-Rust ADHD gamification, XP curve, combo multiplier, and achievement badges.

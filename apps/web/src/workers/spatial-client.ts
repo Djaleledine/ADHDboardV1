@@ -11,7 +11,11 @@ import type {
   CueMatchResult,
   DataFlowNode,
   DataFlowUpdate,
+  DataFlowV2Edge,
+  DataFlowV2Node,
+  DataFlowV2Result,
   ExprEvalResult,
+  FormulaEvalResult,
   GamificationInput,
   GamificationState,
   InkPoint,
@@ -343,6 +347,14 @@ export class SpatialWorkerClient {
     return this.rpc<ExprEvalResult>({ type: "evaluateExpression", expr });
   }
 
+  /** Word-boundary formula lexer + recursive-descent evaluator with named variables. */
+  public async evaluateFormulaWithVars(
+    expr: string,
+    vars: Record<string, number> = {}
+  ): Promise<FormulaEvalResult> {
+    return this.rpc<FormulaEvalResult>({ type: "evaluateFormulaWithVars", expr, vars });
+  }
+
   /** Pure-Rust topological sort & cycle detector for the canvas graph. */
   public async topologicalSortBoard(
     nodes: LayoutNodeInput[],
@@ -373,6 +385,22 @@ export class SpatialWorkerClient {
     edges: LayoutEdgeInput[]
   ): Promise<DataFlowUpdate[]> {
     return this.rpc<DataFlowUpdate[]>({ type: "propagateDataFlow", nodes, edges });
+  }
+
+  /** V2 one-way / two-way data flow propagation with named variables and cycle/formula diagnostics. */
+  public async propagateDataFlowV2(
+    nodes: DataFlowV2Node[],
+    edges: DataFlowV2Edge[],
+    vars: Record<string, number> = {},
+    changedNodeIds: string[] = []
+  ): Promise<DataFlowV2Result> {
+    return this.rpc<DataFlowV2Result>({
+      type: "propagateDataFlowV2",
+      nodes,
+      edges,
+      vars,
+      changedNodeIds,
+    });
   }
 
   /** Pure-Rust Focus XP curve, combo multiplier, and badge evaluation. */
