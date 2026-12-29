@@ -128,13 +128,13 @@ export function Toolbar({
             onSelectTool(tool.id);
           }
         }}
-        className={`group relative flex items-center justify-center w-10 h-10 rounded-xl transition-all disabled:opacity-35 disabled:cursor-not-allowed ${
+        className={`group relative flex items-center justify-center w-9 h-9 rounded-xl transition-all disabled:opacity-35 disabled:cursor-not-allowed ${
           active
             ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] shadow-lg scale-[1.04]"
             : `${tool.accent ?? "os-text-primary"} hover:bg-[var(--vc-surface-hover)]`
         }`}
       >
-        <Icon className="w-[17px] h-[17px]" aria-hidden="true" />
+        <Icon className="w-[16px] h-[16px]" aria-hidden="true" />
         <span
           aria-hidden="true"
           className="absolute bottom-0.5 right-1 text-[8px] font-mono opacity-55"
@@ -150,15 +150,15 @@ export function Toolbar({
       aria-label="Canvas Tools"
       data-wheel-trap="true"
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed left-3 top-1/2 -translate-y-1/2 z-[var(--vc-z-hud)] flex flex-col items-center gap-1 p-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-2xl max-h-[calc(100vh-var(--vc-topbar-h,64px)-3.5rem)] overflow-y-auto overscroll-contain"
+      className="fixed left-3 top-[calc(var(--vc-topbar-h,64px)+0.75rem)] z-[var(--vc-z-hud)] flex flex-col items-center gap-0.5 p-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-2xl max-h-[calc(100dvh-var(--vc-topbar-h,64px)-1.5rem)] overflow-y-auto overscroll-contain"
     >
-      <div role="group" aria-label="Navigation and drawing tools" className="flex flex-col items-center gap-1">
+      <div role="group" aria-label="Navigation and drawing tools" className="flex flex-col items-center gap-0.5">
         {NAV_TOOLS.map(renderToolButton)}
       </div>
 
-      <div className="w-7 h-px os-divider my-1" aria-hidden="true" />
+      <div className="w-7 h-px os-divider my-0.5" aria-hidden="true" />
 
-      <div role="group" aria-label="Card creation tools" className="flex flex-col items-center gap-1">
+      <div role="group" aria-label="Card creation tools" className="flex flex-col items-center gap-0.5">
         {orderedCardTools.map(renderToolButton)}
         {onInsertCloudStencil && !readOnly && (
           <button
@@ -167,13 +167,13 @@ export function Toolbar({
             aria-label="Cloud architecture stencils"
             title="Cloud & Architecture Stencils"
             onClick={() => setStencilsOpen((prev) => !prev)}
-            className={`relative flex items-center justify-center w-10 h-10 rounded-xl transition-all ${
+            className={`relative flex items-center justify-center w-9 h-9 rounded-xl transition-all ${
               stencilsOpen
                 ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] shadow-lg"
                 : "text-sky-400 hover:bg-[var(--vc-surface-hover)]"
             }`}
           >
-            <Network className="w-[17px] h-[17px]" aria-hidden="true" />
+            <Network className="w-[16px] h-[16px]" aria-hidden="true" />
           </button>
         )}
       </div>

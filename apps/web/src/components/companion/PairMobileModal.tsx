@@ -340,7 +340,9 @@ export function PairMobileModal({ open, boardId, roomId, onClose }: PairMobileMo
 
     try {
       const targetBoardId = boardId || roomId;
-      if (!targetBoardId) {
+      const hasSessionHint =
+        typeof document !== "undefined" && document.cookie.includes("vc_logged_in=1");
+      if (!targetBoardId || !hasSessionHint) {
         setPairing(buildDirectPairingPayload(origin, fallbackRoom));
         return;
       }

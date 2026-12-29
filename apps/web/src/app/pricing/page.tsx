@@ -80,6 +80,9 @@ export default function PricingPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (typeof document === "undefined" || !document.cookie.includes("vc_logged_in=1")) {
+      return;
+    }
     fetch("/api/orgs")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { organizations?: OrgOption[] } | null) => {

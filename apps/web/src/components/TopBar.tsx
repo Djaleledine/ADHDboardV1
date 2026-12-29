@@ -286,10 +286,12 @@ export function TopBar({
         role="banner"
         aria-label="VeloCanvas Workspace Bar"
         onPointerDown={(e) => e.stopPropagation()}
-        className="fixed top-3 left-3 right-3 z-[var(--vc-z-hud)] flex items-center justify-between gap-2 pointer-events-none flex-wrap"
+        className={`fixed top-3 left-3 right-3 ${
+          openMenu !== "none" ? "z-[var(--vc-z-popover)]" : "z-[var(--vc-z-hud)]"
+        } flex items-center justify-between gap-1.5 pointer-events-none flex-wrap lg:flex-nowrap`}
       >
         {/* Zone 1 (Left): Brand, Sync, Read-Only Badge & Tasks */}
-        <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
+        <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl shrink-0">
           <BrandHeader
             brandName={brandName}
             brandLogoUrl={brandLogoUrl}
@@ -353,7 +355,7 @@ export function TopBar({
         </div>
 
         {/* Zone 2 (Center): 4-Mode Toggle (3 Modes + Orthogonal Low-Power), Search & Boards */}
-        <div className="pointer-events-auto flex items-center gap-1.5 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
+        <div className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl shrink-0">
           <ModeSwitcherBar
             activeMode={activeMode}
             isLowPower={isLowPower}
@@ -365,10 +367,10 @@ export function TopBar({
             type="button"
             onClick={onOpenCommandPalette ?? onOpenSearch}
             aria-label="Open Spotlight Search and Command Palette"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl os-surface-btn text-xs os-text-primary transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-xl os-surface-btn text-xs os-text-primary transition-colors"
           >
             <Search className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
-            <span className="hidden md:inline">Search</span>
+            <span className="hidden xl:inline">Search</span>
             <kbd className="hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] os-text-muted">
               ⌘K
             </kbd>
@@ -382,7 +384,7 @@ export function TopBar({
               aria-haspopup="menu"
               aria-label="Templates and workspace profiles"
               onClick={() => setOpenMenu((m) => (m === "templates" ? "none" : "templates"))}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium transition-colors ${
                 openMenu === "templates"
                   ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
                   : "os-surface-btn os-text-primary"
@@ -390,7 +392,7 @@ export function TopBar({
               title="Open templates or switch company profile"
             >
               <LayoutTemplate className="w-3.5 h-3.5 text-violet-400" />
-              <span className="hidden md:inline">Templates</span>
+              <span className="hidden xl:inline">Templates</span>
             </button>
 
             {openMenu === "templates" && (
@@ -497,7 +499,7 @@ export function TopBar({
         </div>
 
         {/* Zone 3 (Right): Opt-In XP Badge (Focus mode only), Peers, Meeting, Share & Control Center */}
-        <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
+        <div className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl shrink-0">
           <PeerPresenceBar
             peers={peers}
             followingPeerId={followingPeerId}
@@ -519,14 +521,14 @@ export function TopBar({
             }}
             aria-label="Open Meeting Co-Pilot"
             title="Start or open Meeting Co-Pilot"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-colors border ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors border ${
               activeMode === "meeting"
                 ? "bg-emerald-500 text-slate-950 border-emerald-400"
-                : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30"
+                : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-500 dark:text-emerald-300 border-emerald-500/30"
             }`}
           >
             <Video className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Meeting</span>
+            <span className="hidden xl:inline">Meeting</span>
           </button>
 
           <button
@@ -534,14 +536,14 @@ export function TopBar({
             onClick={() => void handleShare()}
             aria-label="Share workspace"
             title="Share workspace or manage read-only links"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors ${
               copied
                 ? "bg-emerald-500 text-slate-950"
-                : "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-400 border border-indigo-500/30"
+                : "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-500 dark:text-indigo-400 border border-indigo-500/30"
             }`}
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{copied ? "Copied!" : "Share"}</span>
+            <span className="hidden xl:inline">{copied ? "Copied" : "Share"}</span>
           </button>
 
           <ThemeToggle variant="icon" />

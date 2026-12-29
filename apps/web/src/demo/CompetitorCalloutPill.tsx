@@ -39,7 +39,7 @@ export function CompetitorCalloutPill({
         </span>
         <span className="text-xs font-bold">{label}</span>
         <span className="text-[11px]" style={{ color: "var(--vc-text-muted)" }}>
-          vs. {vsCompetitors}
+          vs. {vsCompetitors.replace(/^vs\.\s*/i, "")}
         </span>
       </div>
       {!compact && (

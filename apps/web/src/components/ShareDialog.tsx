@@ -52,9 +52,17 @@ export function ShareDialog({
   const apiBase = `/api/boards/${encodeURIComponent(boardId)}/share`;
 
   const loadLinks = useCallback(async () => {
-    setLoading(true);
     setError(null);
     setServiceUnavailable(false);
+    const hasSessionHint =
+      typeof document !== "undefined" && document.cookie.includes("vc_logged_in=1");
+    if (!hasSessionHint) {
+      setLinks([]);
+      setLoading(false);
+      setServiceUnavailable(true);
+      return;
+    }
+    setLoading(true);
     try {
       const res = await fetch(apiBase, { method: "GET", credentials: "same-origin" });
       if (res.status === 503) {
