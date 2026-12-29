@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import type { ContentAddressedBlobStore } from "@velocanvas/sync";
-import { Image as ImageIcon, Maximize2, MessageSquare, X } from "lucide-react";
+import { ArrowUpRight, Image as ImageIcon, Maximize2, MessageSquare, X } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
 
 export interface ImageCommentMarker {
   id: string;
@@ -66,6 +67,7 @@ export function ImageNode({
   onAddMarker,
   readOnly = false,
 }: ImageNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const [inspectOpen, setInspectOpen] = useState(false);
   const [showMarkers, setShowMarkers] = useState(true);
   const [placingMarker, setPlacingMarker] = useState(false);
@@ -138,6 +140,31 @@ export function ImageNode({
           {node.fileName || node.title || "Image"}
         </span>
         <div className="flex items-center gap-1 shrink-0">
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const caption = node.caption?.trim() || node.title || node.fileName || "Image";
+                openSendViaArrow(
+                  {
+                    nodeId: node.id,
+                    nodeType: "image",
+                    kind: "text",
+                    label: node.title || node.fileName || "Image caption",
+                    rawValue: caption,
+                  },
+                  { x: rect.left, y: rect.bottom + 4 }
+                );
+              }}
+              aria-label="Send image caption via arrow"
+              title="Send image caption via arrow"
+              className="p-1 rounded hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400"
+            >
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
           {markers.length > 0 && (
             <button
               type="button"

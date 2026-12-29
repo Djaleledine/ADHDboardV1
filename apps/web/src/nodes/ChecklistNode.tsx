@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import type { ChecklistItem, ChecklistNodeData, TaskPriority } from "@velocanvas/sync";
-import { Calendar, Check, FileText, Plus, Trash2, User } from "lucide-react";
+import { ArrowUpRight, Calendar, Check, FileText, Link2, Plus, Trash2, User } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
 
 export interface ChecklistNodeProps {
   node: ChecklistNodeData;
@@ -23,6 +24,7 @@ export function ChecklistNode({
   onInspectTask,
   readOnly = false,
 }: ChecklistNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const [draft, setDraft] = useState("");
   const [draftPriority, setDraftPriority] = useState<TaskPriority>("med");
 
@@ -60,6 +62,39 @@ export function ChecklistNode({
     onPatch(node.id, { items: node.items.filter((i) => !i.done) });
   };
 
+  const handleSendPct = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "checklist",
+        kind: "number",
+        label: `${node.title || "Checklist"} %`,
+        rawValue: pct,
+        numericValue: pct,
+        suggestedVarName: "progress_pct",
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
+
+  const handleSendItem = (item: ChecklistItem, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "checklist",
+        kind: "task",
+        label: item.text,
+        rawValue: item,
+        itemId: item.id,
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
+
   return (
     <div className="flex flex-col h-full bg-[var(--vc-surface)] text-[var(--vc-text)]">
       {/* Spacious Progress Header */}
@@ -68,8 +103,19 @@ export function ChecklistNode({
           <span className="font-medium text-[var(--vc-text)]">
             {doneCount} of {totalCount} done
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <span className="font-mono text-[var(--vc-success)] font-semibold">{pct}%</span>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={handleSendPct}
+                aria-label="Send completion percentage via arrow"
+                title="Send completion % via arrow"
+                className="p-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400"
+              >
+                <ArrowUpRight className="w-2.5 h-2.5" />
+              </button>
+            )}
             {doneCount > 0 && !readOnly && (
               <button
                 type="button"
@@ -114,6 +160,7 @@ export function ChecklistNode({
             const subTotal = item.subtasks?.length ?? 0;
             const subDone = item.subtasks?.filter((s) => s.done).length ?? 0;
             const hasMeta = Boolean(item.dueDate || item.assignee || item.notes || subTotal > 0);
+            const linkSymbol = item.linkedRef?.mode === "two-way" ? "↔" : "→";
             return (
               <div
                 key={item.id}
@@ -154,6 +201,15 @@ export function ChecklistNode({
                     >
                       {item.text}
                     </span>
+                    {item.linkedRef && (
+                      <span
+                        title={`Linked (${item.linkedRef.mode})`}
+                        className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-sky-500/15 text-sky-400 text-[9px] font-mono shrink-0"
+                      >
+                        <Link2 className="w-2.5 h-2.5" />
+                        {linkSymbol}
+                      </span>
+                    )}
                   </div>
                   {hasMeta && (
                     <div className="flex items-center gap-2 text-[10px] text-[var(--vc-text-muted)] pl-3 flex-wrap">
@@ -178,6 +234,18 @@ export function ChecklistNode({
                     </div>
                   )}
                 </button>
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={(e) => handleSendItem(item, e)}
+                    aria-label={`Send task ${item.text} via arrow`}
+                    title="Send task via arrow"
+                    className="mt-0.5 p-1 rounded opacity-0 group-hover/item:opacity-100 focus:opacity-100 hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400 transition-opacity shrink-0"
+                  >
+                    <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             );
           })

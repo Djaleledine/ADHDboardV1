@@ -1,8 +1,21 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import type { AnchorSide, CanvasNode } from "@velocanvas/sync";
-import { ChevronDown, ChevronUp, Copy, GripHorizontal, Lock, Trash2, Unlock } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  GripHorizontal,
+  Lock,
+  Trash2,
+  Unlock,
+} from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
+import { getNodeDisplayLabel, getNodePrimaryNumericValue } from "../dataflow/adapters";
+import { sanitizeVariableName } from "../dataflow/errors";
 
 export interface NodeFrameProps {
   node: CanvasNode;
@@ -17,6 +30,7 @@ export interface NodeFrameProps {
   onPatch: (id: string, patch: Partial<CanvasNode>) => void;
   onDuplicate?: (id: string) => void;
   onDelete: (id: string) => void;
+  onSendCard?: (node: CanvasNode) => void;
   onContextMenu?: (node: CanvasNode, e: React.MouseEvent) => void;
   children: React.ReactNode;
 }
@@ -41,12 +55,48 @@ export function NodeFrame({
   onPatch,
   onDuplicate,
   onDelete,
+  onSendCard,
   onContextMenu,
   children,
 }: NodeFrameProps) {
+  const { openSendViaArrow, getNodeErrors } = useTransfer();
+  const [showErrors, setShowErrors] = useState(false);
+  const nodeErrors = getNodeErrors(node.id);
   const isSticky = node.type === "sticky";
   const collapsed = Boolean(node.collapsed);
   const canDrag = !readOnly && !node.locked;
+
+  const handleSendCard = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (onSendCard) {
+      onSendCard(node);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const numeric = getNodePrimaryNumericValue(node);
+    const label = getNodeDisplayLabel(node);
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: node.type,
+        kind: "whole-card",
+        label,
+        rawValue: node,
+        ...(numeric !== null
+          ? {
+              numericValue: numeric,
+              suggestedVarName: sanitizeVariableName(label),
+            }
+          : {}),
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
+
+  const firstErr = nodeErrors[0];
+  const errorTooltip = firstErr
+    ? `${firstErr.diagnostic.message}${firstErr.diagnostic.tip ? ` — Tip: ${firstErr.diagnostic.tip}` : ""}`
+    : "";
 
   return (
     <div
@@ -90,7 +140,7 @@ export function NodeFrame({
           if (!canDrag) return;
           onMoveStart(node.id, e);
         }}
-        className={`flex items-center justify-between gap-2 px-3 py-1.5 ${
+        className={`relative flex items-center justify-between gap-2 px-3 py-1.5 ${
           collapsed ? "rounded-xl" : "rounded-t-xl border-b"
         } ${canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
           isSticky
@@ -115,52 +165,101 @@ export function NodeFrame({
             aria-label={`Card title: ${node.title || node.type}`}
           />
         </div>
-        {!readOnly && (
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {nodeErrors.length > 0 && (
             <button
               type="button"
-              aria-label={collapsed ? `Expand ${node.title || "card"}` : `Collapse ${node.title || "card"}`}
-              aria-expanded={!collapsed}
-              title={collapsed ? "Expand card" : "Collapse card"}
+              aria-label={`${nodeErrors.length} data-flow ${nodeErrors.length === 1 ? "error" : "errors"} on ${node.title || node.type}`}
+              aria-expanded={showErrors}
+              title={errorTooltip}
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onPatch(node.id, { collapsed: !collapsed })}
-              className="p-1 rounded hover:bg-black/15"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowErrors((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300 text-[10px] font-semibold hover:bg-amber-500/30 transition-colors"
             >
-              {collapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+              <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+              <span>{nodeErrors.length}</span>
             </button>
-            {onDuplicate && (
+          )}
+          {!readOnly && (
+            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
               <button
                 type="button"
-                aria-label={`Duplicate ${node.title || "card"}`}
-                title="Duplicate card"
+                aria-label={`Send ${node.title || "card"} via arrow`}
+                title="Send card via arrow"
                 onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => onDuplicate(node.id)}
+                onClick={handleSendCard}
+                className="p-1 rounded hover:bg-sky-500/20 hover:text-sky-400"
+              >
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                aria-label={collapsed ? `Expand ${node.title || "card"}` : `Collapse ${node.title || "card"}`}
+                aria-expanded={!collapsed}
+                title={collapsed ? "Expand card" : "Collapse card"}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onPatch(node.id, { collapsed: !collapsed })}
                 className="p-1 rounded hover:bg-black/15"
               >
-                <Copy className="w-3 h-3" />
+                {collapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
               </button>
-            )}
-            <button
-              type="button"
-              aria-label={node.locked ? `Unlock ${node.title || "card"}` : `Lock ${node.title || "card"}`}
-              aria-pressed={Boolean(node.locked)}
-              title={node.locked ? "Unlock" : "Lock"}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onPatch(node.id, { locked: !node.locked })}
-              className="p-1 rounded hover:bg-black/15"
-            >
-              {node.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-            </button>
-            <button
-              type="button"
-              aria-label={`Delete ${node.title || "card"}`}
-              title="Delete node"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onDelete(node.id)}
-              className="p-1 rounded hover:bg-rose-500/20 hover:text-rose-400"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
+              {onDuplicate && (
+                <button
+                  type="button"
+                  aria-label={`Duplicate ${node.title || "card"}`}
+                  title="Duplicate card"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onDuplicate(node.id)}
+                  className="p-1 rounded hover:bg-black/15"
+                >
+                  <Copy className="w-3 h-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={node.locked ? `Unlock ${node.title || "card"}` : `Lock ${node.title || "card"}`}
+                aria-pressed={Boolean(node.locked)}
+                title={node.locked ? "Unlock" : "Lock"}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onPatch(node.id, { locked: !node.locked })}
+                className="p-1 rounded hover:bg-black/15"
+              >
+                {node.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete ${node.title || "card"}`}
+                title="Delete node"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onDelete(node.id)}
+                className="p-1 rounded hover:bg-rose-500/20 hover:text-rose-400"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+        </div>
+        {showErrors && nodeErrors.length > 0 && (
+          <div
+            role="alert"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute right-2 top-full mt-1 z-50 w-72 rounded-lg border border-amber-500/40 bg-[var(--vc-surface-popover)] p-2.5 text-[11px] text-[var(--vc-text)] shadow-xl space-y-2"
+          >
+            {nodeErrors.map((err) => (
+              <div key={err.bindingId} className="space-y-0.5">
+                <p className="font-semibold text-amber-500 dark:text-amber-300 leading-snug">
+                  {err.diagnostic.message}
+                </p>
+                {err.diagnostic.tip && (
+                  <p className="text-[10px] text-[var(--vc-text-muted)] leading-snug">
+                    Tip: {err.diagnostic.tip}
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

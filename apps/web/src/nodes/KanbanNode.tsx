@@ -1,19 +1,22 @@
 "use client";
 
 import React, { useState } from "react";
-import type { KanbanNodeData } from "@velocanvas/sync";
+import type { KanbanCard, KanbanColumn, KanbanNodeData } from "@velocanvas/sync";
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Calendar,
   Check,
   FileText,
+  Link2,
   ListChecks,
   Plus,
   Trash2,
   User,
   X,
 } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
 
 export interface KanbanNodeProps {
   node: KanbanNodeData;
@@ -34,9 +37,47 @@ export function KanbanNode({
   onInspectCard,
   readOnly = false,
 }: KanbanNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [newColTitle, setNewColTitle] = useState("");
   const [addingCol, setAddingCol] = useState(false);
+
+  const handleSendColumn = (col: KanbanColumn, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "kanban",
+        kind: "task-list",
+        label: col.title,
+        rawValue: col.cards,
+        columnId: col.id,
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
+
+  const handleSendCard = (
+    col: KanbanColumn,
+    card: KanbanCard,
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "kanban",
+        kind: "task",
+        label: card.title,
+        rawValue: card,
+        columnId: col.id,
+        itemId: card.id,
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
 
   const addCard = (colId: string) => {
     if (readOnly) return;
@@ -132,17 +173,30 @@ export function KanbanNode({
                 {col.cards.length}
               </span>
             </div>
-            {node.columns.length > 1 && !readOnly && (
-              <button
-                type="button"
-                onClick={() => removeColumn(col.id)}
-                aria-label={`Delete column ${col.title}`}
-                title="Delete column"
-                className="p-0.5 rounded text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)] hover:bg-rose-500/10"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            )}
+            <div className="flex items-center gap-0.5 shrink-0">
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={(e) => handleSendColumn(col, e)}
+                  aria-label={`Send column ${col.title} via arrow`}
+                  title="Send column cards via arrow"
+                  className="p-0.5 rounded text-[var(--vc-text-muted)] hover:text-sky-400 hover:bg-sky-500/15"
+                >
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+              {node.columns.length > 1 && !readOnly && (
+                <button
+                  type="button"
+                  onClick={() => removeColumn(col.id)}
+                  aria-label={`Delete column ${col.title}`}
+                  title="Delete column"
+                  className="p-0.5 rounded text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)] hover:bg-rose-500/10"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div
@@ -157,6 +211,7 @@ export function KanbanNode({
                 Boolean(card.assignee) ||
                 Boolean(card.notes?.trim()) ||
                 subTotal > 0;
+              const linkSymbol = card.linkedRef?.mode === "two-way" ? "↔" : "→";
 
               return (
                 <div
@@ -191,6 +246,16 @@ export function KanbanNode({
                     <span className={`flex-1 leading-snug ${card.done ? "line-through" : ""}`}>
                       {card.title}
                     </span>
+
+                    {card.linkedRef && (
+                      <span
+                        title={`Linked (${card.linkedRef.mode})`}
+                        className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-sky-500/15 text-sky-400 text-[9px] font-mono shrink-0"
+                      >
+                        <Link2 className="w-2.5 h-2.5" />
+                        {linkSymbol}
+                      </span>
+                    )}
 
                     {card.priority && (
                       <span
@@ -232,6 +297,15 @@ export function KanbanNode({
 
                   {!readOnly && (
                     <div className="flex items-center justify-end gap-0.5 mt-1.5 opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        aria-label={`Send card ${card.title} via arrow`}
+                        title="Send card via arrow"
+                        onClick={(e) => handleSendCard(col, card, e)}
+                        className="p-0.5 rounded hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400"
+                      >
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
                       {node.columns.length > 1 && (
                         <button
                           type="button"

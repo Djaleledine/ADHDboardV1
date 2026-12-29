@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { ContentAddressedBlobStore, PdfNodeData } from "@velocanvas/sync";
-import { ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
@@ -14,6 +15,7 @@ export interface PdfNodeProps {
 }
 
 export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfDocRef = useRef<{ hash: string; doc: PDFDocumentProxy } | null>(null);
   const extractedForHashRef = useRef<string | null>(null);
@@ -159,6 +161,24 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
     }
   };
 
+  const handleSendExcerpt = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const excerpt = node.extractedText?.trim()
+      ? node.extractedText.trim().slice(0, 600)
+      : `${node.fileName || "PDF"} (page ${activePage}/${activePageCount})`;
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "pdf",
+        kind: "text",
+        label: node.fileName || node.title || "PDF excerpt",
+        rawValue: excerpt,
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
+
   return (
     <div className="flex flex-col h-full bg-[var(--vc-surface)] text-[var(--vc-text)]">
       {!node.blobHash ? (
@@ -196,6 +216,17 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
               {node.fileName}
             </span>
             <div className="flex items-center gap-1">
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={handleSendExcerpt}
+                  aria-label="Send PDF excerpt via arrow"
+                  title="Send PDF excerpt via arrow"
+                  className="p-0.5 rounded hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400"
+                >
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Previous PDF page"

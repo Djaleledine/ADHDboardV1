@@ -2,7 +2,9 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { CodeCellNodeData } from "@velocanvas/sync";
-import { Check, Copy, Play, Shield, Trash2 } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Play, Shield, Trash2 } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
+import { extractFirstNumber, sanitizeVariableName } from "../dataflow/errors";
 
 export type SupportedCodeLanguage =
   | "javascript"
@@ -534,6 +536,26 @@ function getLanguageBadgeClass(language: string): string {
   }
 }
 
+function classifyCodePayload(raw: string): {
+  kind: "json" | "number" | "text";
+  numericValue?: number;
+} {
+  const trimmed = raw.trim();
+  if (trimmed && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
+    try {
+      JSON.parse(trimmed);
+      return { kind: "json" };
+    } catch {
+      // fall through to number/text
+    }
+  }
+  const numeric = extractFirstNumber(trimmed);
+  if (numeric !== null) {
+    return { kind: "number", numericValue: numeric };
+  }
+  return { kind: "text" };
+}
+
 export function CodeCellNode({
   node,
   onPatch,
@@ -541,6 +563,7 @@ export function CodeCellNode({
   allowExecution,
   readOnly = false,
 }: CodeCellNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const [copied, setCopied] = useState(false);
   const [running, setRunning] = useState(false);
   const [sandboxRun, setSandboxRun] = useState<{ runId: string; code: string } | null>(null);
@@ -552,6 +575,32 @@ export function CodeCellNode({
   const language = node.language as string;
   const canExecute = Boolean(allowCodeExecution || allowExecution) && !readOnly;
   const tokens = useMemo(() => tokenizeCode(node.code, language), [node.code, language]);
+
+  const handleSendOutput = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const raw = node.lastOutput?.trim() ? node.lastOutput : node.code;
+    const classified = classifyCodePayload(raw);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const label = node.lastOutput?.trim()
+      ? `${node.title || "Code"} output`
+      : node.title || "Code snippet";
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "code",
+        kind: classified.kind,
+        label,
+        rawValue: raw,
+        ...(classified.numericValue !== undefined
+          ? {
+              numericValue: classified.numericValue,
+              suggestedVarName: sanitizeVariableName(node.title || "code_output"),
+            }
+          : {}),
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
 
   const dispatchSandboxRun = () => {
     if (!sandboxRun) return;
@@ -693,6 +742,17 @@ export function CodeCellNode({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleSendOutput}
+              aria-label={node.lastOutput?.trim() ? "Send code output via arrow" : "Send code via arrow"}
+              title={node.lastOutput?.trim() ? "Send output via arrow" : "Send code via arrow"}
+              className="p-1 rounded hover:bg-sky-500/20 text-slate-400 hover:text-sky-400"
+            >
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void copyCode()}

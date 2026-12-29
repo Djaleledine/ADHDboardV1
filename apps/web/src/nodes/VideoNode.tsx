@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { ContentAddressedBlobStore, VideoNodeData } from "@velocanvas/sync";
-import { BookmarkPlus, Film } from "lucide-react";
+import { ArrowUpRight, BookmarkPlus, Film } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
 
 export interface VideoNodeProps {
   node: VideoNodeData;
@@ -34,6 +35,7 @@ function isSafeVideoSrc(raw: string | null | undefined): string | null {
 }
 
 export function VideoNode({ node, blobStore, onPatch, readOnly = false }: VideoNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const safeExternalUrl = isSafeVideoSrc(node.srcUrl);
   const [objectUrl, setObjectUrl] = useState<string | null>(safeExternalUrl);
@@ -153,18 +155,47 @@ export function VideoNode({ node, blobStore, onPatch, readOnly = false }: VideoN
             className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-1 space-y-1"
           >
             {node.bookmarks.map((bm) => (
-              <button
+              <div
                 key={bm.id}
-                type="button"
-                aria-label={`Jump to ${formatTime(bm.timeSeconds)}: ${bm.label}`}
-                onClick={() => {
-                  if (videoRef.current) videoRef.current.currentTime = bm.timeSeconds;
-                }}
-                className="w-full flex items-center gap-2 text-left text-[11px] px-2 py-1 rounded bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)]"
+                className="group/bm flex items-center gap-1 rounded bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] pr-1"
               >
-                <span className="font-mono text-violet-400">{formatTime(bm.timeSeconds)}</span>
-                <span className="truncate text-[var(--vc-text)]">{bm.label}</span>
-              </button>
+                <button
+                  type="button"
+                  aria-label={`Jump to ${formatTime(bm.timeSeconds)}: ${bm.label}`}
+                  onClick={() => {
+                    if (videoRef.current) videoRef.current.currentTime = bm.timeSeconds;
+                  }}
+                  className="flex-1 min-w-0 flex items-center gap-2 text-left text-[11px] px-2 py-1"
+                >
+                  <span className="font-mono text-violet-400 shrink-0">{formatTime(bm.timeSeconds)}</span>
+                  <span className="truncate text-[var(--vc-text)]">{bm.label}</span>
+                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    aria-label={`Send bookmark ${bm.label} via arrow`}
+                    title="Send bookmark via arrow"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      openSendViaArrow(
+                        {
+                          nodeId: node.id,
+                          nodeType: "video",
+                          kind: "text",
+                          label: bm.label,
+                          rawValue: `${formatTime(bm.timeSeconds)} — ${bm.label}`,
+                          itemId: bm.id,
+                        },
+                        { x: rect.left, y: rect.bottom + 4 }
+                      );
+                    }}
+                    className="p-0.5 rounded opacity-0 group-hover/bm:opacity-100 focus:opacity-100 hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400 transition-opacity shrink-0"
+                  >
+                    <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </>

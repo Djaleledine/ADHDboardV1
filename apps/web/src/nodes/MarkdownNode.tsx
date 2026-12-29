@@ -4,7 +4,10 @@ import React, { useMemo, useState } from "react";
 import type { MarkdownNodeData } from "@velocanvas/sync";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { Bold, CheckSquare, Eye, Heading2, Pencil, Quote } from "lucide-react";
+import { ArrowUpRight, Bold, CheckSquare, Eye, Heading2, Pencil, Quote } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
+import { interpolateVariables } from "../dataflow/adapters";
+import { extractFirstNumber, sanitizeVariableName } from "../dataflow/errors";
 
 export interface MarkdownNodeProps {
   node: MarkdownNodeData;
@@ -107,7 +110,9 @@ export function renderSanitizedMarkdown(markdown: string, readOnly: boolean = fa
 }
 
 export function MarkdownNode({ node, onPatch, readOnly = false }: MarkdownNodeProps) {
+  const { openSendViaArrow, variables } = useTransfer();
   const [editing, setEditing] = useState(false);
+  const [selectedText, setSelectedText] = useState("");
   const isEditing = editing && !readOnly;
 
   const taskIndices = useMemo(() => findTaskLineIndices(node.markdown), [node.markdown]);
@@ -124,10 +129,53 @@ export function MarkdownNode({ node, onPatch, readOnly = false }: MarkdownNodePr
     return { total: taskIndices.length, done };
   }, [node.markdown, taskIndices]);
 
-  const sanitizedHtml = useMemo(
-    () => (isEditing ? "" : renderSanitizedMarkdown(node.markdown, readOnly)),
-    [isEditing, node.markdown, readOnly]
+  const interpolatedMarkdown = useMemo(
+    () => (isEditing ? node.markdown : interpolateVariables(node.markdown, variables)),
+    [isEditing, node.markdown, variables]
   );
+
+  const sanitizedHtml = useMemo(
+    () => (isEditing ? "" : renderSanitizedMarkdown(interpolatedMarkdown, readOnly)),
+    [isEditing, interpolatedMarkdown, readOnly]
+  );
+
+  const captureTextareaSelection = (el: HTMLTextAreaElement) => {
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const slice = end > start ? el.value.slice(start, end).trim() : "";
+    setSelectedText(slice);
+  };
+
+  const capturePreviewSelection = () => {
+    if (typeof window === "undefined") return;
+    const sel = window.getSelection()?.toString().trim() ?? "";
+    setSelectedText(sel);
+  };
+
+  const handleSendSelection = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const raw = selectedText.trim();
+    if (!raw) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const numeric = extractFirstNumber(raw);
+    const label = raw.length > 32 ? `${raw.slice(0, 29)}…` : raw;
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "markdown",
+        kind: numeric !== null ? "number" : "text",
+        label,
+        rawValue: raw,
+        ...(numeric !== null
+          ? {
+              numericValue: numeric,
+              suggestedVarName: sanitizeVariableName(node.title || raw),
+            }
+          : {}),
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
 
   const handleToggleCheckbox = (checkboxOrdinal: number) => {
     if (readOnly) return;
@@ -153,7 +201,7 @@ export function MarkdownNode({ node, onPatch, readOnly = false }: MarkdownNodePr
   return (
     <div className="flex flex-col h-full bg-[var(--vc-surface)] text-[var(--vc-text)]">
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)]">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 min-w-0">
           {isEditing ? (
             <>
               <button
@@ -198,30 +246,48 @@ export function MarkdownNode({ node, onPatch, readOnly = false }: MarkdownNodePr
               {taskStats.done}/{taskStats.total} tasks
             </span>
           ) : (
-            <span className="text-[10px] text-[var(--vc-text-muted)]">
+            <span className="text-[10px] text-[var(--vc-text-muted)] truncate">
               {readOnly ? "Read-only preview" : "Double-click to edit"}
             </span>
           )}
         </div>
 
-        {!readOnly && (
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            aria-label={isEditing ? "Switch to markdown preview" : "Edit markdown"}
-            aria-pressed={isEditing}
-            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-[var(--vc-surface)] border border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)]"
-          >
-            {isEditing ? <Eye className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
-            {isEditing ? "Preview" : "Edit"}
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!readOnly && selectedText && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleSendSelection}
+              aria-label="Send selected markdown text via arrow"
+              title={`Send "${selectedText}" via arrow`}
+              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-500/40 text-sky-400 hover:bg-sky-500/30 transition-colors"
+            >
+              <ArrowUpRight className="w-2.5 h-2.5" />
+              Send
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setEditing((v) => !v)}
+              aria-label={isEditing ? "Switch to markdown preview" : "Edit markdown"}
+              aria-pressed={isEditing}
+              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-[var(--vc-surface)] border border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)]"
+            >
+              {isEditing ? <Eye className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+              {isEditing ? "Preview" : "Edit"}
+            </button>
+          )}
+        </div>
       </div>
 
       {isEditing ? (
         <textarea
           value={node.markdown}
           onChange={(e) => onPatch(node.id, { markdown: e.target.value })}
+          onSelect={(e) => captureTextareaSelection(e.currentTarget)}
+          onMouseUp={(e) => captureTextareaSelection(e.currentTarget)}
+          onKeyUp={(e) => captureTextareaSelection(e.currentTarget)}
           aria-label="Markdown editor"
           data-wheel-trap="true"
           className="flex-1 w-full resize-none bg-transparent p-3.5 text-xs font-mono text-[var(--vc-text)] placeholder:text-[var(--vc-text-muted)] outline-none leading-relaxed overflow-y-auto overscroll-contain"
@@ -233,6 +299,8 @@ export function MarkdownNode({ node, onPatch, readOnly = false }: MarkdownNodePr
           onDoubleClick={() => {
             if (!readOnly) setEditing(true);
           }}
+          onMouseUp={capturePreviewSelection}
+          onKeyUp={capturePreviewSelection}
           onClick={(e) => {
             const target = e.target as HTMLElement | null;
             if (!target) return;
