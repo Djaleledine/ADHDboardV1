@@ -1,7 +1,14 @@
 import { performance } from "node:perf_hooks";
 import * as Y from "yjs";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
-import { decodeFrame, encodeFrame, MessageType, type BoardRole, type StorageAdapter } from "@velocanvas/sync";
+import {
+  decodeFrame,
+  encodeFrame,
+  MessageType,
+  VALID_SIGNAL_KINDS,
+  type BoardRole,
+  type StorageAdapter,
+} from "@velocanvas/sync";
 import type { WebSocket } from "ws";
 import type { SyncMetrics } from "./metrics.js";
 
@@ -14,8 +21,6 @@ export const DEFAULT_MAX_BYTES_PER_SEC = 4 * 1024 * 1024;
 export const DEFAULT_SAVE_DEBOUNCE_MS = 1_000;
 export const CLOSE_POLICY_VIOLATION = 1008;
 export const CLOSE_ACCESS_REVOKED = 4403;
-
-const VALID_SIGNAL_KINDS = new Set(["join", "leave", "offer", "answer", "ice"]);
 
 export type ControlEvent =
   | { type: "revoke_share"; shareId: string }

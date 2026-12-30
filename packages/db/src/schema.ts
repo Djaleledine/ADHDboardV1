@@ -24,9 +24,36 @@ export type { CompanySegment, CueTriggerType, IntegrationProvider };
 
 export type BoardVisibility = "private" | "workspace" | "org";
 export type WorkspaceModeValue = "corporate" | "focus" | "meeting";
-export type OrgPlan = "free" | "team" | "self_hosted" | "enterprise";
+export type OrgPlan = "free" | "team" | "business" | "self_hosted" | "enterprise";
+export type SubscriptionPlan = OrgPlan;
+export type BillingInterval = "month" | "year";
+export type SubscriptionStatus =
+  | "active"
+  | "trialing"
+  | "past_due"
+  | "canceled"
+  | "unpaid"
+  | "incomplete"
+  | "paused";
+export type InvoiceStatus = "draft" | "open" | "paid" | "void" | "uncollectible";
+export type UserLocale = "en" | "fr" | "de" | "es" | "nl";
+export type BoardApprovalStatus = "approved" | "rejected" | "revoked";
+export type CalendarProvider = "google_calendar" | "outlook_365" | "cal_com";
+export type CalendarConnectionStatus = "active" | "expired" | "disconnected";
+export type ConsentPurpose =
+  | "tos"
+  | "privacy_policy"
+  | "ai_processing"
+  | "withdrawal_waiver"
+  | "marketing"
+  | "analytics"
+  | "dpa";
+export type DsarJobType = "export" | "erasure";
+export type DsarJobStatus = "pending" | "processing" | "completed" | "failed" | "blocked";
 export type AuthProvider =
   | "magic_link"
+  | "password"
+  | "passkey"
   | "google"
   | "entra"
   | "github"
@@ -51,7 +78,10 @@ export const users = pgTable(
     avatarUrl: text("avatar_url"),
     authProvider: text("auth_provider").$type<AuthProvider>().notNull().default("magic_link"),
     externalId: text("external_id"),
+    locale: text("locale").$type<UserLocale>().notNull().default("en"),
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -65,6 +95,18 @@ export const organizations = pgTable("organizations", {
   plan: text("plan").$type<OrgPlan>().notNull().default("free"),
   ssoEnforced: boolean("sso_enforced").notNull().default(false),
   allowedEmailDomains: text("allowed_email_domains").array().notNull().default([]),
+  stripeCustomerId: text("stripe_customer_id").unique(),
+  vatId: text("vat_id"),
+  vatVerified: boolean("vat_verified").notNull().default(false),
+  billingCountry: text("billing_country"),
+  euAiOnly: boolean("eu_ai_only").notNull().default(true),
+  seatLimit: integer("seat_limit").notNull().default(3),
+  storageLimitBytes: bigint("storage_limit_bytes", { mode: "bigint" })
+    .notNull()
+    .default(536870912n),
+  brandDomain: text("brand_domain"),
+  brandLogoUrl: text("brand_logo_url"),
+  brandAccentHex: text("brand_accent_hex"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -206,6 +248,9 @@ export const boardShareTokens = pgTable(
     label: text("label").notNull(),
     tokenHash: text("token_hash").notNull().unique(),
     role: text("role").$type<"viewer">().notNull().default("viewer"),
+    requireEmailOtp: boolean("require_email_otp").notNull().default(false),
+    watermarkEnabled: boolean("watermark_enabled").notNull().default(false),
+    allowExport: boolean("allow_export").notNull().default(true),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -528,4 +573,247 @@ export const auditLogs = pgTable(
     index("idx_audit_logs_org_created").on(table.orgId, table.createdAt),
     index("idx_audit_logs_action").on(table.action, table.createdAt),
   ]
+);
+
+export const schemaMigrations = pgTable("schema_migrations", {
+  filename: text("filename").primaryKey(),
+  checksum: text("checksum").notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userCredentials = pgTable("user_credentials", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  passwordHash: text("password_hash").notNull(),
+  algorithm: text("algorithm").notNull().default("argon2id"),
+  failedAttempts: integer("failed_attempts").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  passwordUpdatedAt: timestamp("password_updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const webauthnCredentials = pgTable(
+  "webauthn_credentials",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialId: text("credential_id").notNull().unique(),
+    publicKey: bytea("public_key").notNull(),
+    counter: bigint("counter", { mode: "bigint" }).notNull().default(0n),
+    deviceType: text("device_type"),
+    backedUp: boolean("backed_up").notNull().default(false),
+    transports: text("transports").array().notNull().default([]),
+    friendlyName: text("friendly_name").notNull().default("Passkey"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_webauthn_credentials_user").on(table.userId)]
+);
+
+export const companionPairings = pgTable(
+  "companion_pairings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
+    roomId: text("room_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    pairCode: text("pair_code"),
+    deviceLabel: text("device_label"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_companion_pairings_board_expiry").on(table.boardId, table.expiresAt),
+    index("idx_companion_pairings_user").on(table.userId, table.createdAt),
+  ]
+);
+
+export const boardApprovals = pgTable(
+  "board_approvals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    frameId: text("frame_id"),
+    approverUserId: uuid("approver_user_id").references(() => users.id, { onDelete: "set null" }),
+    approverEmail: text("approver_email").notNull(),
+    approverName: text("approver_name").notNull(),
+    status: text("status").$type<BoardApprovalStatus>().notNull().default("approved"),
+    note: text("note").notNull().default(""),
+    snapshotSha256: text("snapshot_sha256").notNull(),
+    signatureHmac: text("signature_hmac").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull().defaultNow(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_board_approvals_board_created").on(table.boardId, table.createdAt)]
+);
+
+export const guestOtpChallenges = pgTable(
+  "guest_otp_challenges",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    shareTokenId: uuid("share_token_id")
+      .notNull()
+      .references(() => boardShareTokens.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_guest_otp_share_email").on(table.shareTokenId, table.email, table.expiresAt),
+  ]
+);
+
+export const calendarConnections = pgTable(
+  "calendar_connections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<CalendarProvider>().notNull(),
+    accountEmail: text("account_email"),
+    encryptedTokens: bytea("encrypted_tokens").notNull(),
+    status: text("status").$type<CalendarConnectionStatus>().notNull().default("active"),
+    autoPrepEnabled: boolean("auto_prep_enabled").notNull().default(true),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("calendar_connections_user_provider_email_uidx").on(
+      table.userId,
+      table.provider,
+      table.accountEmail
+    ),
+    index("idx_calendar_connections_org_user").on(table.orgId, table.userId),
+  ]
+);
+
+export const orgSubscriptions = pgTable(
+  "org_subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .unique()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    stripeSubscriptionId: text("stripe_subscription_id").unique(),
+    stripeCustomerId: text("stripe_customer_id"),
+    stripePriceId: text("stripe_price_id"),
+    plan: text("plan").$type<SubscriptionPlan>().notNull().default("free"),
+    billingInterval: text("billing_interval").$type<BillingInterval>().notNull().default("month"),
+    status: text("status").$type<SubscriptionStatus>().notNull().default("active"),
+    seatCount: integer("seat_count").notNull().default(1),
+    currency: text("currency").notNull().default("eur"),
+    unitAmountCents: integer("unit_amount_cents").notNull().default(0),
+    vatRateBp: integer("vat_rate_bp").notNull().default(0),
+    reverseCharge: boolean("reverse_charge").notNull().default(false),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    currentPeriodStart: timestamp("current_period_start", { withTimezone: true }),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    trialEnd: timestamp("trial_end", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_org_subscriptions_status").on(table.status, table.currentPeriodEnd)]
+);
+
+export const billingInvoices = pgTable(
+  "billing_invoices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id").references(() => orgSubscriptions.id, {
+      onDelete: "set null",
+    }),
+    stripeInvoiceId: text("stripe_invoice_id").unique(),
+    invoiceNumber: text("invoice_number").notNull().unique(),
+    status: text("status").$type<InvoiceStatus>().notNull().default("draft"),
+    currency: text("currency").notNull().default("eur"),
+    subtotalCents: integer("subtotal_cents").notNull().default(0),
+    taxCents: integer("tax_cents").notNull().default(0),
+    totalCents: integer("total_cents").notNull().default(0),
+    vatId: text("vat_id"),
+    reverseCharge: boolean("reverse_charge").notNull().default(false),
+    billingCountry: text("billing_country"),
+    hostedInvoiceUrl: text("hosted_invoice_url"),
+    invoicePdfUrl: text("invoice_pdf_url"),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_billing_invoices_org_created").on(table.orgId, table.createdAt)]
+);
+
+export const consentRecords = pgTable(
+  "consent_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    orgId: uuid("org_id").references(() => organizations.id, { onDelete: "set null" }),
+    purpose: text("purpose").$type<ConsentPurpose>().notNull(),
+    granted: boolean("granted").notNull(),
+    policyVersion: text("policy_version").notNull().default("1.0"),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("idx_consent_records_user_purpose").on(table.userId, table.purpose, table.createdAt),
+    index("idx_consent_records_org_purpose").on(table.orgId, table.purpose, table.createdAt),
+  ]
+);
+
+export const dsarJobs = pgTable(
+  "dsar_jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    orgId: uuid("org_id").references(() => organizations.id, { onDelete: "set null" }),
+    userEmailHash: text("user_email_hash"),
+    jobType: text("job_type").$type<DsarJobType>().notNull(),
+    status: text("status").$type<DsarJobStatus>().notNull().default("pending"),
+    artifactStorageKey: text("artifact_storage_key"),
+    artifactExpiresAt: timestamp("artifact_expires_at", { withTimezone: true }),
+    receiptJson: jsonb("receipt_json").$type<Record<string, unknown>>(),
+    errorMessage: text("error_message"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [index("idx_dsar_jobs_user_status").on(table.userId, table.status, table.requestedAt)]
 );

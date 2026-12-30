@@ -13,6 +13,7 @@ import { DEFAULT_SESSION_TTL_SEC, signSessionToken, verifySessionToken } from ".
 import type { PgQueryRunner } from "./magic-link.js";
 
 export const SESSION_COOKIE_NAME = "vc_session";
+export const LOGGED_IN_COOKIE_NAME = "vc_logged_in";
 export const OIDC_COOKIE_NAME = "vc_oidc_tx";
 
 export class AuthHttpError extends Error {
@@ -72,6 +73,37 @@ export function isRequestSecure(req: Request): boolean {
   }
 }
 
+export function buildLoggedInHintCookie(
+  maxAgeSec = DEFAULT_SESSION_TTL_SEC,
+  secure = process.env.NODE_ENV === "production"
+): string {
+  const parts = [
+    `${LOGGED_IN_COOKIE_NAME}=1`,
+    "Path=/",
+    "SameSite=Lax",
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`,
+  ];
+  if (secure) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+
+export function buildClearLoggedInHintCookie(
+  secure = process.env.NODE_ENV === "production"
+): string {
+  const parts = [
+    `${LOGGED_IN_COOKIE_NAME}=`,
+    "Path=/",
+    "SameSite=Lax",
+    "Max-Age=0",
+  ];
+  if (secure) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+
 export function buildSessionCookie(
   token: string,
   maxAgeSec = DEFAULT_SESSION_TTL_SEC,
@@ -104,6 +136,24 @@ export function buildClearSessionCookie(
     parts.push("Secure");
   }
   return parts.join("; ");
+}
+
+export function appendSessionCookies(
+  headers: Headers,
+  token: string,
+  maxAgeSec = DEFAULT_SESSION_TTL_SEC,
+  secure = process.env.NODE_ENV === "production"
+): void {
+  headers.append("Set-Cookie", buildSessionCookie(token, maxAgeSec, secure));
+  headers.append("Set-Cookie", buildLoggedInHintCookie(maxAgeSec, secure));
+}
+
+export function appendClearSessionCookies(
+  headers: Headers,
+  secure = process.env.NODE_ENV === "production"
+): void {
+  headers.append("Set-Cookie", buildClearSessionCookie(secure));
+  headers.append("Set-Cookie", buildClearLoggedInHintCookie(secure));
 }
 
 export function extractSessionToken(req: Request): string | null {
@@ -210,6 +260,9 @@ export async function requireOrgPermission(
 ): Promise<{ session: AuthSession; role: OrgRole }> {
   const session = await requireSession(req, deps);
   const pool = deps.pool !== undefined ? deps.pool : getDbClient().pool;
+  if (!pool) {
+    throw new AuthHttpError(503, "db_unavailable", "Database pool is unavailable");
+  }
 
   const res = await pool.query<{ role: string }>(
     `SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 LIMIT 1`,
@@ -242,6 +295,9 @@ export async function requireBoardPermission(
 ): Promise<{ session: AuthSession; role: OrgRole; board: BoardAccessRecord }> {
   const session = await requireSession(req, deps);
   const pool = deps.pool !== undefined ? deps.pool : getDbClient().pool;
+  if (!pool) {
+    throw new AuthHttpError(503, "db_unavailable", "Database pool is unavailable");
+  }
 
   const res = await pool.query<{
     id: string;
@@ -412,7 +468,14 @@ export async function issueSessionForUser(params: {
   role?: OrgRole;
   req: Request;
   ttlSec?: number;
-}): Promise<{ token: string; jti: string; expiresAt: Date; cookie: string }> {
+}): Promise<{
+  token: string;
+  jti: string;
+  expiresAt: Date;
+  cookie: string;
+  hintCookie: string;
+  cookies: string[];
+}> {
   const ttlSec = Math.max(60, Math.floor(params.ttlSec ?? DEFAULT_SESSION_TTL_SEC));
   const jti = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + ttlSec * 1000);
@@ -441,11 +504,17 @@ export async function issueSessionForUser(params: {
     { ttlSec }
   );
 
+  const secure = isRequestSecure(params.req);
+  const cookie = buildSessionCookie(token, ttlSec, secure);
+  const hintCookie = buildLoggedInHintCookie(ttlSec, secure);
+
   return {
     token,
     jti,
     expiresAt,
-    cookie: buildSessionCookie(token, ttlSec, isRequestSecure(params.req)),
+    cookie,
+    hintCookie,
+    cookies: [cookie, hintCookie],
   };
 }
 

@@ -1,18 +1,39 @@
 import { z } from "zod";
 import { validateCueRule, type CallCueRule } from "@velocanvas/sync";
+import { authErrorResponse, requireSession } from "@/lib/auth/session";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import { assertSafeExternalUrl, SsrfBlockedError } from "@/lib/security/ssrf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const AI_RATE_LIMIT = 10;
+const AI_RATE_WINDOW_MS = 60_000;
+
 const CueDeckRequestSchema = z.object({
-  provider: z.enum(["openai", "anthropic", "gemini", "ollama"]),
+  provider: z.enum(["mistral", "openai", "anthropic", "gemini", "ollama"]).default("mistral"),
   apiKey: z.string().trim().min(1).max(512).optional(),
   baseUrl: z.string().trim().max(512).optional(),
   model: z.string().trim().min(1).max(128).optional(),
   brief: z.string().trim().min(1).max(16_000),
   existingNodeTitles: z.array(z.string().max(200)).max(200).default([]),
 });
+
+type CueDeckProvider = z.infer<typeof CueDeckRequestSchema>["provider"];
+
+const KNOWN_PROVIDER_BASE_URLS: Record<Exclude<CueDeckProvider, "ollama">, string> = {
+  mistral: "https://api.mistral.ai/v1",
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1",
+  gemini: "https://generativelanguage.googleapis.com/v1beta",
+};
+
+const KNOWN_PROVIDER_ORIGINS: Record<Exclude<CueDeckProvider, "ollama">, string> = {
+  mistral: "https://api.mistral.ai",
+  openai: "https://api.openai.com",
+  anthropic: "https://api.anthropic.com",
+  gemini: "https://generativelanguage.googleapis.com",
+};
 
 const GeneratedCardSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -26,6 +47,24 @@ const SYSTEM_PROMPT = [
   '{"cards":[{"title":"string","type":"sticky|markdown|checklist","body":"string"}],"rules":[{"id":"string","label":"string","targetNodeId":"string","visibility":"team","triggerType":"keyword|time|both","phrases":["string"],"synonyms":["string"],"triggerAtSec":null,"priority":10,"cooldownMs":5000,"autoSwitch":true,"enabled":true}]}',
   "Keep cards scannable and crisp. Do not invent private secrets.",
 ].join("\n");
+
+function parseAllowedOriginsEnv(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const origins: string[] = [];
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === "*") continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+      if (parsed.username || parsed.password) continue;
+      origins.push(parsed.origin);
+    } catch {
+      // Ignore malformed env entries
+    }
+  }
+  return origins;
+}
 
 function buildUserPrompt(brief: string, existingNodeTitles: string[]): string {
   const titlesSection =
@@ -57,11 +96,55 @@ function extractJsonObject(rawText: string): unknown {
 }
 
 export async function POST(req: Request): Promise<Response> {
+  const allowAnonymousDev =
+    process.env.NODE_ENV !== "production" && process.env.ALLOW_ANONYMOUS_AI_PROXY === "true";
+
+  let rateLimitSubject: string;
+  if (!allowAnonymousDev) {
+    try {
+      const session = await requireSession(req);
+      rateLimitSubject = session.userId;
+    } catch (err) {
+      return authErrorResponse(err);
+    }
+  } else {
+    const forwarded = req.headers.get("x-forwarded-for");
+    const clientIp = forwarded ? forwarded.split(",")[0]!.trim() : "dev-local";
+    rateLimitSubject = `anon:${clientIp}`;
+  }
+
+  const rateLimit = await checkRateLimit(
+    `ai:${rateLimitSubject}`,
+    AI_RATE_LIMIT,
+    AI_RATE_WINDOW_MS
+  );
+  if (!rateLimit.allowed) {
+    const retryAfterSec = Math.max(1, Math.ceil((rateLimit.resetAt - Date.now()) / 1000));
+    return Response.json(
+      {
+        error: "rate_limited",
+        message: "Rate limit exceeded for AI cue-deck generation (10 requests per minute).",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(retryAfterSec),
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": String(Math.ceil(rateLimit.resetAt / 1000)),
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await req.json();
   } catch {
-    return Response.json({ error: "invalid_json", message: "Invalid JSON body" }, { status: 400 });
+    return Response.json(
+      { error: "invalid_json", message: "Invalid JSON body" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const parsed = CueDeckRequestSchema.safeParse(rawBody);
@@ -71,7 +154,7 @@ export async function POST(req: Request): Promise<Response> {
         error: "invalid_input",
         message: parsed.error.issues[0]?.message ?? "Invalid cue-deck request",
       },
-      { status: 400 }
+      { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -83,31 +166,86 @@ export async function POST(req: Request): Promise<Response> {
         error: "missing_api_key",
         message: `Provider "${provider}" requires a BYOK apiKey`,
       },
-      { status: 400 }
+      { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const defaultBaseUrls: Record<typeof provider, string> = {
-    openai: "https://api.openai.com/v1",
-    anthropic: "https://api.anthropic.com/v1",
-    gemini: "https://generativelanguage.googleapis.com/v1beta",
-    ollama: (process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434").replace(/\/+$/, ""),
-  };
+  const configuredOllama = process.env.OLLAMA_BASE_URL?.trim() || "";
+  const envAllowedOrigins = parseAllowedOriginsEnv(process.env.AI_ALLOWED_BASE_URLS);
 
-  const targetBase = (baseUrl ?? defaultBaseUrls[provider]).replace(/\/+$/, "");
+  if (provider === "ollama" && !configuredOllama && envAllowedOrigins.length === 0) {
+    return Response.json(
+      {
+        error: "ollama_not_configured",
+        message: "Ollama is disabled unless OLLAMA_BASE_URL is configured on the server",
+      },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
-  // SSRF guard: strictly blocks metadata/private IPs & non-http(s) schemes.
-  // Loopback is permitted strictly for provider === "ollama".
+  const targetBase = (
+    baseUrl ??
+    (provider === "ollama" ? configuredOllama : KNOWN_PROVIDER_BASE_URLS[provider])
+  ).replace(/\/+$/, "");
+
+  let parsedTarget: URL;
+  try {
+    parsedTarget = new URL(targetBase);
+  } catch {
+    return Response.json(
+      { error: "ssrf_blocked", message: "Invalid baseUrl syntax" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  if (
+    (parsedTarget.protocol !== "http:" && parsedTarget.protocol !== "https:") ||
+    parsedTarget.username ||
+    parsedTarget.password
+  ) {
+    return Response.json(
+      { error: "ssrf_blocked", message: "Blocked baseUrl scheme or embedded credentials" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  // Enforce explicit origin allowlist: only the selected provider's known origin,
+  // server-configured AI_ALLOWED_BASE_URLS, or server-configured OLLAMA_BASE_URL.
+  const allowedOrigins = new Set<string>(envAllowedOrigins);
+  if (provider === "ollama") {
+    for (const ollamaOrigin of parseAllowedOriginsEnv(configuredOllama)) {
+      allowedOrigins.add(ollamaOrigin);
+    }
+  } else {
+    allowedOrigins.add(KNOWN_PROVIDER_ORIGINS[provider]);
+  }
+
+  if (!allowedOrigins.has(parsedTarget.origin)) {
+    return Response.json(
+      {
+        error: "base_url_not_allowed",
+        message: "Requested baseUrl origin is not permitted for this provider",
+      },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  // SSRF guard: strictly blocks metadata/private IPs & DNS rebinding.
+  // Loopback/private Ollama is allowed ONLY when OLLAMA_BASE_URL is server-configured.
   let safeBaseUrl: URL;
   try {
     safeBaseUrl = await assertSafeExternalUrl(targetBase, {
-      allowOllamaLocal: provider === "ollama",
-      ollamaBaseUrl: process.env.OLLAMA_BASE_URL?.trim(),
+      allowOllamaLocal: provider === "ollama" && Boolean(configuredOllama),
+      ollamaBaseUrl: configuredOllama || undefined,
+      allowedOrigins: envAllowedOrigins,
     });
   } catch (err) {
     const message =
       err instanceof SsrfBlockedError ? `Blocked baseUrl host: ${err.message}` : "Blocked baseUrl host";
-    return Response.json({ error: "ssrf_blocked", message }, { status: 400 });
+    return Response.json(
+      { error: "ssrf_blocked", message },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const userPrompt = buildUserPrompt(brief, existingNodeTitles);
@@ -117,7 +255,8 @@ export async function POST(req: Request): Promise<Response> {
   try {
     let completionText = "";
 
-    if (provider === "openai") {
+    if (provider === "mistral" || provider === "openai") {
+      const isMistral = provider === "mistral";
       const res = await fetch(`${cleanBase}/chat/completions`, {
         method: "POST",
         headers: {
@@ -125,7 +264,7 @@ export async function POST(req: Request): Promise<Response> {
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: model ?? "gpt-4o-mini",
+          model: model ?? (isMistral ? "mistral-small-latest" : "gpt-4o-mini"),
           response_format: { type: "json_object" },
           temperature: 0.3,
           messages: [
@@ -138,8 +277,11 @@ export async function POST(req: Request): Promise<Response> {
       });
       if (!res.ok) {
         return Response.json(
-          { error: "upstream_llm_error", message: `OpenAI API returned HTTP ${res.status}` },
-          { status: 502 }
+          {
+            error: "upstream_llm_error",
+            message: `${isMistral ? "Mistral" : "OpenAI"} API returned HTTP ${res.status}`,
+          },
+          { status: 502, headers: { "Cache-Control": "no-store" } }
         );
       }
       const data = (await res.json()) as {

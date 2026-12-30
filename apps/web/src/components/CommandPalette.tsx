@@ -90,7 +90,7 @@ export function CommandPalette({
           a.label.toLowerCase().includes(term) ||
           (a.hint ?? "").toLowerCase().includes(term)
       )
-      .slice(0, commandOnly ? 10 : term ? 4 : 5)
+      .slice(0, commandOnly ? 24 : term ? 8 : 6)
       .map((action): PaletteEntry => ({ kind: "action", action }));
 
     if (commandOnly) return matchedActions;
@@ -118,23 +118,25 @@ export function CommandPalette({
 
   return (
     <div
+      data-wheel-trap="true"
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-slate-950/70 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[var(--vc-z-modal)] flex items-start justify-center pt-20 px-4 bg-black/60 backdrop-blur-sm"
     >
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="command-palette-title"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden vc-animate-pop"
+        className="w-full max-w-xl rounded-2xl os-popover border shadow-2xl overflow-hidden vc-animate-pop"
       >
         <h2 id="command-palette-title" className="sr-only">
           VeloCanvas Command Palette and Search
         </h2>
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-800">
-          <Search className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[var(--vc-border)]">
+          <Search className="w-4 h-4 text-[var(--vc-accent)] shrink-0" aria-hidden="true" />
           <input
             autoFocus
             type="text"
@@ -155,13 +157,13 @@ export function CommandPalette({
               }
             }}
             placeholder="Search cards offline or run a command (type > for commands)..."
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 outline-none"
+            className="flex-1 bg-transparent text-sm os-text-primary placeholder:text-[var(--vc-text-muted)] outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="p-1 rounded-lg hover:bg-slate-800 text-slate-400"
+            className="p-1 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted"
           >
             <X className="w-4 h-4" />
           </button>
@@ -171,10 +173,11 @@ export function CommandPalette({
           id="command-palette-results"
           role="listbox"
           aria-label="Search results and commands"
-          className="max-h-96 overflow-y-auto divide-y divide-slate-800/50"
+          data-wheel-trap="true"
+          className="max-h-96 overflow-y-auto overscroll-contain divide-y divide-[var(--vc-border)]"
         >
           {entries.length === 0 ? (
-            <div className="px-4 py-10 text-center text-xs text-slate-500">
+            <div className="px-4 py-10 text-center text-xs os-text-muted">
               No matching commands or cards found.
             </div>
           ) : (
@@ -190,24 +193,24 @@ export function CommandPalette({
                     onClick={() => executeEntry(entry)}
                     onMouseEnter={() => setActiveIdx(idx)}
                     className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                      active ? "bg-violet-500/15" : "hover:bg-slate-800/60"
+                      active ? "bg-violet-500/15" : "hover:bg-[var(--vc-surface-hover)]"
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">
+                        <div className="text-xs font-semibold os-text-primary truncate">
                           {entry.action.label}
                         </div>
                         {entry.action.hint && (
-                          <div className="text-[11px] text-slate-400 truncate">
+                          <div className="text-[11px] os-text-muted truncate">
                             {entry.action.hint}
                           </div>
                         )}
                       </div>
                     </div>
                     {entry.action.shortcut && (
-                      <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400 shrink-0">
+                      <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] os-text-muted shrink-0">
                         {entry.action.shortcut}
                       </kbd>
                     )}
@@ -224,23 +227,23 @@ export function CommandPalette({
                   onClick={() => executeEntry(entry)}
                   onMouseEnter={() => setActiveIdx(idx)}
                   className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                    active ? "bg-sky-500/15" : "hover:bg-slate-800/60"
+                    active ? "bg-sky-500/15" : "hover:bg-[var(--vc-surface-hover)]"
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-white truncate">
+                      <span className="text-xs font-semibold os-text-primary truncate">
                         {entry.node.title}
                       </span>
-                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--vc-surface-elevated)] text-[var(--vc-accent)]">
                         {entry.node.type}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                    <p className="text-[11px] os-text-muted truncate mt-0.5">
                       {entry.hit.snippet}
                     </p>
                   </div>
-                  <Compass className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                  <Compass className="w-4 h-4 text-[var(--vc-accent)] shrink-0" aria-hidden="true" />
                 </button>
               );
             })

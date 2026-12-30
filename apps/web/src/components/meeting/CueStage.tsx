@@ -54,6 +54,22 @@ function getNodePreviewText(node: CanvasNode | undefined): string {
       return `${node.appKind} mini-app`;
     case "frame":
       return `Presentation Frame ${node.order + 1}`;
+    case "image":
+      return node.caption || node.fileName || node.title || "Image card";
+    case "gantt":
+      return node.tasks.length > 0
+        ? node.tasks.slice(0, 5).map((t) => `${t.title} (${t.progress}%)`).join("\n")
+        : "Empty Gantt timeline.";
+    case "table":
+      return `${node.columns.length} cols · ${node.rows.length} rows`;
+    case "chart":
+      return `${node.chartKind.toUpperCase()} chart (${node.series.length} points)`;
+    case "mindmap":
+      return node.branches.length > 0
+        ? node.branches.slice(0, 6).map((b) => b.text).join(" · ")
+        : "Empty mind-map.";
+    case "decision":
+      return `[${node.status.toUpperCase()}] ${node.summary || node.title || "Decision gate"}`;
   }
 }
 
@@ -233,8 +249,10 @@ export function CueStage({
     <aside
       aria-label="Meeting Co-Pilot Cue Stage"
       data-testid="cue-stage"
+      data-wheel-trap="true"
       data-animations={disableAnim ? "off" : "on"}
-      className="fixed bottom-4 right-4 z-40 w-[min(390px,calc(100vw-2rem))] flex flex-col gap-2 pointer-events-auto"
+      onPointerDown={(e) => e.stopPropagation()}
+      className="fixed bottom-12 right-4 z-[var(--vc-z-hud-dock)] w-[min(390px,calc(100vw-2rem))] flex flex-col gap-2 pointer-events-auto"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -251,14 +269,14 @@ export function CueStage({
       {/* Anti-interruption "Up Next" queue chip */}
       {nextUp && (
         <div
-          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-100 shadow-lg"
+          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-400 shadow-lg"
           role="status"
           data-testid="cue-up-next-chip"
         >
           <button
             type="button"
             onClick={acceptUpNext}
-            className="flex items-center gap-2 text-xs font-semibold truncate text-left hover:text-white"
+            className="flex items-center gap-2 text-xs font-semibold truncate text-left hover:opacity-85"
           >
             <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
             <span className="truncate">Up Next: {nextUp.label}</span>
@@ -267,7 +285,7 @@ export function CueStage({
             type="button"
             onClick={() => dismissUpNext(nextUp.ruleId)}
             aria-label={`Dismiss ${nextUp.label}`}
-            className="p-0.5 rounded hover:bg-amber-400/20 text-amber-200 shrink-0"
+            className="p-0.5 rounded hover:bg-amber-400/20 text-amber-400 shrink-0"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -277,15 +295,15 @@ export function CueStage({
       {/* Active Cue Card */}
       <div className="os-glass rounded-2xl border shadow-2xl overflow-hidden">
         {/* Header controls */}
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-700/70">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[var(--vc-border)]">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-sky-400 shrink-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--vc-accent)] shrink-0">
               Cue Stage
             </span>
             {triggerBadge && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] font-medium text-slate-200 truncate">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-[10px] font-medium os-text-primary truncate">
                 {triggerBadge.icon === "time" ? (
-                  <Clock className="w-2.5 h-2.5 text-sky-400 shrink-0" aria-hidden="true" />
+                  <Clock className="w-2.5 h-2.5 text-[var(--vc-accent)] shrink-0" aria-hidden="true" />
                 ) : (
                   <Zap className="w-2.5 h-2.5 text-amber-400 shrink-0" aria-hidden="true" />
                 )}
@@ -303,8 +321,8 @@ export function CueStage({
               aria-label="Toggle auto-switch cues"
               className={`p-1 rounded-lg text-[11px] flex items-center gap-1 transition-colors ${
                 autoSwitch
-                  ? "text-emerald-300 bg-emerald-500/10"
-                  : "text-slate-400 hover:bg-slate-800"
+                  ? "text-emerald-400 bg-emerald-500/10"
+                  : "os-text-muted hover:bg-[var(--vc-surface-hover)]"
               }`}
             >
               {autoSwitch ? (
@@ -324,8 +342,8 @@ export function CueStage({
                   aria-label={isPinned ? "Unpin cue" : "Pin cue"}
                   className={`p-1 rounded-lg transition-colors ${
                     isPinned
-                      ? "bg-amber-500/20 text-amber-300"
-                      : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                      ? "bg-amber-500/20 text-amber-400"
+                      : "os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
                   }`}
                 >
                   {isPinned ? (
@@ -339,7 +357,7 @@ export function CueStage({
                   onClick={() => snoozeCue(activeRule.id, 60_000)}
                   title="Snooze this cue for 60 seconds"
                   aria-label="Snooze cue for 60 seconds"
-                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+                  className="p-1 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)] transition-colors"
                 >
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -352,7 +370,7 @@ export function CueStage({
                 onClick={onOpenRuleEditor}
                 title="Edit cue rules"
                 aria-label="Edit cue rules"
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+                className="p-1 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)] transition-colors"
               >
                 <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -370,9 +388,9 @@ export function CueStage({
                     {activeRule.visibility === "private" && (
                       <Lock className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
                     )}
-                    <h3 className="text-sm font-bold text-white truncate">{activeRule.label}</h3>
+                    <h3 className="text-sm font-bold os-text-primary truncate">{activeRule.label}</h3>
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] os-text-muted">
                     {activeRule.visibility === "private"
                       ? "Private battlecard (masked from shared canvas)"
                       : targetNode
@@ -385,7 +403,7 @@ export function CueStage({
                   <button
                     type="button"
                     onClick={() => onFlyToNode(activeRule.targetNodeId)}
-                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] font-medium"
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-[var(--vc-accent)] text-[11px] font-medium"
                     title="Focus linked card on canvas"
                   >
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -397,7 +415,7 @@ export function CueStage({
               {/* NEVER render privateNotes on the shared canvas stage */}
               {activeRule.visibility === "private" ? (
                 <div
-                  className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-2 text-xs text-rose-200"
+                  className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-2 text-xs text-rose-400"
                   data-testid="private-cue-masked"
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -412,26 +430,29 @@ export function CueStage({
                     <button
                       type="button"
                       onClick={onOpenPopout}
-                      className="shrink-0 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 text-[11px] font-semibold"
+                      className="shrink-0 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 text-[11px] font-semibold"
                     >
                       Pop Out
                     </button>
                   )}
                 </div>
               ) : (
-                <pre className="text-xs text-slate-200 whitespace-pre-wrap font-sans leading-relaxed max-h-[120px] overflow-y-auto">
+                <pre
+                  data-wheel-trap="true"
+                  className="text-xs os-text-primary whitespace-pre-wrap font-sans leading-relaxed max-h-[120px] overflow-y-auto overscroll-contain"
+                >
                   {getNodePreviewText(targetNode)}
                 </pre>
               )}
             </div>
           ) : (
-            <div className="text-xs text-slate-400 flex flex-col items-center justify-center py-4 text-center gap-2">
+            <div className="text-xs os-text-muted flex flex-col items-center justify-center py-4 text-center gap-2">
               <p>No active cue rules yet. Add rules manually or generate a deck from your agenda.</p>
               {onOpenRuleEditor && (
                 <button
                   type="button"
                   onClick={onOpenRuleEditor}
-                  className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)] text-xs font-semibold"
                 >
                   Add Cue Rules
                 </button>
@@ -442,12 +463,12 @@ export function CueStage({
 
         {/* Numbered Quick Switcher Dock (1-9 + prev/next) */}
         {allRules.length > 0 && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-700/70 bg-slate-950/50">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-[var(--vc-border)] bg-[var(--vc-surface-elevated)]">
             <button
               type="button"
               onClick={() => stepCue(-1)}
               aria-label="Previous cue"
-              className="p-1 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="p-1 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>

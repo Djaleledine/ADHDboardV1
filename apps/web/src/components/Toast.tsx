@@ -21,17 +21,17 @@ export function Toast({ toast }: ToastProps) {
 
   const colors =
     toast.tone === "success"
-      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500 dark:text-emerald-200"
       : toast.tone === "accent"
-        ? "bg-violet-500/15 border-violet-500/40 text-violet-200"
-        : "bg-slate-900/95 border-slate-700/80 text-slate-100";
+        ? "bg-violet-500/15 border-violet-500/40 text-violet-500 dark:text-violet-200"
+        : "os-popover";
 
   return (
     <div
       key={toast.id}
       role="status"
       aria-live="polite"
-      className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-2 px-4 py-2 rounded-full border backdrop-blur-xl shadow-2xl text-xs font-medium pointer-events-none vc-animate-pop ${colors}`}
+      className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[var(--vc-z-toast)] inline-flex items-center gap-2 px-4 py-2 rounded-full border backdrop-blur-xl shadow-2xl text-xs font-medium pointer-events-none vc-animate-pop ${colors}`}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
       <span>{toast.text}</span>

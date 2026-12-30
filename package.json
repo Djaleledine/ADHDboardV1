@@ -17,6 +17,7 @@
     "build:wasm:dev": "wasm-pack build crates/canvas-core --target web --out-dir ../../apps/web/public/wasm --dev",
     "build:wasm:node": "wasm-pack build crates/canvas-core --target nodejs --out-dir ../../target/wasm-node --release",
     "build": "pnpm run build:wasm && pnpm run build:ts",
+    "build:vercel": "bash scripts/vercel-build.sh",
     "build:ts": "pnpm --filter @velocanvas/sync build && pnpm --filter @velocanvas/db build && pnpm --filter @velocanvas/sync-server build && pnpm --filter @velocanvas/web build",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",

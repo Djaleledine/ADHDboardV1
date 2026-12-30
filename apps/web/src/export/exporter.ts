@@ -125,6 +125,48 @@ export function exportBoardToMarkdown(snapshot: BoardSnapshot): string {
           }
         }
         break;
+      case "image":
+        lines.push(`Image: **${node.fileName || node.title || "Image"}**`);
+        if (node.caption?.trim()) {
+          lines.push("", `> ${node.caption.trim()}`);
+        }
+        if (node.blobHash) {
+          lines.push(`SHA-256: \`${node.blobHash.slice(0, 12)}\``);
+        }
+        break;
+      case "gantt":
+        for (const task of node.tasks) {
+          lines.push(`- ${task.title} (${task.startDate} → ${task.endDate}, ${task.progress}%)`);
+        }
+        break;
+      case "table":
+        if (node.columns.length > 0) {
+          lines.push(`| ${node.columns.map((c) => c.name).join(" | ")} |`);
+          lines.push(`| ${node.columns.map(() => "---").join(" | ")} |`);
+          for (const row of node.rows) {
+            lines.push(`| ${node.columns.map((c) => String(row.cells[c.id] ?? "")).join(" | ")} |`);
+          }
+        }
+        break;
+      case "chart":
+        lines.push(`Chart (${node.chartKind}):`);
+        for (const pt of node.series) {
+          lines.push(`- ${pt.label}: **${pt.value}${node.unit ?? ""}**`);
+        }
+        break;
+      case "mindmap":
+        for (const br of node.branches) {
+          lines.push(`- ${br.text}`);
+        }
+        break;
+      case "decision":
+        lines.push(`Status: **${node.status.toUpperCase()}**${node.owner ? ` · Owner: ${node.owner}` : ""}`);
+        if (node.summary) lines.push("", node.summary);
+        for (const opt of node.options) {
+          const chosen = opt.id === node.chosenOptionId ? " **(Chosen)**" : "";
+          lines.push(`- ${opt.title}${chosen}`);
+        }
+        break;
     }
     lines.push("");
   }
@@ -243,7 +285,9 @@ export function exportBoardToSvg(snapshot: BoardSnapshot): string {
               ? `Mini-App (${n.appKind})`
               : n.type === "code"
                 ? n.code
-                : n.title;
+                : n.type === "image"
+                  ? n.caption || n.fileName || n.title || "Image"
+                  : n.title;
     parts.push(
       `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="12" fill="${escapeXml(fill)}" stroke="#334155" stroke-width="1.5" />`,
       `<text x="${n.x + 14}" y="${n.y + 26}" fill="${textFill}" font-family="Inter,sans-serif" font-size="14" font-weight="700">${escapeXml(n.title.slice(0, 40))}</text>`,

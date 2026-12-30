@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { AnchorSide, CanvasNode, ContentAddressedBlobStore } from "@velocanvas/sync";
+import type { AnchorSide, CanvasNode, ContentAddressedBlobStore, ImageNodeData } from "@velocanvas/sync";
 import { DOM_LOD_THRESHOLD, MAX_MOUNTED_DOM_NODES, type CameraState } from "../canvas/camera";
 import { NodeFrame } from "./NodeFrame";
 import { StickyNode } from "./StickyNode";
@@ -12,7 +12,13 @@ import { VideoNode } from "./VideoNode";
 import { CodeCellNode } from "./CodeCellNode";
 import { KanbanNode } from "./KanbanNode";
 import { FrameNode } from "./FrameNode";
+import { ImageNode } from "./ImageNode";
 import { MiniAppNode, type ExpressionEvaluator } from "./MiniAppNode";
+import { GanttNode } from "./GanttNode";
+import { TableNode } from "./TableNode";
+import { ChartNode } from "./ChartNode";
+import { MindMapNode } from "./MindMapNode";
+import { DecisionNode } from "./DecisionNode";
 
 export interface NodeOverlayLayerProps {
   camera: CameraState;
@@ -23,6 +29,7 @@ export interface NodeOverlayLayerProps {
   taskFocusMode: boolean;
   focusTargetNodeId?: string | null;
   readOnly?: boolean;
+  boardId?: string;
   maxMountedDomNodes?: number;
   allowCodeExecution?: boolean;
   evaluateExpression?: ExpressionEvaluator;
@@ -43,11 +50,78 @@ export interface NodeOverlayLayerProps {
 }
 
 function isTaskBearingNode(node: CanvasNode): boolean {
-  if (node.type === "checklist" || node.type === "kanban") return true;
+  if (
+    node.type === "checklist" ||
+    node.type === "kanban" ||
+    node.type === "gantt" ||
+    node.type === "decision"
+  ) {
+    return true;
+  }
   if (node.type === "markdown") {
     return /- \[[ xX]\] /.test(node.markdown);
   }
   return false;
+}
+
+function ImageNodeOverlay({
+  node,
+  blobStore,
+  readOnly,
+  onPatch,
+}: {
+  node: ImageNodeData;
+  blobStore: ContentAddressedBlobStore;
+  readOnly: boolean;
+  onPatch: (id: string, patch: Partial<CanvasNode>) => void;
+}) {
+  return (
+    <ImageNode
+      blobStore={blobStore}
+      node={{
+        id: node.id,
+        title: node.title,
+        blobHash: node.blobHash,
+        src: node.src,
+        srcUrl: node.src,
+        fileName: node.fileName,
+        caption: node.caption,
+        markers: (node.markers ?? []).map((m) => ({
+          id: m.id,
+          xPct: m.xPct,
+          yPct: m.yPct,
+          author: m.author ?? "Member",
+          text: m.text,
+        })),
+      }}
+      readOnly={readOnly}
+      onPatch={(id, patch) => {
+        const mapped: Partial<ImageNodeData> = {};
+        if (patch.caption !== undefined) mapped.caption = patch.caption;
+        if (patch.srcUrl !== undefined) mapped.src = patch.srcUrl;
+        if (patch.src !== undefined) mapped.src = patch.src;
+        if (patch.blobHash !== undefined) mapped.blobHash = patch.blobHash;
+        if (patch.fileName !== undefined) mapped.fileName = patch.fileName;
+        if (patch.markers !== undefined) mapped.markers = patch.markers;
+        if (patch.title !== undefined) mapped.title = patch.title;
+        onPatch(id, mapped);
+      }}
+      onAddMarker={
+        readOnly
+          ? undefined
+          : (nodeId, marker) => {
+              const nextMarkers = [
+                ...(node.markers ?? []),
+                {
+                  id: `mk-${crypto.randomUUID().slice(0, 8)}`,
+                  ...marker,
+                },
+              ];
+              onPatch(nodeId, { markers: nextMarkers });
+            }
+      }
+    />
+  );
 }
 
 function NodeOverlayLayerInner({
@@ -59,6 +133,7 @@ function NodeOverlayLayerInner({
   taskFocusMode,
   focusTargetNodeId = null,
   readOnly = false,
+  boardId,
   maxMountedDomNodes = MAX_MOUNTED_DOM_NODES,
   allowCodeExecution = false,
   evaluateExpression,
@@ -189,6 +264,62 @@ function NodeOverlayLayerInner({
                 onPatch={onPatch}
                 evaluateExpression={evaluateExpression}
                 readOnly={readOnly}
+              />
+            );
+            break;
+          case "image":
+            body = (
+              <ImageNodeOverlay
+                node={node}
+                blobStore={blobStore}
+                readOnly={readOnly}
+                onPatch={onPatch}
+              />
+            );
+            break;
+          case "gantt":
+            body = (
+              <GanttNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "table":
+            body = (
+              <TableNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "chart":
+            body = (
+              <ChartNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "mindmap":
+            body = (
+              <MindMapNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "decision":
+            body = (
+              <DecisionNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+                boardId={boardId}
               />
             );
             break;

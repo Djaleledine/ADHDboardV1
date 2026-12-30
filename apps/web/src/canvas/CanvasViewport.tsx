@@ -4,18 +4,33 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type {
   AnchorSide,
   CallCueRule,
+  CanvasEdge,
   CanvasNode,
   CheckpointMeta,
   ChecklistNodeData,
   CompanySegment,
   FrameNodeData,
+  ImageNodeData,
   KanbanNodeData,
   MarkdownNodeData,
   MiniAppKind,
   NodeType,
   TaskPriority,
 } from "@velocanvas/sync";
-import { Cpu, Gauge, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Cpu,
+  FileUp,
+  Gauge,
+  Pause,
+  Play,
+  Presentation,
+  RotateCcw,
+  Timer,
+  Users,
+  Vote,
+  X,
+} from "lucide-react";
 import {
   computeFitCamera,
   followPeerCameraLocal,
@@ -34,6 +49,7 @@ import {
   computeSnapGuides,
   computeWrapFrameBounds,
   distributeNodes,
+  getEdgeMidpoint,
   hitTestEdge,
   snapToGrid,
   type AlignMode,
@@ -48,6 +64,28 @@ import {
   type TemplateId,
 } from "./templates";
 import { playOsSound } from "./sfx";
+import { FloatingSelectionToolbar } from "./FloatingSelectionToolbar";
+import { CanvasModalsHost } from "./CanvasModalsHost";
+import { handleSmartCanvasPaste } from "./clipboard-paste";
+import { useWheelIsolation } from "./useWheelIsolation";
+import {
+  renderStaticNodesCanvas2d,
+  type StaticNodeStyle,
+} from "./canvas2d-static-layer";
+import { type CloudStencil } from "./stencils/cloud-icons";
+import {
+  importExcalidrawFile,
+  importMarkdownFolder,
+  importMermaidGraph,
+  importMiroBoard,
+  type ImportResult,
+} from "./importers";
+import { exportFramesToPrintableDeckHtml, type ExportableNode } from "./slide-exporter";
+import {
+  WorkshopToolkitController,
+  type DotVoteSummary,
+  type FacilitationTimerState,
+} from "./workshop-toolkit";
 import { NodeOverlayLayer } from "../nodes/NodeOverlayLayer";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
@@ -58,6 +96,7 @@ import { PresentationMode } from "../components/PresentationMode";
 import { TaskModeDrawer } from "../components/TaskModeDrawer";
 import { TaskDetailModal, type TaskDetailDraft } from "../components/TaskDetailModal";
 import { MobileWorkspace } from "../components/MobileWorkspace";
+import { TabletSplitShell } from "../components/mobile/TabletSplitShell";
 import { Minimap } from "../components/Minimap";
 import { Toast, type ToastMessage } from "../components/Toast";
 import { BoardInsightsModal } from "../components/BoardInsightsModal";
@@ -68,6 +107,11 @@ import { QuestHudModal } from "../components/QuestHudModal";
 import { ShareDialog } from "../components/ShareDialog";
 import { SandboxBanner } from "../components/SandboxBanner";
 import { CallDock, CueStage, PrivateCuePopout } from "../components/meeting";
+import { TransferProvider } from "../components/dataflow/TransferContext";
+import { SendViaArrowPopover } from "../components/dataflow/SendViaArrowPopover";
+import { EdgeFlowInspector } from "../components/dataflow/EdgeFlowInspector";
+import { VariableDrawer } from "../components/dataflow/VariableDrawer";
+import { formatNumberCompact } from "../dataflow/errors";
 import { useCameraStore } from "../stores/useCameraStore";
 import { useSelectionStore } from "../stores/useSelectionStore";
 import { useModeStore } from "../stores/useModeStore";
@@ -93,6 +137,7 @@ import type {
 
 export interface CanvasViewportProps {
   roomId: string;
+  initialTicket?: string;
   initialShareToken?: string;
   initialSegment?: CompanySegment;
 }
@@ -126,8 +171,108 @@ function toCueEngineRuleInput(rule: CallCueRule): CueEngineRuleInput {
   };
 }
 
+type ImportFormatMode = "auto" | "miro" | "excalidraw" | "mermaid" | "markdown";
+
+function formatTimerMs(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function detectAndImportBoard(rawText: string, format: ImportFormatMode): ImportResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      source: "mermaid",
+      nodes: [],
+      edges: [],
+      warnings: ["No content provided to import."],
+      stats: { nodeCount: 0, edgeCount: 0, truncated: false },
+    };
+  }
+  if (format === "miro") return importMiroBoard(trimmed);
+  if (format === "excalidraw") return importExcalidrawFile(trimmed);
+  if (format === "mermaid") return importMermaidGraph(trimmed);
+  if (format === "markdown") {
+    return importMarkdownFolder([{ path: "imported.md", content: trimmed }]);
+  }
+
+  // Auto-detect JSON (Excalidraw vs Miro)
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && (parsed.type === "excalidraw" || Array.isArray(parsed.elements))) {
+        return importExcalidrawFile(parsed);
+      }
+      return importMiroBoard(parsed);
+    } catch {
+      // fall through to Mermaid / Markdown detection
+    }
+  }
+
+  if (
+    /^\s*(?:```mermaid\s*\n)?\s*(?:flowchart|graph\s+(?:LR|RL|TD|TB|BT)|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram)\b/i.test(
+      trimmed
+    )
+  ) {
+    const cleaned = trimmed.replace(/^```mermaid\s*/i, "").replace(/```\s*$/, "").trim();
+    return importMermaidGraph(cleaned);
+  }
+
+  return importMarkdownFolder([{ path: "imported.md", content: trimmed }]);
+}
+
+function convertImportResultToCanvas(
+  result: ImportResult,
+  offsetX: number,
+  offsetY: number,
+  baseZ: number
+): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const nodes: CanvasNode[] = result.nodes.map((n, idx) => {
+    const zIndex = baseZ + idx;
+    if (n.type === "sticky") {
+      return {
+        ...n,
+        x: n.x + offsetX,
+        y: n.y + offsetY,
+        zIndex,
+      };
+    }
+    if (n.type === "frame") {
+      return {
+        ...n,
+        x: n.x + offsetX,
+        y: n.y + offsetY,
+        zIndex: Math.min(zIndex, 0),
+      };
+    }
+    return {
+      ...n,
+      x: n.x + offsetX,
+      y: n.y + offsetY,
+      zIndex,
+    };
+  });
+  const edges: CanvasEdge[] = result.edges.map((e) => ({
+    id: e.id,
+    fromNodeId: e.fromNodeId,
+    toNodeId: e.toNodeId,
+    fromSide: e.fromSide,
+    toSide: e.toSide,
+    label: e.label,
+    color: e.color,
+    dashed: e.dashed,
+    style: e.style,
+    arrowHead: "end",
+    strokeWidth: 2,
+  }));
+  return { nodes, edges };
+}
+
 export function CanvasViewport({
   roomId,
+  initialTicket: initialTicketProp,
   initialShareToken,
   initialSegment,
 }: CanvasViewportProps) {
@@ -138,9 +283,10 @@ export function CanvasViewport({
   }, []);
 
   const initialTicket = useMemo<string | undefined>(() => {
+    if (initialTicketProp) return initialTicketProp;
     if (typeof window === "undefined") return undefined;
     return new URLSearchParams(window.location.search).get("ticket") ?? undefined;
-  }, []);
+  }, [initialTicketProp]);
 
   // Modular Zustand stores
   const camera = useCameraStore((s) => s.camera);
@@ -219,6 +365,8 @@ export function CanvasViewport({
     spatialWorker,
     provider,
     signalBridge,
+    lastCompanionSignal,
+    sendTypedSignal,
     createNode,
     upsertNodesBatch,
     patchNode,
@@ -245,22 +393,56 @@ export function CanvasViewport({
     },
   });
 
-  // 150ms debounced automatic Rust Data-Flow propagation with cycle guard
-  const { runNow: runAutoDataFlow } = useAutoDataFlow(
+  // 150ms debounced automatic Rust Data-Flow propagation with cycle guard & reactive arrow transfers
+  const dataFlow = useAutoDataFlow(
     crdtDoc.current,
     spatialWorker.current,
     ready && !readOnly,
     (cycleIds) => showToast(`Data-flow cycle detected (${cycleIds.length} nodes skipped)`, "info")
   );
+  const runAutoDataFlow = dataFlow.runNow;
 
   // Refs & UI modal state
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const staticLayerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const topBarRef = useRef<HTMLElement | null>(null);
   const controllerRef = useRef<CanvasEngineController | null>(null);
   const jsonImportRef = useRef<HTMLInputElement | null>(null);
+  const boardImportFileRef = useRef<HTMLInputElement | null>(null);
+  const sendTypedSignalRef = useRef(sendTypedSignal);
+  sendTypedSignalRef.current = sendTypedSignal;
+  const workshopRef = useRef<WorkshopToolkitController | null>(null);
+  if (!workshopRef.current) {
+    workshopRef.current = new WorkshopToolkitController({
+      clientId: localUser.id,
+      emitSignal: (kind, data) => sendTypedSignalRef.current(kind, data),
+    });
+  }
 
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [isTabletViewport, setIsTabletViewport] = useState(false);
   const [viewModeOverride, setViewModeOverride] = useState<"auto" | "mobile" | "desktop">("auto");
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFormat, setImportFormat] = useState<"auto" | "miro" | "excalidraw" | "mermaid" | "markdown">("auto");
+  const [importText, setImportText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [workshopTimerOpen, setWorkshopTimerOpen] = useState(false);
+  const [workshopTimerState, setWorkshopTimerState] = useState<FacilitationTimerState>({
+    running: false,
+    durationMs: 0,
+    remainingMs: 0,
+    endsAtMs: null,
+  });
+  const [voteModeActive, setVoteModeActive] = useState(false);
+  const [voteSummary, setVoteSummary] = useState<DotVoteSummary>({
+    revealed: false,
+    totalVotes: 0,
+    votesPerParticipantLimit: 3,
+    countsByNodeId: {},
+    votersByNodeId: {},
+  });
   const [inkColor, setInkColor] = useState("#38bdf8");
   const [snapEnabled, setSnapEnabled] = useState(false);
   const [visibleNodeIds, setVisibleNodeIds] = useState<string[]>([]);
@@ -277,6 +459,8 @@ export function CanvasViewport({
   const [boardAnalytics, setBoardAnalytics] = useState<BoardAnalytics | null>(null);
   const [boardTopo, setBoardTopo] = useState<BoardTopoResult | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [variableDrawerOpen, setVariableDrawerOpen] = useState(false);
+  const [edgeFlowOpenForId, setEdgeFlowOpenForId] = useState<string | null>(null);
   const [timeTravelOpen, setTimeTravelOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [checkpoints, setCheckpoints] = useState<CheckpointMeta[]>([]);
@@ -383,9 +567,13 @@ export function CanvasViewport({
     void worker.loadCueRules(merged).catch(() => undefined);
   }, [ready, allCueRules, allPrivateRules, spatialWorker]);
 
-  // Detect mobile viewport
+  // Detect phone (<640px) vs tablet (640px..1023px) vs desktop (>=1024px)
   useEffect(() => {
-    const check = () => setIsMobileViewport(window.innerWidth < 768);
+    const check = () => {
+      const w = window.innerWidth;
+      setIsMobileViewport(w < 640);
+      setIsTabletViewport(w >= 640 && w < 1024);
+    };
     check();
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
@@ -393,6 +581,7 @@ export function CanvasViewport({
 
   const showMobileMode =
     viewModeOverride === "mobile" || (viewModeOverride === "auto" && isMobileViewport);
+  const showTabletShell = !showMobileMode && viewModeOverride === "auto" && isTabletViewport;
 
   const nodesById = useMemo(
     () => new Map(snapshot.nodes.map((n) => [n.id, n])),
@@ -419,6 +608,20 @@ export function CanvasViewport({
     () => (selectedEdgeId ? snapshot.edges.find((e) => e.id === selectedEdgeId) ?? null : null),
     [selectedEdgeId, snapshot.edges]
   );
+
+  const boardVariables = useMemo(() => snapshot.variables ?? {}, [snapshot.variables]);
+  const variableCount = useMemo(() => Object.keys(boardVariables).length, [boardVariables]);
+
+  const boundEdges = useMemo(
+    () => snapshot.edges.filter((e) => e.bindings && e.bindings.length > 0),
+    [snapshot.edges]
+  );
+
+  const activeFlowEdge = useMemo(() => {
+    if (!selectedEdge) return null;
+    if ((selectedEdge.bindings?.length ?? 0) > 0) return selectedEdge;
+    return edgeFlowOpenForId === selectedEdge.id ? selectedEdge : null;
+  }, [selectedEdge, edgeFlowOpenForId]);
 
   const hasAnimatedEdges = useMemo(
     () =>
@@ -650,6 +853,135 @@ export function CanvasViewport({
     };
   }, [showMobileMode, ready, camera, viewportSize, snapshot.nodes, spatialWorker]);
 
+  // Measure TopBar height dynamically so HUD docks/drawers always sit strictly below it
+  useEffect(() => {
+    const root = containerRef.current;
+    const header = topBarRef.current;
+    if (!root || !header) {
+      root?.style.setProperty("--vc-topbar-h", "64px");
+      return;
+    }
+
+    const updateTopBarHeight = () => {
+      const rect = header.getBoundingClientRect();
+      const topOffset = Math.max(0, rect.top);
+      const totalHeight = Math.ceil(topOffset + rect.height);
+      if (totalHeight > 0) {
+        root.style.setProperty("--vc-topbar-h", `${totalHeight}px`);
+      }
+    };
+
+    updateTopBarHeight();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateTopBarHeight);
+      return () => window.removeEventListener("resize", updateTopBarHeight);
+    }
+
+    const ro = new ResizeObserver(updateTopBarHeight);
+    ro.observe(header);
+    window.addEventListener("resize", updateTopBarHeight);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", updateTopBarHeight);
+    };
+  }, [showMobileMode, presentIdx, mode]);
+
+  // Render static unselected nodes via pure Canvas2D when visible node count > 80 or Low-Power mode is active
+  const useStaticCanvasLayer = visibleNodeIds.length > 80 || lowPower;
+  useEffect(() => {
+    const staticCanvas = staticLayerCanvasRef.current;
+    if (!staticCanvas) return;
+    const ctx = staticCanvas.getContext("2d");
+    if (!ctx) return;
+
+    const w = Math.max(1, Math.floor(viewportSize.width));
+    const h = Math.max(1, Math.floor(viewportSize.height));
+    const dpr = useModeStore.getState().getDprCap();
+    const targetW = Math.floor(w * dpr);
+    const targetH = Math.floor(h * dpr);
+    if (staticCanvas.width !== targetW) staticCanvas.width = targetW;
+    if (staticCanvas.height !== targetH) staticCanvas.height = targetH;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!useStaticCanvasLayer || showMobileMode) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.restore();
+      return;
+    }
+
+    const nodeMetaById = new Map<string, StaticNodeStyle>();
+    const nodeIdsByIndex: string[] = [];
+    const fallbackBuffer = new Float32Array(visibleNodeIds.length * 8);
+
+    visibleNodeIds.forEach((id) => {
+      const node = nodesById.get(id);
+      if (!node) return;
+      nodeIdsByIndex.push(id);
+      const isSelected = selectedIds.has(id);
+      const focusDimmed = mode === "focus" && Boolean(focusTargetNodeId) && id !== focusTargetNodeId;
+      const bodyText =
+        node.type === "sticky"
+          ? node.text
+          : node.type === "markdown"
+            ? node.markdown
+            : undefined;
+      nodeMetaById.set(id, {
+        id: node.id,
+        type: node.type,
+        title: node.title,
+        text: bodyText,
+        color: node.color,
+        selected: isSelected,
+        dimmed: focusDimmed,
+      });
+
+      const base = (nodeIdsByIndex.length - 1) * 8;
+      fallbackBuffer[base] = node.x;
+      fallbackBuffer[base + 1] = node.y;
+      fallbackBuffer[base + 2] = node.width;
+      fallbackBuffer[base + 3] = node.collapsed ? 38 : node.height;
+      fallbackBuffer[base + 4] = node.type === "frame" ? 8 : node.type === "sticky" ? 0 : 1;
+      fallbackBuffer[base + 5] = 0;
+      fallbackBuffer[base + 6] = (isSelected ? 1 : 0) | (focusDimmed ? 2 : 0);
+      fallbackBuffer[base + 7] = node.zIndex;
+    });
+
+    const trimmedFallback =
+      nodeIdsByIndex.length === visibleNodeIds.length
+        ? fallbackBuffer
+        : fallbackBuffer.subarray(0, nodeIdsByIndex.length * 8);
+
+    renderStaticNodesCanvas2d(ctx, trimmedFallback, {
+      cameraX: camera.x,
+      cameraY: camera.y,
+      zoom: camera.zoom,
+      viewportWidth: w,
+      viewportHeight: h,
+      activeEditingNodeId: selectedNodes[0]?.id ?? focusTargetNodeId ?? null,
+      nodeMetaById,
+      nodeIdsByIndex,
+      lowPower,
+      theme,
+    });
+    ctx.restore();
+  }, [
+    useStaticCanvasLayer,
+    showMobileMode,
+    visibleNodeIds,
+    nodesById,
+    selectedIds,
+    selectedNodes,
+    mode,
+    focusTargetNodeId,
+    camera,
+    viewportSize,
+    lowPower,
+    theme,
+  ]);
+
   // Batched single-RPC orthogonal connector routing in Rust/WASM
   useEffect(() => {
     if (showMobileMode || !ready) return;
@@ -757,6 +1089,265 @@ export function CanvasViewport({
     flyTo(target, 500);
   }, [presentIdx, frames, viewportSize, flyTo]);
 
+  // Handle incoming PC <-> Mobile companion & workshop camera signals
+  useEffect(() => {
+    if (!lastCompanionSignal) return;
+    const { kind, data } = lastCompanionSignal;
+    if (kind === "companion-slide") {
+      if (frames.length === 0) return;
+      const rawIndex =
+        typeof data.slideIndex === "number"
+          ? data.slideIndex
+          : typeof data.frameIndex === "number"
+            ? data.frameIndex
+            : null;
+      if (rawIndex !== null && Number.isFinite(rawIndex)) {
+        const clamped = Math.max(0, Math.min(frames.length - 1, Math.floor(rawIndex)));
+        setPresentIdx(clamped);
+        return;
+      }
+      const delta = typeof data.delta === "number" && Number.isFinite(data.delta) ? Math.trunc(data.delta) : 0;
+      if (delta !== 0) {
+        setPresentIdx((prev) => {
+          const base = prev ?? 0;
+          return Math.max(0, Math.min(frames.length - 1, base + delta));
+        });
+      }
+      return;
+    }
+    if (kind === "companion-focus") {
+      if (typeof data.nodeId === "string" && data.nodeId) {
+        handleFlyToNodeId(data.nodeId);
+        return;
+      }
+      if (typeof data.x === "number" && typeof data.y === "number") {
+        const zoom = typeof data.zoom === "number" && Number.isFinite(data.zoom) ? data.zoom : camera.zoom;
+        flyTo({ x: data.x, y: data.y, zoom }, 450);
+      }
+      return;
+    }
+    if (kind === "workshop-bring-all") {
+      if (typeof data.x === "number" && typeof data.y === "number") {
+        const zoom = typeof data.zoom === "number" && Number.isFinite(data.zoom) ? data.zoom : camera.zoom;
+        flyTo({ x: data.x, y: data.y, zoom }, 450);
+        showToast("Facilitator brought everyone to this view", "info");
+      }
+      return;
+    }
+    if (kind === "workshop-timer") {
+      const action = typeof data.action === "string" ? data.action : "";
+      const remainingMs = typeof data.remainingMs === "number" && Number.isFinite(data.remainingMs) ? data.remainingMs : 0;
+      const durationMs = typeof data.durationMs === "number" && Number.isFinite(data.durationMs) ? data.durationMs : 0;
+      const endsAtMs = typeof data.endsAtMs === "number" && Number.isFinite(data.endsAtMs) ? data.endsAtMs : null;
+      const running = action === "start" || action === "resume" ? Boolean(data.running) : false;
+      setWorkshopTimerState({ running, durationMs, remainingMs, endsAtMs });
+      if (action === "start" || action === "resume") {
+        setWorkshopTimerOpen(true);
+      }
+      return;
+    }
+    if (kind === "workshop-vote") {
+      const action = typeof data.action === "string" ? data.action : "";
+      if (action === "reset") {
+        setVoteSummary({
+          revealed: false,
+          totalVotes: 0,
+          votesPerParticipantLimit: 3,
+          countsByNodeId: {},
+          votersByNodeId: {},
+        });
+      } else if (action === "reveal" && data.countsByNodeId && typeof data.countsByNodeId === "object") {
+        const rawCounts = data.countsByNodeId as Record<string, unknown>;
+        const countsByNodeId: Record<string, number> = {};
+        let total = 0;
+        for (const [k, v] of Object.entries(rawCounts)) {
+          if (typeof v === "number" && Number.isFinite(v)) {
+            countsByNodeId[k] = v;
+            total += v;
+          }
+        }
+        setVoteSummary((prev) => ({ ...prev, revealed: true, countsByNodeId, totalVotes: total }));
+        showToast("Facilitator revealed dot voting results", "info");
+      }
+    }
+  }, [lastCompanionSignal, frames.length, handleFlyToNodeId, flyTo, camera.zoom, showToast]);
+
+  // Tick shared facilitation timer while running
+  useEffect(() => {
+    if (!workshopTimerState.running || workshopTimerState.endsAtMs === null) return;
+    const id = window.setInterval(() => {
+      const endsAt = workshopTimerState.endsAtMs;
+      if (endsAt === null) return;
+      const remaining = Math.max(0, endsAt - Date.now());
+      if (remaining <= 0) {
+        setWorkshopTimerState((prev) => ({ ...prev, running: false, remainingMs: 0, endsAtMs: null }));
+        showToast("Facilitator timer finished!", "accent");
+      } else {
+        setWorkshopTimerState((prev) => ({ ...prev, remainingMs: remaining }));
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [workshopTimerState.running, workshopTimerState.endsAtMs, showToast]);
+
+  // Smart Clipboard Paste: image -> ImageNode, Mermaid -> diagram, GitHub/Linear/Jira/Figma/Loom -> rich card, text -> sticky
+  useEffect(() => {
+    if (showMobileMode || readOnly) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.tagName === "SELECT" ||
+          active.isContentEditable ||
+          Boolean(active.closest('[role="dialog"]')))
+      ) {
+        return;
+      }
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const files: Array<{ name?: string; type?: string; size?: number; raw?: File }> = [];
+      for (let i = 0; i < cd.files.length; i += 1) {
+        const f = cd.files[i];
+        if (f) {
+          files.push({ name: f.name, type: f.type, size: f.size, raw: f });
+        }
+      }
+      const text = cd.getData("text/plain");
+      const action = handleSmartCanvasPaste({ text, files });
+      if (action.kind === "empty") return;
+
+      e.preventDefault();
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        useCameraStore.getState().camera
+      );
+      const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+      const now = Date.now();
+
+      if (action.kind === "image" && action.file) {
+        const file = action.file;
+        const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+        const fileName = action.fileName || "Pasted Image";
+        void blobStore
+          .putFile(file)
+          .then((stored) => {
+            const imgNode: ImageNodeData = {
+              id,
+              type: "image",
+              x: center.x - 180,
+              y: center.y - 130,
+              width: 360,
+              height: 260,
+              zIndex: maxZ + 1,
+              title: fileName,
+              color: "#111827",
+              tags: ["image"],
+              src: "",
+              blobHash: stored.hash,
+              fileName,
+              caption: "",
+              markers: [],
+              createdAt: now,
+              updatedAt: now,
+            };
+            upsertNodesBatch([imgNode]);
+            selectNode(id, false);
+            showToast(`Pasted image: ${fileName}`, "success");
+          })
+          .catch(() => {
+            showToast("Failed to save pasted image", "info");
+          });
+        return;
+      }
+
+      if (action.kind === "mermaid") {
+        const { nodes, edges } = convertImportResultToCanvas(
+          action.result,
+          center.x - 240,
+          center.y - 160,
+          maxZ + 1
+        );
+        if (nodes.length > 0) {
+          upsertNodesBatch(nodes);
+          for (const edge of edges) upsertEdge(edge);
+          selectMultiple(nodes.map((n) => n.id));
+          showToast(`Imported Mermaid (${nodes.length} nodes, ${edges.length} edges)`, "success");
+        }
+        return;
+      }
+
+      if (action.kind === "link") {
+        const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+        const mdNode: MarkdownNodeData = {
+          id,
+          type: "markdown",
+          x: center.x - 170,
+          y: center.y - 90,
+          width: 340,
+          height: 180,
+          zIndex: maxZ + 1,
+          title: action.title,
+          color: "#111827",
+          tags: ["link", action.provider],
+          markdown: `### [${action.title}](${action.url})\n\n${action.subtitle}`,
+          createdAt: now,
+          updatedAt: now,
+        };
+        upsertNodesBatch([mdNode]);
+        selectNode(id, false);
+        showToast(`Created ${action.provider} link card`, "success");
+        return;
+      }
+
+      if (action.kind === "text") {
+        const created = createNode("sticky", center.x - 120, center.y - 100);
+        if (created) {
+          patchNode(created.id, { title: "Pasted Note", text: action.text });
+          selectNode(created.id, false);
+          showToast("Pasted note onto canvas", "info");
+        }
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [
+    showMobileMode,
+    readOnly,
+    viewportSize.width,
+    viewportSize.height,
+    snapshot.nodes,
+    blobStore,
+    upsertNodesBatch,
+    upsertEdge,
+    patchNode,
+    createNode,
+    selectNode,
+    selectMultiple,
+    showToast,
+  ]);
+
+  const selectionToolbarAnchor = useMemo(() => {
+    if (selectedNodes.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    for (const node of selectedNodes) {
+      if (node.x < minX) minX = node.x;
+      if (node.y < minY) minY = node.y;
+      const right = node.x + node.width;
+      if (right > maxX) maxX = right;
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX)) {
+      return null;
+    }
+    const z = Math.max(0.05, camera.zoom);
+    return {
+      x: ((minX + maxX) / 2 - camera.x) * z,
+      y: (minY - camera.y) * z,
+    };
+  }, [selectedNodes, camera.x, camera.y, camera.zoom]);
+
   const handleOpenNewWindow = useCallback(() => {
     const id = `blank-${crypto.randomUUID().slice(0, 6)}`;
     window.open(`/room/${encodeURIComponent(id)}`, "_blank", "noopener");
@@ -858,19 +1449,83 @@ export function CanvasViewport({
     },
   });
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 4) {
+  const handleWheelZoom = useCallback(
+    (e: WheelEvent) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
       const factor = Math.exp(-e.deltaY * 0.0016);
       setCamera((c) =>
         zoomAtPoint(c, { x: e.clientX - rect.left, y: e.clientY - rect.top }, factor)
       );
-    } else {
+    },
+    [setCamera]
+  );
+
+  const handleWheelPan = useCallback(
+    (e: WheelEvent) => {
       setCamera((c) => panByScreenDelta(c, -e.deltaX, -e.deltaY));
+    },
+    [setCamera]
+  );
+
+  useWheelIsolation({
+    containerRef,
+    enabled: !showMobileMode,
+    wheelMode: "pan",
+    onZoom: handleWheelZoom,
+    onPan: handleWheelPan,
+  });
+
+  // Right-panel mutual exclusion: opening Comments auto-closes Inspector (selection/edge)
+  const handleToggleComments = useCallback(() => {
+    setCommentsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        clearSelection();
+        setSelectedEdgeId(null);
+      }
+      return next;
+    });
+  }, [clearSelection, setSelectedEdgeId]);
+
+  // Selecting a node/edge auto-closes CommentsDrawer so right panels never overlap
+  useEffect(() => {
+    if (commentsOpen && (selectedIds.size > 0 || selectedEdgeId !== null)) {
+      setCommentsOpen(false);
     }
-  };
+  }, [commentsOpen, selectedIds, selectedEdgeId]);
+
+  const handleInsertCloudStencil = useCallback(
+    (stencil: CloudStencil) => {
+      if (readOnly) return;
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        useCameraStore.getState().camera
+      );
+      const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+      const now = Date.now();
+      const id = `node-${crypto.randomUUID().slice(0, 8)}`;
+      const stencilNode: MarkdownNodeData = {
+        id,
+        type: "markdown",
+        x: snapEnabled ? snapToGrid(center.x - stencil.defaultWidth * 0.5) : center.x - stencil.defaultWidth * 0.5,
+        y: snapEnabled ? snapToGrid(center.y - stencil.defaultHeight * 0.5) : center.y - stencil.defaultHeight * 0.5,
+        width: stencil.defaultWidth,
+        height: stencil.defaultHeight,
+        zIndex: maxZ + 1,
+        title: stencil.name,
+        color: stencil.defaultColor,
+        tags: ["stencil", stencil.category, stencil.id],
+        markdown: `### ${stencil.name}\n\n${stencil.description}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      upsertNodesBatch([stencilNode]);
+      selectNode(id, false);
+      showToast(`Added stencil: ${stencil.name}`, "success");
+    },
+    [readOnly, viewportSize, snapshot.nodes, snapEnabled, upsertNodesBatch, selectNode, showToast]
+  );
 
   const handleCanvasContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -932,6 +1587,11 @@ export function CanvasViewport({
       "code",
       "kanban",
       "frame",
+      "gantt",
+      "table",
+      "chart",
+      "mindmap",
+      "decision",
     ];
     if (creationTools.includes(activeTool as NodeType)) {
       if (readOnly) {
@@ -1240,19 +1900,67 @@ export function CanvasViewport({
         camera
       );
       const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
-      const { nodes, edges } = buildTemplatePayload(
+      const { nodes, edges, variables } = buildTemplatePayload(
         tplId,
-        center.x - 420,
-        center.y - 220,
+        center.x - 520,
+        center.y - 320,
         maxZ + 1,
         frames.length
       );
       upsertNodesBatch(nodes);
       for (const edge of edges) upsertEdge(edge);
+      if (variables && crdtDoc.current) {
+        for (const v of variables) crdtDoc.current.setVariable(v, "local");
+      }
       selectMultiple(nodes.map((n) => n.id));
       showToast(`Inserted template (${nodes.length} cards)`, "success");
     },
-    [readOnly, viewportSize, camera, snapshot.nodes, frames.length, upsertNodesBatch, upsertEdge, selectMultiple, showToast]
+    [
+      readOnly,
+      viewportSize,
+      camera,
+      snapshot.nodes,
+      frames.length,
+      upsertNodesBatch,
+      upsertEdge,
+      crdtDoc,
+      selectMultiple,
+      showToast,
+    ]
+  );
+
+  const handleDeleteVariable = useCallback(
+    (name: string) => {
+      if (readOnly) return;
+      crdtDoc.current?.deleteVariable(name, "local");
+    },
+    [readOnly, crdtDoc]
+  );
+
+  const handleRequestDrawArrow = useCallback(
+    (fromNodeId: string) => {
+      setActiveTool("arrow");
+      setArrowSourceNodeId(fromNodeId);
+      showToast("Click a target card to draw an arrow (Esc to cancel)", "accent");
+    },
+    [setActiveTool, showToast]
+  );
+
+  const handleCreateSuiteCard = useCallback(
+    (type: NodeType, miniAppKind?: MiniAppKind) => {
+      if (readOnly) return;
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        camera
+      );
+      const offset = (snapshot.nodes.length % 5) * 24;
+      const created = createNode(type, center.x - 200 + offset, center.y - 150 + offset, miniAppKind);
+      if (created) {
+        selectNode(created.id, false);
+        showToast(`Added ${created.title}`, "success");
+      }
+    },
+    [readOnly, viewportSize, camera, snapshot.nodes.length, createNode, selectNode, showToast]
   );
 
   const handleQuickAddTask = useCallback(
@@ -1335,6 +2043,119 @@ export function CanvasViewport({
       showToast(`Imported ${parsed.nodes.length} cards & ${parsed.edges.length} arrows`, "success");
     },
     [readOnly, upsertNodesBatch, upsertEdge, addStroke, showToast]
+  );
+
+  const handleExportSlides = useCallback(() => {
+    if (frames.length === 0) {
+      showToast("Add at least one Frame to export a slide deck", "info");
+      return;
+    }
+    const exportNodes: ExportableNode[] = snapshot.nodes.map((n) => ({
+      id: n.id,
+      type: n.type,
+      x: n.x,
+      y: n.y,
+      width: n.width,
+      height: n.height,
+      title: n.title,
+      color: n.color,
+      text: n.type === "sticky" ? n.text : undefined,
+      markdown: n.type === "markdown" ? n.markdown : undefined,
+      code: n.type === "code" ? n.code : undefined,
+      caption: n.type === "image" ? n.caption : undefined,
+    }));
+    const html = exportFramesToPrintableDeckHtml(frames, exportNodes, roomId);
+    downloadBlob(new Blob([html], { type: "text/html;charset=utf-8" }), `${roomId}-deck.html`);
+    showToast(`Exported ${frames.length} slide${frames.length === 1 ? "" : "s"} (printable deck)`, "success");
+  }, [frames, snapshot.nodes, roomId, showToast]);
+
+  const handleBringEveryoneToMe = useCallback(() => {
+    const cam = useCameraStore.getState().camera;
+    workshopRef.current?.broadcastBringEveryone({
+      x: cam.x,
+      y: cam.y,
+      zoom: cam.zoom,
+      senderName: localUser.name,
+    });
+    showToast("Brought everyone to your current viewport", "accent");
+  }, [localUser.name, showToast]);
+
+  const handleToggleWorkshopTimer = useCallback(() => {
+    setWorkshopTimerOpen((open) => !open);
+  }, []);
+
+  const commitImportResult = useCallback(
+    (result: ImportResult) => {
+      if (readOnly) return;
+      if (result.nodes.length === 0) {
+        setImportError(result.warnings[0] ?? "No importable nodes found.");
+        setImportWarnings(result.warnings);
+        return;
+      }
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        useCameraStore.getState().camera
+      );
+      const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+      const { nodes, edges } = convertImportResultToCanvas(
+        result,
+        center.x - 240,
+        center.y - 160,
+        maxZ + 1
+      );
+      upsertNodesBatch(nodes);
+      for (const edge of edges) upsertEdge(edge);
+      selectMultiple(nodes.map((n) => n.id));
+      setImportError(null);
+      setImportWarnings(result.warnings);
+      setImportText("");
+      setImportModalOpen(false);
+      showToast(
+        `Imported ${result.source}: ${nodes.length} card${nodes.length === 1 ? "" : "s"}, ${edges.length} edge${edges.length === 1 ? "" : "s"}`,
+        "success"
+      );
+    },
+    [readOnly, viewportSize.width, viewportSize.height, snapshot.nodes, upsertNodesBatch, upsertEdge, selectMultiple, showToast]
+  );
+
+  const handleApplyBoardImport = useCallback(() => {
+    setImportError(null);
+    const result = detectAndImportBoard(importText, importFormat);
+    commitImportResult(result);
+  }, [importText, importFormat, commitImportResult]);
+
+  const handleImportBoardFiles = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const fileList = e.target.files;
+      e.target.value = "";
+      if (!fileList || fileList.length === 0 || readOnly) return;
+      setImportError(null);
+
+      const mdFiles: Array<{ path: string; content: string }> = [];
+      for (let i = 0; i < fileList.length; i += 1) {
+        const f = fileList[i];
+        if (!f) continue;
+        if (/\.md$|\.markdown$|\.txt$/i.test(f.name) && fileList.length > 1) {
+          mdFiles.push({ path: f.name, content: await f.text() });
+        }
+      }
+      if (mdFiles.length > 0) {
+        commitImportResult(importMarkdownFolder(mdFiles));
+        return;
+      }
+
+      const file = fileList[0];
+      if (!file) return;
+      const content = await file.text();
+      let format: ImportFormatMode = importFormat;
+      if (format === "auto") {
+        if (/\.excalidraw$/i.test(file.name)) format = "excalidraw";
+        else if (/\.mmd$|\.mermaid$/i.test(file.name)) format = "mermaid";
+        else if (/\.md$|\.markdown$/i.test(file.name)) format = "markdown";
+      }
+      commitImportResult(detectAndImportBoard(content, format));
+    },
+    [readOnly, importFormat, commitImportResult]
   );
 
   const handleArrowNodeClick = useCallback(
@@ -1704,7 +2525,7 @@ export function CanvasViewport({
         id: "open-comments",
         label: "Open Comments & @mentions",
         hint: "Threaded discussions on cards",
-        run: () => setCommentsOpen((o) => !o),
+        run: handleToggleComments,
       },
       {
         id: "new-window",
@@ -1729,6 +2550,54 @@ export function CanvasViewport({
         run: () => handleSpawnMiniApp("timer"),
       },
       {
+        id: "spawn-slider",
+        label: "Add Parameter Slider",
+        hint: "Two-way named numeric inputs for formulas & charts",
+        run: () => handleCreateSuiteCard("miniapp", "slider"),
+      },
+      {
+        id: "spawn-gantt",
+        label: "Add Gantt Timeline",
+        hint: "Schedule bars, progress & dependencies",
+        run: () => handleCreateSuiteCard("gantt"),
+      },
+      {
+        id: "spawn-table",
+        label: "Add Live Table",
+        hint: "Spreadsheet rows, summaries & formula columns",
+        run: () => handleCreateSuiteCard("table"),
+      },
+      {
+        id: "spawn-chart",
+        label: "Add Live Chart / KPI",
+        hint: "Bar, line, donut, progress & KPI widgets",
+        run: () => handleCreateSuiteCard("chart"),
+      },
+      {
+        id: "spawn-mindmap",
+        label: "Add Mind-Map",
+        hint: "Branching brainstorm tree & outline",
+        run: () => handleCreateSuiteCard("mindmap"),
+      },
+      {
+        id: "spawn-decision",
+        label: "Add Decision Gate",
+        hint: "Options matrix, pros/cons & approval stamp",
+        run: () => handleCreateSuiteCard("decision"),
+      },
+      {
+        id: "open-variables",
+        label: "Open Variables Drawer (fx)",
+        hint: "Inspect and live-edit named board variables",
+        run: () => setVariableDrawerOpen(true),
+      },
+      {
+        id: "insert-live-workflow",
+        label: "Insert Template: Connected Live Workflow",
+        hint: "Slider ↔ ROI Calc → KPI Chart, Checklist ↔ Gantt & Decision Gate",
+        run: () => handleInsertTemplateHere("connected-live-workflow"),
+      },
+      {
         id: "zoom-fit",
         label: "Zoom to Fit Board",
         shortcut: "Shift+1",
@@ -1738,6 +2607,32 @@ export function CanvasViewport({
         id: "export-json",
         label: "Export Lossless JSON Backup",
         run: handleExportJson,
+      },
+      {
+        id: "export-slides",
+        label: "Export Slides (Printable Deck)",
+        hint: "Export Presentation Frames as a landscape PDF-ready deck",
+        run: handleExportSlides,
+      },
+      {
+        id: "import-board",
+        label: "Import Miro / Excalidraw / Mermaid",
+        hint: "Upload or paste diagrams and markdown folders",
+        run: () => {
+          if (!readOnly) setImportModalOpen(true);
+        },
+      },
+      {
+        id: "workshop-bring-all",
+        label: "Bring Everyone to Me",
+        hint: "Broadcast your current viewport to collaborators",
+        run: handleBringEveryoneToMe,
+      },
+      {
+        id: "workshop-timer",
+        label: "Facilitator Timer & Dot Voting",
+        hint: "Toggle shared countdown timer and anonymous voting",
+        run: handleToggleWorkshopTimer,
       },
       {
         id: "mobile-view",
@@ -1774,8 +2669,15 @@ export function CanvasViewport({
       handlePropagateDataFlow,
       handleOpenNewWindow,
       handleSpawnMiniApp,
+      handleCreateSuiteCard,
+      handleInsertTemplateHere,
       zoomToFit,
       handleExportJson,
+      handleExportSlides,
+      readOnly,
+      handleBringEveryoneToMe,
+      handleToggleWorkshopTimer,
+      handleToggleComments,
       mode,
       allCueRules,
       selectCue,
@@ -1898,7 +2800,19 @@ export function CanvasViewport({
 
   if (showMobileMode) {
     return (
-      <>
+      <TransferProvider
+        nodes={snapshot.nodes}
+        edges={snapshot.edges}
+        variables={boardVariables}
+        bindingErrors={dataFlow.bindingErrors}
+        executeTransfer={dataFlow.executeTransfer}
+        updateVariable={dataFlow.updateVariable}
+        deleteVariable={handleDeleteVariable}
+        unlinkBinding={dataFlow.unlinkBinding}
+        toggleBindingMode={dataFlow.toggleBindingMode}
+        onRequestDrawArrow={handleRequestDrawArrow}
+        readOnly={readOnly}
+      >
         <MobileWorkspace
           roomId={roomId}
           localUser={localUser}
@@ -1944,7 +2858,8 @@ export function CanvasViewport({
           readOnly={readOnly}
           onClose={() => setShareOpen(false)}
         />
-      </>
+        <SendViaArrowPopover />
+      </TransferProvider>
     );
   }
 
@@ -1952,14 +2867,17 @@ export function CanvasViewport({
     ? nodesById.get(focusTargetNodeId)?.title ?? null
     : selectedNodes[0]?.title ?? null;
 
-  return (
-    <main
+  const cueStageVisible = mode === "meeting" && presentIdx === null && !showTabletShell;
+  const workshopToolkitVisible = workshopTimerOpen || workshopTimerState.running || voteModeActive;
+  const sandboxBannerVisible = (isSandboxMode || authExpired) && !readOnly && presentIdx === null;
+
+  const workspaceSurface = (
+    <div
       ref={containerRef}
       aria-label="Workspace Canvas"
       data-engine-backend={workerBackend}
       data-workspace-mode={mode}
       data-low-power={lowPower ? "true" : "false"}
-      onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={() => void handlePointerUp()}
@@ -1967,7 +2885,7 @@ export function CanvasViewport({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`relative w-screen h-screen overflow-hidden os-canvas-bg bg-[#0b0f19] select-none ${
+      className={`vc-canvas-lock relative w-full h-full overflow-hidden os-canvas-bg select-none ${
         activeTool === "pan"
           ? "cursor-grab active:cursor-grabbing"
           : activeTool === "ink" || activeTool === "arrow"
@@ -1984,6 +2902,11 @@ export function CanvasViewport({
       />
 
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
+      <canvas
+        ref={staticLayerCanvasRef}
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full block pointer-events-none"
+      />
 
       <NodeOverlayLayer
         camera={camera}
@@ -1994,6 +2917,7 @@ export function CanvasViewport({
         taskFocusMode={taskModeOpen && taskFocusMode}
         focusTargetNodeId={mode === "focus" ? focusTargetNodeId : null}
         readOnly={readOnly}
+        boardId={roomId}
         maxMountedDomNodes={getMaxMountedDomNodes()}
         evaluateExpression={handleEvaluateExpression}
         arrowSourceNodeId={arrowSourceNodeId}
@@ -2074,10 +2998,82 @@ export function CanvasViewport({
         }
       />
 
+      {/* World-space SVG overlay for clickable reactive arrow flow & error pills */}
+      {camera.zoom >= 0.25 && boundEdges.length > 0 && (
+        <svg
+          aria-label="Reactive arrow binding badges"
+          className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
+          style={{ zIndex: 2 }}
+        >
+          <g transform={`scale(${camera.zoom}) translate(${-camera.x}, ${-camera.y})`}>
+            {boundEdges.map((edge) => {
+              const from = nodesById.get(edge.fromNodeId);
+              const to = nodesById.get(edge.toNodeId);
+              if (!from || !to) return null;
+              const bindings = edge.bindings ?? [];
+              if (bindings.length === 0) return null;
+              const mid = getEdgeMidpoint(edge, from, to, routedEdges.get(edge.id));
+              const hasError = bindings.some((b) => Boolean(b.error));
+              const hasTwoWay = bindings.some((b) => b.mode === "two-way");
+              const single = bindings.length === 1 ? bindings[0]! : null;
+              const linkedVar = single?.variableName ? boardVariables[single.variableName] : undefined;
+              const pillText = hasError
+                ? "Error"
+                : single?.variableName && linkedVar
+                  ? `${single.variableName} = ${formatNumberCompact(linkedVar.value)} ${single.mode === "two-way" ? "↔" : "→"}`
+                  : single?.variableName
+                    ? `${single.variableName} ${single.mode === "two-way" ? "↔" : "→"}`
+                    : `${bindings.length} link${bindings.length === 1 ? "" : "s"} ${hasTwoWay ? "↔" : "→"}`;
+              const invScale = 1 / Math.max(0.4, camera.zoom);
+              return (
+                <foreignObject
+                  key={edge.id}
+                  x={mid.x - 100 * invScale}
+                  y={mid.y - 18 * invScale}
+                  width={200 * invScale}
+                  height={36 * invScale}
+                  className="overflow-visible pointer-events-none"
+                >
+                  <div className="w-full h-full flex items-center justify-center pointer-events-none">
+                    <button
+                      type="button"
+                      data-edge-flow-pill={edge.id}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedEdgeId(edge.id);
+                        setEdgeFlowOpenForId(edge.id);
+                        setVariableDrawerOpen(false);
+                      }}
+                      style={{ transform: `scale(${invScale})` }}
+                      title={
+                        hasError
+                          ? "Click to inspect binding error & tip"
+                          : "Click to inspect live arrow bindings"
+                      }
+                      className={`pointer-events-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold shadow-md backdrop-blur-md transition-transform hover:scale-105 ${
+                        hasError
+                          ? "border-rose-500/70 bg-rose-950/90 text-rose-200"
+                          : selectedEdgeId === edge.id
+                            ? "border-[var(--vc-accent)] bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
+                            : "border-[var(--vc-border-strong)] bg-[var(--vc-surface-popover)] text-[var(--vc-text)]"
+                      }`}
+                    >
+                      {hasError && <AlertTriangle className="w-2.5 h-2.5 text-amber-300 shrink-0" aria-hidden="true" />}
+                      <span>{pillText}</span>
+                    </button>
+                  </div>
+                </foreignObject>
+              );
+            })}
+          </g>
+        </svg>
+      )}
+
       {wasmError && (
         <div
           role="alert"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-100 shadow-xl"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-400 shadow-xl"
         >
           {wasmError}
         </div>
@@ -2086,14 +3082,14 @@ export function CanvasViewport({
       {autoDetectedLowPower && lowPower && !lowPowerBannerDismissed && (
         <div
           role="status"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-1.5 rounded-full bg-slate-900 border border-emerald-500/40 text-xs text-slate-100 shadow-lg"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex items-center gap-3 px-4 py-1.5 rounded-full os-popover border border-emerald-500/40 text-xs os-text-primary shadow-lg"
         >
           <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>Low-Power Mode enabled for smooth performance on this device.</span>
           <button
             type="button"
             onClick={() => setLowPower(false)}
-            className="text-sky-400 hover:underline font-semibold"
+            className="text-[var(--vc-accent)] hover:underline font-semibold"
           >
             Turn off
           </button>
@@ -2101,7 +3097,7 @@ export function CanvasViewport({
             type="button"
             aria-label="Dismiss low-power notice"
             onClick={dismissLowPowerBanner}
-            className="text-slate-400 hover:text-slate-100"
+            className="os-text-muted hover:text-[var(--vc-text)]"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -2109,7 +3105,7 @@ export function CanvasViewport({
       )}
 
       {activeTool === "arrow" && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-xs font-medium text-sky-200 pointer-events-none">
+        <div className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-1.5 rounded-full os-popover border border-[var(--vc-accent)]/50 text-xs font-medium text-[var(--vc-accent)] pointer-events-none">
           {arrowSourceNodeId
             ? "Click a target card to complete the arrow (Esc to cancel)"
             : "Arrow Tool: Click a source card, then click a target card"}
@@ -2119,6 +3115,7 @@ export function CanvasViewport({
       {presentIdx === null && mode !== "focus" && (
         <>
           <TopBar
+            headerRef={topBarRef}
             roomId={roomId}
             localUser={localUser}
             status={status}
@@ -2142,6 +3139,7 @@ export function CanvasViewport({
             onOpenMeeting={() => setMode(mode === "meeting" ? "corporate" : "meeting")}
             onUpdateUserName={updateUserName}
             onOpenSearch={() => setSearchOpen(true)}
+            onOpenCommandPalette={() => setSearchOpen(true)}
             onToggleTaskMode={() => setTaskModeOpen((o) => !o)}
             onOpenNewWindow={handleOpenNewWindow}
             onOpenTemplateInNewWindow={handleOpenTemplateInNewWindow}
@@ -2169,6 +3167,10 @@ export function CanvasViewport({
             }}
             onExportJson={handleExportJson}
             onImportJson={() => jsonImportRef.current?.click()}
+            onOpenImportModal={() => setImportModalOpen(true)}
+            onExportSlides={handleExportSlides}
+            onBringEveryoneToMe={handleBringEveryoneToMe}
+            onToggleWorkshopTimer={handleToggleWorkshopTimer}
             onSpawnStressTest={() => {
               if (readOnly) return;
               spawnTenThousandStressNodes();
@@ -2179,14 +3181,20 @@ export function CanvasViewport({
             onSwitchToMobile={() => setViewModeOverride("mobile")}
             followingPeerId={followingPeerId}
             onToggleFollowPeer={(cid) => setFollowingPeerId(followingPeerId === cid ? null : cid)}
-            hyperfocusActive={mode === "focus"}
+            hyperfocusActive={false}
             onToggleHyperfocus={() => {
               if (soundEnabled) playOsSound("focus", true);
               if (selectedNodes[0]) setFocusTargetNodeId(selectedNodes[0].id);
-              setMode(mode === "focus" ? "corporate" : "focus");
+              setMode("focus");
             }}
             openCommentCount={openCommentCount}
-            onToggleComments={() => setCommentsOpen((o) => !o)}
+            onToggleComments={handleToggleComments}
+            variableCount={variableCount}
+            variableDrawerOpen={variableDrawerOpen}
+            onToggleVariablesDrawer={() => {
+              setVariableDrawerOpen((o) => !o);
+              setEdgeFlowOpenForId(null);
+            }}
             onOpenTimeTravel={() => setTimeTravelOpen(true)}
             onPropagateDataFlow={() => void handlePropagateDataFlow()}
             autoShapeInk={autoShapeInk}
@@ -2195,7 +3203,7 @@ export function CanvasViewport({
             onToggleStylusOnlyInk={() => setStylusOnlyInk((v) => !v)}
             onCopyViewOnlyLink={() => setShareOpen(true)}
             theme={theme}
-            onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+            onToggleTheme={() => setTheme(theme === "light" ? "dark" : "light")}
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled(!soundEnabled)}
             level={gamification?.level ?? 1}
@@ -2210,9 +3218,38 @@ export function CanvasViewport({
             onInkColorChange={setInkColor}
             snapToGridEnabled={snapEnabled}
             onToggleSnapToGrid={() => setSnapEnabled((s) => !s)}
+            onInsertCloudStencil={handleInsertCloudStencil}
+            onCreateCard={handleCreateSuiteCard}
             readOnly={readOnly}
             primaryTools={companyProfile.primaryTools}
           />
+
+          {selectionToolbarAnchor && !readOnly && (
+            <FloatingSelectionToolbar
+              selectedCount={selectedNodes.length}
+              isLocked={selectedNodes.every((n) => Boolean(n.locked))}
+              anchorX={selectionToolbarAnchor.x}
+              anchorY={selectionToolbarAnchor.y}
+              readOnly={readOnly}
+              onChangeColor={(hex) => {
+                for (const node of selectedNodes) {
+                  patchNode(node.id, { color: hex });
+                }
+              }}
+              onToggleLock={() => {
+                const nextLocked = !selectedNodes.every((n) => Boolean(n.locked));
+                for (const node of selectedNodes) {
+                  patchNode(node.id, { locked: nextLocked });
+                }
+              }}
+              onDuplicate={handleDuplicateSelected}
+              onDelete={() => {
+                deleteNodes(selectedNodes.map((n) => n.id));
+                clearSelection();
+              }}
+              onAutoOrganize={() => void handleAutoArrange()}
+            />
+          )}
 
           <TaskModeDrawer
             open={taskModeOpen}
@@ -2232,74 +3269,93 @@ export function CanvasViewport({
             }
           />
 
-          <Inspector
-            selectedNodes={selectedNodes}
-            selectedEdge={selectedEdge}
-            readOnly={readOnly}
-            onPatchNode={patchNode}
-            onDeleteNodes={(ids) => {
-              deleteNodes(ids);
-              clearSelection();
-            }}
-            onDuplicateNodes={(ids) => {
-              const cloned = duplicateNodes(ids);
-              if (cloned.length > 0) selectMultiple(cloned);
-            }}
-            onAlign={handleAlign}
-            onDistribute={handleDistribute}
-            onAutoArrange={() => void handleAutoArrange()}
-            onWrapInFrame={handleWrapInFrame}
-            onBringToFront={(id) => {
-              const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
-              patchNode(id, { zIndex: maxZ + 1 });
-            }}
-            onSendToBack={(id) => {
-              const minZ = snapshot.nodes
-                .filter((n) => n.type !== "frame")
-                .reduce((m, n) => Math.min(m, n.zIndex), 2);
-              patchNode(id, { zIndex: Math.max(1, minZ - 1) });
-            }}
-            onUpdateEdge={upsertEdge}
-            onDeleteEdge={(id) => {
-              deleteEdge(id);
-              setSelectedEdgeId(null);
-            }}
-          />
+          {!variableDrawerOpen && (
+            <Inspector
+              selectedNodes={selectedNodes}
+              selectedEdge={selectedEdge}
+              readOnly={readOnly}
+              onPatchNode={patchNode}
+              onDeleteNodes={(ids) => {
+                deleteNodes(ids);
+                clearSelection();
+              }}
+              onDuplicateNodes={(ids) => {
+                const cloned = duplicateNodes(ids);
+                if (cloned.length > 0) selectMultiple(cloned);
+              }}
+              onAlign={handleAlign}
+              onDistribute={handleDistribute}
+              onAutoArrange={() => void handleAutoArrange()}
+              onWrapInFrame={handleWrapInFrame}
+              onBringToFront={(id) => {
+                const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+                patchNode(id, { zIndex: maxZ + 1 });
+              }}
+              onSendToBack={(id) => {
+                const minZ = snapshot.nodes
+                  .filter((n) => n.type !== "frame")
+                  .reduce((m, n) => Math.min(m, n.zIndex), 2);
+                patchNode(id, { zIndex: Math.max(1, minZ - 1) });
+              }}
+              onUpdateEdge={upsertEdge}
+              onDeleteEdge={(id) => {
+                deleteEdge(id);
+                setSelectedEdgeId(null);
+              }}
+            />
+          )}
+
+          {!variableDrawerOpen && activeFlowEdge && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="fixed right-3 bottom-16 z-[var(--vc-z-drawer)] w-72 vc-animate-slide-right"
+            >
+              <EdgeFlowInspector
+                edge={activeFlowEdge}
+                onClose={() => {
+                  setEdgeFlowOpenForId(null);
+                  setSelectedEdgeId(null);
+                }}
+              />
+            </div>
+          )}
 
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="fixed bottom-4 right-[206px] z-30 hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/75 text-[11px] font-mono text-slate-400 shadow-lg"
+            className="fixed bottom-3 right-3 z-[var(--vc-z-hud)] hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl os-glass border text-[11px] font-mono os-text-muted shadow-lg"
           >
-            <span className="inline-flex items-center gap-1 text-sky-300" title="Spatial & Layout Engine">
+            <span className="inline-flex items-center gap-1 text-[var(--vc-accent)]" title="Spatial & Layout Engine">
               <Cpu className="w-3 h-3" />
               Rust/WASM
             </span>
-            <span className="text-slate-600">·</span>
+            <span className="opacity-45">·</span>
             <span>
               {visibleNodeIds.length}/{snapshot.nodes.length}
             </span>
-            <span className="text-slate-600">·</span>
+            <span className="opacity-45">·</span>
             <span>{Math.round(camera.zoom * 100)}%</span>
-            <span className="text-slate-600">·</span>
+            <span className="opacity-45">·</span>
             <span className={frameTimeMs <= 16.6 ? "text-emerald-400" : "text-amber-400"}>
               {frameTimeMs.toFixed(1)}ms
             </span>
           </div>
 
-          <Minimap
-            nodes={snapshot.nodes}
-            peers={peers}
-            camera={camera}
-            viewportWidth={viewportSize.width}
-            viewportHeight={viewportSize.height}
-            onNavigate={(wx, wy) => {
-              setCamera((c) => ({
-                ...c,
-                x: wx - viewportSize.width / (2 * c.zoom),
-                y: wy - viewportSize.height / (2 * c.zoom),
-              }));
-            }}
-          />
+          {!cueStageVisible && (
+            <Minimap
+              nodes={snapshot.nodes}
+              peers={peers}
+              camera={camera}
+              viewportWidth={viewportSize.width}
+              viewportHeight={viewportSize.height}
+              onNavigate={(wx, wy) => {
+                setCamera((c) => ({
+                  ...c,
+                  x: wx - viewportSize.width / (2 * c.zoom),
+                  y: wy - viewportSize.height / (2 * c.zoom),
+                }));
+              }}
+            />
+          )}
         </>
       )}
 
@@ -2320,39 +3376,21 @@ export function CanvasViewport({
             localUserId={localUser.id}
             localUserName={localUser.name}
           />
-          <CueStage
-            nodes={snapshot.nodes}
-            onFlyToNode={handleFlyToNodeId}
-            onOpenPopout={() => setPopoutOpen(true)}
-          />
+          {!showTabletShell && (
+            <CueStage
+              nodes={snapshot.nodes}
+              onFlyToNode={handleFlyToNodeId}
+              onOpenPopout={() => setPopoutOpen(true)}
+            />
+          )}
           <PrivateCuePopout open={popoutOpen} onClose={() => setPopoutOpen(false)} />
         </>
       )}
 
-      {/* Sandbox / Auth-expired banner */}
-      <SandboxBanner
-        visible={(isSandboxMode || authExpired) && !readOnly && presentIdx === null}
-        boardTitle={roomId}
-        companyTab={companySegment}
-        pendingQueuedCount={pendingQueuedCount}
-        expiredSession={authExpired}
-        getSnapshotBase64={() => {
-          const doc = crdtDoc.current;
-          return doc ? toBase64(doc.encodeStateAsUpdate()) : null;
-        }}
-        onImported={({ boardId }) => {
-          showToast("Saved board to workspace", "success");
-          window.location.href = `/room/${encodeURIComponent(boardId)}`;
-        }}
-        onRequestSignIn={() => {
-          window.location.href = "/";
-        }}
-      />
-
       {readOnly && (
         <div
           role="status"
-          className="fixed top-16 left-4 z-40 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-semibold"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-16 z-[var(--vc-z-hud)] px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-semibold"
         >
           Read-Only Viewer Access
         </div>
@@ -2493,14 +3531,378 @@ export function CanvasViewport({
         />
       )}
 
-      {presentIdx !== null && (
-        <PresentationMode
-          frames={frames}
-          currentIndex={presentIdx}
-          onChangeIndex={setPresentIdx}
-          onExit={() => setPresentIdx(null)}
-        />
+      {(sandboxBannerVisible || workshopToolkitVisible || presentIdx !== null) && (
+        <div
+          aria-label="Bottom canvas HUD dock"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex flex-col-reverse items-center gap-2 pointer-events-none max-w-[calc(100vw-2rem)] sm:max-w-[calc(100vw-28rem)]"
+        >
+          <SandboxBanner
+            visible={sandboxBannerVisible}
+            stacked
+            boardTitle={roomId}
+            companyTab={companySegment}
+            pendingQueuedCount={pendingQueuedCount}
+            expiredSession={authExpired}
+            getSnapshotBase64={() => {
+              const doc = crdtDoc.current;
+              return doc ? toBase64(doc.encodeStateAsUpdate()) : null;
+            }}
+            onImported={({ boardId }) => {
+              showToast("Saved board to workspace", "success");
+              window.location.href = `/room/${encodeURIComponent(boardId)}`;
+            }}
+            onRequestSignIn={() => {
+              window.location.href = "/";
+            }}
+          />
+
+          {presentIdx !== null && (
+            <PresentationMode
+              frames={frames}
+              currentIndex={presentIdx}
+              stacked
+              onChangeIndex={setPresentIdx}
+              onExit={() => setPresentIdx(null)}
+            />
+          )}
+
+          {workshopToolkitVisible && (
+            <aside
+              aria-label="Workshop Facilitator Toolkit"
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-2xl os-glass backdrop-blur-xl border shadow-2xl text-xs"
+            >
+              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--vc-accent)]">
+                <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                {formatTimerMs(workshopTimerState.remainingMs)}
+              </span>
+              {!workshopTimerState.running ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = workshopRef.current?.startTimer(120);
+                      if (next) setWorkshopTimerState(next);
+                    }}
+                    className="px-2 py-0.5 rounded-lg os-surface-btn border text-[11px]"
+                  >
+                    2m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = workshopRef.current?.startTimer(300);
+                      if (next) setWorkshopTimerState(next);
+                    }}
+                    className="px-2 py-0.5 rounded-lg os-surface-btn border text-[11px]"
+                  >
+                    5m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next =
+                        workshopTimerState.remainingMs > 0
+                          ? workshopRef.current?.resumeTimer()
+                          : workshopRef.current?.startTimer(300);
+                      if (next) setWorkshopTimerState(next);
+                    }}
+                    aria-label="Start facilitation timer"
+                    className="p-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400"
+                  >
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = workshopRef.current?.pauseTimer();
+                    if (next) setWorkshopTimerState(next);
+                  }}
+                  aria-label="Pause facilitation timer"
+                  className="p-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400"
+                >
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = workshopRef.current?.resetTimer();
+                  if (next) setWorkshopTimerState(next);
+                }}
+                aria-label="Reset facilitation timer"
+                className="p-1 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <div className="w-px h-4 os-divider" />
+
+              <button
+                type="button"
+                aria-pressed={voteModeActive}
+                onClick={() => setVoteModeActive((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+                  voteModeActive
+                    ? "bg-violet-500 text-slate-950"
+                    : "os-surface-btn border text-violet-400"
+                }`}
+              >
+                <Vote className="w-3 h-3" aria-hidden="true" />
+                Dot Vote ({workshopRef.current?.getRemainingVotesFor() ?? 3})
+              </button>
+              {voteModeActive && selectedNodes[0] && !voteSummary.revealed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = selectedNodes[0]?.id;
+                    if (!targetId || !workshopRef.current) return;
+                    const res = workshopRef.current.castVote(targetId);
+                    if (res.ok) {
+                      setVoteSummary(workshopRef.current.getVoteSummary());
+                      showToast("Cast anonymous dot vote", "success");
+                    } else {
+                      showToast(res.reason === "vote_limit_reached" ? "No votes remaining" : "Voting closed", "info");
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-[var(--vc-accent)] text-[11px] font-semibold"
+                >
+                  +1 Vote
+                </button>
+              )}
+              {voteModeActive && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summary = workshopRef.current?.revealVotes();
+                      if (summary) setVoteSummary(summary);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 text-[11px]"
+                  >
+                    Reveal ({voteSummary.totalVotes})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      workshopRef.current?.resetVotes();
+                      setVoteSummary({
+                        revealed: false,
+                        totalVotes: 0,
+                        votesPerParticipantLimit: 3,
+                        countsByNodeId: {},
+                        votersByNodeId: {},
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-lg os-surface-btn border text-[11px]"
+                  >
+                    Reset
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleBringEveryoneToMe}
+                aria-label="Bring everyone to my viewport"
+                title="Bring Everyone to Me"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 text-[11px]"
+              >
+                <Users className="w-3 h-3" aria-hidden="true" />
+                Bring All
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkshopTimerOpen(false);
+                  setVoteModeActive(false);
+                }}
+                aria-label="Close facilitator toolkit"
+                className="p-1 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </aside>
+          )}
+        </div>
       )}
-    </main>
+
+      <CanvasModalsHost
+        open={importModalOpen}
+        title="Import Miro / Excalidraw / Mermaid / Markdown"
+        onClose={() => {
+          setImportModalOpen(false);
+          setImportError(null);
+        }}
+      >
+        <div className="space-y-3 text-xs">
+          <p className="text-slate-300">
+            Paste JSON or diagram markup below, or upload files (<code>.json</code>,{" "}
+            <code>.excalidraw</code>, <code>.mmd</code>, <code>.md</code>). HTML and unsafe links
+            are sanitized automatically before inserting into the board.
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Import format">
+            {(["auto", "miro", "excalidraw", "mermaid", "markdown"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                aria-pressed={importFormat === fmt}
+                onClick={() => setImportFormat(fmt)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold capitalize ${
+                  importFormat === fmt
+                    ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] border-[var(--vc-accent)]"
+                    : "os-surface-btn"
+                }`}
+              >
+                {fmt}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => boardImportFileRef.current?.click()}
+              className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold"
+            >
+              <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+              Upload Files
+            </button>
+            <input
+              ref={boardImportFileRef}
+              type="file"
+              multiple
+              accept=".json,.excalidraw,.mmd,.mermaid,.md,.markdown,.txt"
+              className="hidden"
+              onChange={(e) => void handleImportBoardFiles(e)}
+            />
+          </div>
+          <label className="block">
+            <span className="sr-only">Paste Miro JSON, Excalidraw JSON, Mermaid diagram, or Markdown</span>
+            <textarea
+              data-wheel-trap="true"
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              rows={8}
+              placeholder={"flowchart LR\n  A[Idea] --> B[Plan]\n  B --> C[Ship]"}
+              className="w-full rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3 font-mono text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)] overscroll-contain"
+            />
+          </label>
+          {importError && (
+            <p role="alert" className="text-rose-400 font-medium">
+              {importError}
+            </p>
+          )}
+          {importWarnings.length > 0 && (
+            <ul className="list-disc pl-4 text-amber-400 space-y-0.5">
+              {importWarnings.slice(0, 5).map((w, idx) => (
+                <li key={idx}>{w}</li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(false)}
+              className="px-3 py-1.5 rounded-lg os-surface-btn border font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={readOnly || !importText.trim()}
+              onClick={handleApplyBoardImport}
+              className="px-3.5 py-1.5 rounded-lg bg-[var(--vc-accent)] hover:opacity-90 disabled:opacity-40 text-[var(--vc-accent-contrast)] font-semibold"
+            >
+              Import to Board
+            </button>
+          </div>
+        </div>
+      </CanvasModalsHost>
+      <VariableDrawer
+        open={variableDrawerOpen}
+        onClose={() => setVariableDrawerOpen(false)}
+      />
+
+      <SendViaArrowPopover />
+    </div>
   );
+
+  const transferWrappedSurface = (
+    <TransferProvider
+      nodes={snapshot.nodes}
+      edges={snapshot.edges}
+      variables={boardVariables}
+      bindingErrors={dataFlow.bindingErrors}
+      executeTransfer={dataFlow.executeTransfer}
+      updateVariable={dataFlow.updateVariable}
+      deleteVariable={handleDeleteVariable}
+      unlinkBinding={dataFlow.unlinkBinding}
+      toggleBindingMode={dataFlow.toggleBindingMode}
+      onRequestDrawArrow={handleRequestDrawArrow}
+      readOnly={readOnly}
+    >
+      {workspaceSurface}
+    </TransferProvider>
+  );
+
+  if (showTabletShell) {
+    return (
+      <TabletSplitShell
+        title={`VeloCanvas · ${roomId}`}
+        onPointerModeChange={(pointerMode) => setStylusOnlyInk(pointerMode === "pen")}
+        leftRail={
+          <div className="space-y-2 text-xs">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Quick Actions
+            </div>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              disabled={readOnly}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 text-left"
+            >
+              <FileUp className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+              Import Board
+            </button>
+            <button
+              type="button"
+              onClick={handleExportSlides}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-left"
+            >
+              <Presentation className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              Export Slides
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleWorkshopTimer}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-left"
+            >
+              <Users className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+              Facilitator Toolkit
+            </button>
+            <button
+              type="button"
+              onClick={handleBringEveryoneToMe}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-left"
+            >
+              <Users className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              Bring All to Me
+            </button>
+          </div>
+        }
+        cueDeck={
+          mode === "meeting" ? (
+            <CueStage
+              nodes={snapshot.nodes}
+              onFlyToNode={handleFlyToNodeId}
+              onOpenPopout={() => setPopoutOpen(true)}
+            />
+          ) : undefined
+        }
+      >
+        {transferWrappedSurface}
+      </TabletSplitShell>
+    );
+  }
+
+  return <main className="w-screen h-screen overflow-hidden">{transferWrappedSurface}</main>;
 }

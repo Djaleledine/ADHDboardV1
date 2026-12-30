@@ -5,13 +5,9 @@ import type { CompanySegment, ConnectionStatus, PeerAwarenessState } from "@velo
 import {
   Activity,
   AppWindow,
-  Brain,
-  Briefcase,
   Check,
   CheckSquare,
-  Download,
   ExternalLink,
-  Eye,
   GitCommitHorizontal,
   History,
   Layers,
@@ -27,22 +23,25 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Smartphone,
   Sparkles,
   Sun,
-  Trophy,
   Undo2,
-  Upload,
   Video,
   Volume2,
   VolumeX,
   Wand2,
   Wifi,
   WifiOff,
-  Zap,
 } from "lucide-react";
 import { BOARD_TEMPLATES, type TemplateId } from "../canvas/templates";
 import { useModeStore, type WorkspaceMode } from "../stores/useModeStore";
+import { PairMobileModal } from "./companion/PairMobileModal";
+import { ThemeToggle } from "./ThemeToggle";
+import { AccountMenuButton } from "./auth/AccountMenuButton";
+import { BrandHeader } from "./topbar/BrandHeader";
+import { ExportShareMenu } from "./topbar/ExportShareMenu";
+import { ModeSwitcherBar } from "./topbar/ModeSwitcherBar";
+import { PeerPresenceBar } from "./topbar/PeerPresenceBar";
 
 const COMPANY_SEGMENT_OPTIONS: { id: CompanySegment; label: string }[] = [
   { id: "sales", label: "Sales" },
@@ -54,6 +53,10 @@ const COMPANY_SEGMENT_OPTIONS: { id: CompanySegment; label: string }[] = [
 
 export interface TopBarProps {
   roomId: string;
+  boardId?: string;
+  brandName?: string;
+  brandLogoUrl?: string;
+  brandAccentColor?: string;
   localUser: { id: string; name: string; color: string };
   status: ConnectionStatus;
   peers: PeerAwarenessState[];
@@ -71,6 +74,7 @@ export interface TopBarProps {
   onOpenMeeting?: () => void;
   onUpdateUserName: (name: string) => void;
   onOpenSearch: () => void;
+  onOpenCommandPalette?: () => void;
   onToggleTaskMode: () => void;
   onOpenNewWindow: () => void;
   onOpenTemplateInNewWindow: (id: TemplateId) => void;
@@ -85,6 +89,10 @@ export interface TopBarProps {
   onExportPng: () => void;
   onExportJson: () => void;
   onImportJson: () => void;
+  onOpenImportModal?: () => void;
+  onExportSlides?: () => void;
+  onBringEveryoneToMe?: () => void;
+  onToggleWorkshopTimer?: () => void;
   onSpawnStressTest: () => void;
   onOpenInsights?: () => void;
   onResolveOverlaps?: () => void;
@@ -95,6 +103,9 @@ export interface TopBarProps {
   onToggleHyperfocus?: () => void;
   openCommentCount?: number;
   onToggleComments?: () => void;
+  variableCount?: number;
+  variableDrawerOpen?: boolean;
+  onToggleVariablesDrawer?: () => void;
   onOpenTimeTravel?: () => void;
   onPropagateDataFlow?: () => void;
   autoShapeInk?: boolean;
@@ -102,17 +113,22 @@ export interface TopBarProps {
   stylusOnlyInk?: boolean;
   onToggleStylusOnlyInk?: () => void;
   onCopyViewOnlyLink?: () => void;
-  theme?: "dark" | "light";
+  theme?: "dark" | "light" | "amoled";
   onToggleTheme?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
   level?: number;
   totalXp?: number;
   onOpenQuests?: () => void;
+  headerRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function TopBar({
   roomId,
+  boardId,
+  brandName,
+  brandLogoUrl,
+  brandAccentColor,
   localUser,
   status,
   peers,
@@ -130,6 +146,7 @@ export function TopBar({
   onOpenMeeting,
   onUpdateUserName,
   onOpenSearch,
+  onOpenCommandPalette,
   onToggleTaskMode,
   onOpenNewWindow,
   onOpenTemplateInNewWindow,
@@ -144,6 +161,10 @@ export function TopBar({
   onExportPng,
   onExportJson,
   onImportJson,
+  onOpenImportModal,
+  onExportSlides,
+  onBringEveryoneToMe,
+  onToggleWorkshopTimer,
   onSpawnStressTest,
   onOpenInsights,
   onResolveOverlaps,
@@ -154,6 +175,9 @@ export function TopBar({
   onToggleHyperfocus,
   openCommentCount = 0,
   onToggleComments,
+  variableCount = 0,
+  variableDrawerOpen = false,
+  onToggleVariablesDrawer,
   onOpenTimeTravel,
   onPropagateDataFlow,
   autoShapeInk,
@@ -168,6 +192,7 @@ export function TopBar({
   level = 1,
   totalXp = 0,
   onOpenQuests,
+  headerRef,
 }: TopBarProps) {
   const storeMode = useModeStore((s) => s.mode);
   const storeLowPower = useModeStore((s) => s.lowPower);
@@ -188,6 +213,7 @@ export function TopBar({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(localUser.name);
   const [openMenu, setOpenMenu] = useState<"none" | "templates" | "control">("none");
+  const [pairModalOpen, setPairModalOpen] = useState(false);
 
   const closeMenus = () => setOpenMenu("none");
 
@@ -249,10 +275,12 @@ export function TopBar({
   return (
     <>
       {openMenu !== "none" && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-30"
-          onPointerDown={(e) => {
+        <button
+          type="button"
+          aria-label="Close open menu"
+          tabIndex={-1}
+          className="fixed inset-0 z-[var(--vc-z-popover-backdrop)] cursor-default bg-transparent border-0 p-0"
+          onClick={(e) => {
             e.stopPropagation();
             closeMenus();
           }}
@@ -260,16 +288,21 @@ export function TopBar({
       )}
 
       <header
+        ref={headerRef}
         role="banner"
         aria-label="VeloCanvas Workspace Bar"
         onPointerDown={(e) => e.stopPropagation()}
-        className="fixed top-3 left-3 right-3 z-40 flex items-center justify-between gap-2 pointer-events-none flex-wrap"
+        className={`fixed top-3 left-3 right-3 ${
+          openMenu !== "none" ? "z-[var(--vc-z-popover)]" : "z-[var(--vc-z-hud)]"
+        } flex items-center justify-between gap-1.5 pointer-events-none flex-wrap lg:flex-nowrap`}
       >
-        {/* Zone 1 (Left): VeloCanvas Brand, Sync, Read-Only Badge & Tasks */}
-        <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
-          <span className="text-sm font-bold tracking-tight os-text-primary select-none">
-            Velo<span className="text-sky-400">Canvas</span>
-          </span>
+        {/* Zone 1 (Left): Brand, Sync, Read-Only Badge & Tasks */}
+        <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl shrink-0">
+          <BrandHeader
+            brandName={brandName}
+            brandLogoUrl={brandLogoUrl}
+            brandAccentColor={brandAccentColor}
+          />
 
           <span
             data-sync-status={status}
@@ -299,7 +332,7 @@ export function TopBar({
             </span>
           )}
 
-          <div className="w-px h-4 bg-slate-700/70 os-divider" />
+          <div className="w-px h-4 os-divider" />
 
           <button
             type="button"
@@ -310,7 +343,7 @@ export function TopBar({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all ${
               taskModeOpen
                 ? "bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25"
-                : "os-surface-btn bg-slate-800/80 hover:bg-slate-700 text-emerald-300"
+                : "os-surface-btn hover:bg-[var(--vc-surface-hover)] text-emerald-500 dark:text-emerald-300"
             }`}
           >
             <CheckSquare className="w-3.5 h-3.5" />
@@ -318,7 +351,7 @@ export function TopBar({
             {openTaskCount > 0 && (
               <span
                 className={`text-[10px] font-mono px-1.5 rounded-full ${
-                  taskModeOpen ? "bg-slate-950/20 text-slate-950" : "bg-emerald-500/20 text-emerald-400"
+                  taskModeOpen ? "bg-slate-950/20 text-slate-950" : "bg-emerald-500/20 text-emerald-500 dark:text-emerald-400"
                 }`}
               >
                 {openTaskCount}
@@ -328,75 +361,56 @@ export function TopBar({
         </div>
 
         {/* Zone 2 (Center): 4-Mode Toggle (3 Modes + Orthogonal Low-Power), Search & Boards */}
-        <div className="pointer-events-auto flex items-center gap-1.5 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
-          <div
-            role="group"
-            aria-label="Workspace mode"
-            className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-950/60 border border-slate-800/80"
-          >
-            {(
-              [
-                { id: "corporate", label: "Clean", title: "Corporate Clean Mode", icon: Briefcase },
-                { id: "focus", label: "Focus", title: "Focus / ADHD Mode", icon: Brain },
-                { id: "meeting", label: "Meeting", title: "Meeting Co-Pilot Mode", icon: Video },
-              ] as const
-            ).map(({ id, label, title, icon: Icon }) => {
-              const active = activeMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`mode-${id}`}
-                  aria-pressed={active}
-                  aria-label={title}
-                  title={`${title} (Cmd+Shift+M)`}
-                  onClick={() => handleModeChange(id)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                    active
-                      ? id === "focus"
-                        ? "bg-violet-500 text-slate-950"
-                        : id === "meeting"
-                          ? "bg-emerald-500 text-slate-950"
-                          : "bg-sky-500 text-slate-950"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Icon className="w-3 h-3" />
-                  <span className="hidden lg:inline">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl shrink-0">
+          <ModeSwitcherBar
+            activeMode={activeMode}
+            isLowPower={isLowPower}
+            onChangeMode={handleModeChange}
+            onToggleLowPower={handleToggleLowPower}
+          />
 
           <button
             type="button"
-            data-testid="toggle-low-power"
-            aria-pressed={isLowPower}
-            aria-label="Toggle Low-Power mode"
-            title="Low-Power Mode (caps DPR to 1.0, disables blur & heavy animations)"
-            onClick={handleToggleLowPower}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold border transition-colors ${
-              isLowPower
-                ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
-                : "bg-slate-800/70 border-slate-700/60 text-slate-400 hover:text-white"
-            }`}
-          >
-            <Zap className="w-3 h-3" />
-            <span className="hidden xl:inline">Low-Power</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSearch}
+            onClick={onOpenCommandPalette ?? onOpenSearch}
             aria-label="Open Spotlight Search and Command Palette"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl os-surface-btn bg-slate-800/85 hover:bg-slate-700 text-xs text-slate-300 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-xl os-surface-btn text-xs os-text-primary transition-colors"
           >
-            <Search className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden md:inline">Search</span>
-            <kbd className="hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded bg-slate-950/70 text-slate-400">
+            <Search className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
+            <span className="hidden xl:inline">Search</span>
+            <kbd className="hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] os-text-muted">
               ⌘K
             </kbd>
           </button>
+
+          {onToggleVariablesDrawer && (
+            <button
+              type="button"
+              onClick={onToggleVariablesDrawer}
+              aria-pressed={variableDrawerOpen}
+              aria-label={`Board variables (${variableCount})`}
+              title="Board Variables (fx)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors shrink-0 ${
+                variableDrawerOpen
+                  ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] shadow-sm"
+                  : "os-surface-btn os-text-primary hover:bg-[var(--vc-surface-hover)]"
+              }`}
+            >
+              <span className="font-mono italic text-[11px] leading-none" aria-hidden="true">
+                fx
+              </span>
+              {variableCount > 0 && (
+                <span
+                  className={`text-[10px] font-mono px-1.5 rounded-full leading-tight ${
+                    variableDrawerOpen
+                      ? "bg-slate-950/20 text-[var(--vc-accent-contrast)]"
+                      : "bg-[var(--vc-accent)]/20 text-[var(--vc-accent)]"
+                  }`}
+                >
+                  {variableCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Templates & Company-Type Tab Selector Popover */}
           <div className="relative">
@@ -406,22 +420,23 @@ export function TopBar({
               aria-haspopup="menu"
               aria-label="Templates and workspace profiles"
               onClick={() => setOpenMenu((m) => (m === "templates" ? "none" : "templates"))}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-medium transition-colors ${
                 openMenu === "templates"
-                  ? "bg-sky-500 text-slate-950"
-                  : "os-surface-btn bg-slate-800/85 hover:bg-slate-700 text-slate-200"
+                  ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
+                  : "os-surface-btn os-text-primary"
               }`}
               title="Open templates or switch company profile"
             >
               <LayoutTemplate className="w-3.5 h-3.5 text-violet-400" />
-              <span className="hidden md:inline">Templates</span>
+              <span className="hidden xl:inline">Templates</span>
             </button>
 
             {openMenu === "templates" && (
               <div
                 role="menu"
                 aria-label="Templates and company profiles"
-                className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 w-80 z-50 rounded-2xl os-popover backdrop-blur-xl border shadow-2xl p-2 space-y-2 vc-animate-pop"
+                data-wheel-trap="true"
+                className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 w-80 z-[var(--vc-z-popover)] rounded-2xl os-popover backdrop-blur-xl border shadow-2xl p-2 space-y-2 vc-animate-pop"
               >
                 <div className="px-1.5 pt-1 space-y-1.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wider os-text-muted">
@@ -439,8 +454,8 @@ export function TopBar({
                           onClick={() => handleSelectSegment(seg.id)}
                           className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
                             active
-                              ? "bg-sky-500/20 border-sky-400 text-sky-300"
-                              : "bg-slate-900/70 border-slate-700 text-slate-400 hover:text-white"
+                              ? "bg-sky-500/20 border-sky-400 text-sky-400"
+                              : "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] os-text-muted hover:text-[var(--vc-text)]"
                           }`}
                         >
                           {seg.label}
@@ -471,11 +486,14 @@ export function TopBar({
                   <span className="text-violet-400">Open / Insert</span>
                 </div>
 
-                <div className="max-h-60 overflow-y-auto space-y-0.5">
+                <div
+                  data-wheel-trap="true"
+                  className="max-h-60 overflow-y-auto overscroll-contain space-y-0.5"
+                >
                   {BOARD_TEMPLATES.map((tpl) => (
                     <div
                       key={tpl.id}
-                      className="flex items-center gap-1.5 rounded-xl hover:bg-slate-500/15 transition-colors pr-1.5"
+                      className="flex items-center gap-1.5 rounded-xl hover:bg-[var(--vc-surface-hover)] transition-colors pr-1.5"
                     >
                       <button
                         type="button"
@@ -504,7 +522,7 @@ export function TopBar({
                         }}
                         aria-label={`Insert ${tpl.name} into current board`}
                         title={readOnly ? "Read-only mode" : `Insert ${tpl.name} into current board`}
-                        className="p-1.5 rounded-lg os-surface-btn bg-slate-800/80 hover:bg-sky-500/20 text-slate-400 hover:text-sky-400 disabled:opacity-40 shrink-0"
+                        className="p-1.5 rounded-lg os-surface-btn os-text-muted hover:text-[var(--vc-accent)] disabled:opacity-40 shrink-0"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -517,52 +535,16 @@ export function TopBar({
         </div>
 
         {/* Zone 3 (Right): Opt-In XP Badge (Focus mode only), Peers, Meeting, Share & Control Center */}
-        <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl">
-          {showXpBadge && onOpenQuests && (
-            <button
-              type="button"
-              onClick={onOpenQuests}
-              aria-label="Open WASM Focus XP HUD"
-              title="WASM Focus Engine XP & Achievements"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 text-xs font-bold transition-transform hover:scale-105"
-            >
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Lv.{level}</span>
-              <span className="hidden lg:inline font-mono text-[10px] opacity-80">{totalXp} XP</span>
-            </button>
-          )}
-
-          {peers.length > 0 && (
-            <div className="flex items-center -space-x-1.5 pr-1.5 border-r border-slate-700/60">
-              {peers.slice(0, 4).map((peer) => {
-                const isFollowing = followingPeerId === peer.clientId;
-                return (
-                  <button
-                    key={peer.clientId}
-                    type="button"
-                    aria-pressed={isFollowing}
-                    aria-label={
-                      isFollowing
-                        ? `Stop following ${peer.user.name}`
-                        : `Follow ${peer.user.name}`
-                    }
-                    onClick={() => onToggleFollowPeer?.(peer.clientId)}
-                    title={
-                      isFollowing
-                        ? `Stop following ${peer.user.name}`
-                        : `Follow ${peer.user.name}'s viewport`
-                    }
-                    style={{ backgroundColor: peer.user.color }}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-slate-950 border-2 transition-transform hover:scale-110 ${
-                      isFollowing ? "border-violet-400 ring-2 ring-violet-400/70" : "border-slate-900"
-                    }`}
-                  >
-                    {peer.user.name.slice(0, 2).toUpperCase()}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+        <div className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-2xl os-glass backdrop-blur-xl border shadow-xl shrink-0">
+          <PeerPresenceBar
+            peers={peers}
+            followingPeerId={followingPeerId}
+            onToggleFollowPeer={onToggleFollowPeer}
+            showXpBadge={showXpBadge}
+            level={level}
+            totalXp={totalXp}
+            onOpenQuests={onOpenQuests}
+          />
 
           <button
             type="button"
@@ -575,14 +557,14 @@ export function TopBar({
             }}
             aria-label="Open Meeting Co-Pilot"
             title="Start or open Meeting Co-Pilot"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-colors border ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors border ${
               activeMode === "meeting"
                 ? "bg-emerald-500 text-slate-950 border-emerald-400"
-                : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30"
+                : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-500 dark:text-emerald-300 border-emerald-500/30"
             }`}
           >
             <Video className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Meeting</span>
+            <span className="hidden xl:inline">Meeting</span>
           </button>
 
           <button
@@ -590,15 +572,18 @@ export function TopBar({
             onClick={() => void handleShare()}
             aria-label="Share workspace"
             title="Share workspace or manage read-only links"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors ${
               copied
                 ? "bg-emerald-500 text-slate-950"
-                : "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-400 border border-indigo-500/30"
+                : "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-500 dark:text-indigo-400 border border-indigo-500/30"
             }`}
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{copied ? "Copied!" : "Share"}</span>
+            <span className="hidden xl:inline">{copied ? "Copied" : "Share"}</span>
           </button>
+
+          <ThemeToggle variant="icon" />
+          <AccountMenuButton compact />
 
           {/* VeloCanvas Control Center */}
           <div className="relative">
@@ -611,8 +596,8 @@ export function TopBar({
               title="VeloCanvas Control Center"
               className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
                 openMenu === "control"
-                  ? "bg-sky-500 text-slate-950"
-                  : "os-surface-btn bg-slate-800/85 hover:bg-slate-700 text-slate-200"
+                  ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
+                  : "os-surface-btn os-text-primary"
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -625,10 +610,11 @@ export function TopBar({
               <div
                 role="menu"
                 aria-label="VeloCanvas control menu"
-                className="absolute right-0 top-full mt-2.5 w-76 sm:w-80 z-50 rounded-2xl os-popover backdrop-blur-xl border shadow-2xl p-3 space-y-3 vc-animate-pop max-h-[82vh] overflow-y-auto"
+                data-wheel-trap="true"
+                className="absolute right-0 top-full mt-2.5 w-76 sm:w-80 z-[var(--vc-z-popover)] rounded-2xl os-popover backdrop-blur-xl border shadow-2xl p-3 space-y-3 vc-animate-pop max-h-[82vh] overflow-y-auto overscroll-contain"
               >
                 {/* Profile & Room Identity */}
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-700/40">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--vc-border)]">
                   <div className="min-w-0">
                     <div className="text-[10px] font-semibold uppercase tracking-wider os-text-muted">
                       Active Workspace
@@ -647,7 +633,7 @@ export function TopBar({
                         if (e.key === "Enter") commitName();
                         if (e.key === "Escape") setEditingName(false);
                       }}
-                      className="w-28 bg-slate-950/90 border border-sky-400 rounded-lg px-2 py-1 text-xs text-white outline-none"
+                      className="w-28 bg-[var(--vc-surface)] border border-[var(--vc-accent)] rounded-lg px-2 py-1 text-xs os-text-primary outline-none"
                     />
                   ) : (
                     <button
@@ -660,7 +646,7 @@ export function TopBar({
                         setEditingName(true);
                       }}
                       title={readOnly ? "Read-only mode" : "Click to rename your cursor"}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full os-surface-btn bg-slate-800/80 hover:bg-slate-700 text-[11px] os-text-primary disabled:opacity-60 shrink-0"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full os-surface-btn text-[11px] os-text-primary disabled:opacity-60 shrink-0"
                     >
                       <span
                         className="w-2 h-2 rounded-full"
@@ -678,14 +664,14 @@ export function TopBar({
                       type="button"
                       onClick={onToggleTheme}
                       aria-pressed={theme === "light"}
-                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700/80 text-xs font-medium os-text-primary transition-colors"
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary transition-colors"
                     >
-                      {theme === "dark" ? (
+                      {theme === "dark" || theme === "amoled" ? (
                         <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       ) : (
                         <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                       )}
-                      <span className="truncate">{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
+                      <span className="truncate">{theme === "light" ? "Dark Mode" : "Light Mode"}</span>
                     </button>
                   )}
 
@@ -694,7 +680,7 @@ export function TopBar({
                       type="button"
                       onClick={onToggleSound}
                       aria-pressed={isSoundEnabled}
-                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700/80 text-xs font-medium os-text-primary transition-colors"
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary transition-colors"
                     >
                       {isSoundEnabled ? (
                         <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -711,7 +697,7 @@ export function TopBar({
                       disabled={readOnly}
                       aria-pressed={Boolean(autoShapeInk)}
                       onClick={onToggleAutoShapeInk}
-                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700/80 text-xs font-medium os-text-primary disabled:opacity-40 transition-colors"
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary disabled:opacity-40 transition-colors"
                     >
                       <Wand2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                       <span className="truncate">Auto-Shape: {autoShapeInk ? "ON" : "OFF"}</span>
@@ -724,7 +710,7 @@ export function TopBar({
                       disabled={readOnly}
                       aria-pressed={Boolean(stylusOnlyInk)}
                       onClick={onToggleStylusOnlyInk}
-                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700/80 text-xs font-medium os-text-primary disabled:opacity-40 transition-colors"
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary disabled:opacity-40 transition-colors"
                     >
                       <PenTool className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <span className="truncate">Palm Reject: {stylusOnlyInk ? "ON" : "OFF"}</span>
@@ -740,7 +726,7 @@ export function TopBar({
                     onClick={onUndo}
                     aria-label="Undo"
                     title="Undo (Cmd/Ctrl+Z)"
-                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700 text-[10px] os-text-primary disabled:opacity-40"
+                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl os-surface-btn text-[10px] os-text-primary disabled:opacity-40"
                   >
                     <Undo2 className="w-3.5 h-3.5" />
                     Undo
@@ -751,7 +737,7 @@ export function TopBar({
                     onClick={onRedo}
                     aria-label="Redo"
                     title="Redo (Cmd/Ctrl+Shift+Z)"
-                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700 text-[10px] os-text-primary disabled:opacity-40"
+                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl os-surface-btn text-[10px] os-text-primary disabled:opacity-40"
                   >
                     <Redo2 className="w-3.5 h-3.5" />
                     Redo
@@ -764,7 +750,7 @@ export function TopBar({
                     }}
                     aria-label="Zoom to fit"
                     title="Zoom to Fit (Shift+1)"
-                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl os-surface-btn bg-slate-800/75 hover:bg-slate-700 text-[10px] os-text-primary"
+                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl os-surface-btn text-[10px] os-text-primary"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                     Fit
@@ -777,7 +763,7 @@ export function TopBar({
                     }}
                     aria-label="Start presentation"
                     title="Present Frames (Cmd/Ctrl+Enter)"
-                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-[10px]"
+                    className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)] font-semibold text-[10px]"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Present
@@ -797,7 +783,7 @@ export function TopBar({
                       closeMenus();
                       onAutoOrganizeBoard();
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-slate-500/15 disabled:opacity-40"
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     Auto-Organize DAG (WASM)
@@ -811,7 +797,7 @@ export function TopBar({
                         closeMenus();
                         onResolveOverlaps();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-slate-500/15 disabled:opacity-40"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
                     >
                       <Layers className="w-3.5 h-3.5" />
                       Resolve Overlaps (WASM)
@@ -826,7 +812,7 @@ export function TopBar({
                         closeMenus();
                         onPropagateDataFlow();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-emerald-400 hover:bg-slate-500/15 disabled:opacity-40"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-emerald-400 hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
                     >
                       <GitCommitHorizontal className="w-3.5 h-3.5" />
                       Run Live Data-Flow (WASM)
@@ -840,7 +826,7 @@ export function TopBar({
                         closeMenus();
                         onOpenInsights();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-sky-400 hover:bg-slate-500/15"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-sky-400 hover:bg-[var(--vc-surface-hover)]"
                     >
                       <Activity className="w-3.5 h-3.5" />
                       Board Insights &amp; Bottlenecks
@@ -854,7 +840,7 @@ export function TopBar({
                         closeMenus();
                         onOpenTimeTravel();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-violet-400 hover:bg-slate-500/15"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-violet-400 hover:bg-[var(--vc-surface-hover)]"
                     >
                       <History className="w-3.5 h-3.5" />
                       Time-Travel Checkpoints
@@ -868,7 +854,7 @@ export function TopBar({
                         closeMenus();
                         onToggleComments();
                       }}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-[var(--vc-surface-hover)]"
                     >
                       <span className="inline-flex items-center gap-2">
                         <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
@@ -883,121 +869,37 @@ export function TopBar({
                   )}
                 </div>
 
-                {/* Files, Sharing & Companion */}
-                <div className="space-y-0.5 pt-2 border-t border-slate-700/40">
-                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider os-text-muted">
-                    Export, Share &amp; Companion
-                  </div>
-                  <div className="grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportMarkdown();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-sky-400" />
-                      Markdown
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportSvg();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-emerald-400" />
-                      Vector SVG
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportPng();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-violet-400" />
-                      Hi-DPI PNG
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onExportJson();
-                      }}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Download className="w-3.5 h-3.5 text-amber-400" />
-                      Backup JSON
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={readOnly}
-                    onClick={() => {
-                      closeMenus();
-                      onImportJson();
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15 disabled:opacity-40"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-sky-400" />
-                    Import Backup (.json)
-                  </button>
-                  {onCopyViewOnlyLink && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeMenus();
-                        onCopyViewOnlyLink();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-indigo-400" />
-                      Share Read-Only Link
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMenus();
-                      onSwitchToMobile();
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                    Mobile Companion Studio
-                  </button>
-                  {!isCorporate && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={readOnly}
-                      onClick={() => {
-                        closeMenus();
-                        onSpawnStressTest();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-amber-500/15 disabled:opacity-40"
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      Spawn 10k Stress Test (WASM)
-                    </button>
-                  )}
-                </div>
+                <ExportShareMenu
+                  roomId={roomId}
+                  readOnly={readOnly}
+                  isCorporate={isCorporate}
+                  onClose={closeMenus}
+                  onExportMarkdown={onExportMarkdown}
+                  onExportSvg={onExportSvg}
+                  onExportPng={onExportPng}
+                  onExportJson={onExportJson}
+                  onImportJson={onImportJson}
+                  onOpenImportModal={onOpenImportModal}
+                  onExportSlides={onExportSlides}
+                  onBringEveryoneToMe={onBringEveryoneToMe}
+                  onToggleWorkshopTimer={onToggleWorkshopTimer}
+                  onCopyViewOnlyLink={onCopyViewOnlyLink}
+                  onPairPhone={() => setPairModalOpen(true)}
+                  onSwitchToMobile={onSwitchToMobile}
+                  onSpawnStressTest={onSpawnStressTest}
+                />
               </div>
             )}
           </div>
         </div>
       </header>
+
+      <PairMobileModal
+        open={pairModalOpen}
+        boardId={boardId}
+        roomId={roomId}
+        onClose={() => setPairModalOpen(false)}
+      />
     </>
   );
 }

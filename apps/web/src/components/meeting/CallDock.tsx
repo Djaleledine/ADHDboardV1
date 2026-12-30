@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  Languages,
   ListPlus,
   Mic,
   MicOff,
@@ -15,6 +16,7 @@ import {
   Play,
   Radio,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -36,6 +38,23 @@ import {
   type TranscriptSourceStatus,
 } from "../../meeting/transcript-sources";
 import { buildPostCallActionCards } from "../../meeting/action-cards";
+import {
+  TalkTimeCoach,
+  type SpeakerRole,
+  type TalkTimeSnapshot,
+} from "../../meeting/talk-time-coach";
+import {
+  BilingualCaptionQueue,
+  CAPTION_LOCALE_LABELS,
+  SUPPORTED_CAPTION_LOCALES,
+  type BilingualCaptionEntry,
+  type CaptionLocale,
+} from "../../meeting/bilingual-captions";
+import {
+  HybridCueCoordinator,
+  type HybridCueMatch,
+} from "../../meeting/semantic-intent-engine";
+import type { CueMatchResult } from "../../workers/engine-types";
 import type { SpatialWorkerClient } from "../../workers/spatial-client";
 import {
   useMeetingStore,
@@ -68,8 +87,46 @@ const PROVIDER_LABELS: Record<StoreCallProviderKind, string> = {
   extension: "Meet / Teams Bridge",
 };
 
+const INITIAL_TALK_SNAPSHOT: TalkTimeSnapshot = {
+  presenterMs: 0,
+  prospectMs: 0,
+  otherMs: 0,
+  totalMs: 0,
+  presenterRatio: 0,
+  prospectRatio: 0,
+  presenterTurns: 0,
+  prospectTurns: 0,
+  longestPresenterStreakMs: 0,
+  agendaDriftSec: 0,
+  nudge: {
+    kind: "balanced",
+    message: "Great pacing — conversation is balanced.",
+  },
+};
+
 function toTransportProvider(provider: StoreCallProviderKind): CallProviderKind {
   return provider === "extension" ? "caption-bridge" : provider;
+}
+
+function classifySpeakerRole(speaker: string | undefined, localUserName: string): SpeakerRole {
+  const normalized = (speaker ?? "").trim().toLowerCase();
+  const localNorm = localUserName.trim().toLowerCase();
+  if (!normalized || normalized === "you" || normalized === "presenter" || (localNorm && normalized === localNorm)) {
+    return "presenter";
+  }
+  return "prospect";
+}
+
+function toCueMatchResult(match: HybridCueMatch): CueMatchResult {
+  return {
+    rule_id: match.ruleId,
+    target_node_id: match.targetNodeId,
+    label: match.label,
+    reason: match.reason,
+    score: match.confidence,
+    matched_phrase: match.matchedPhrase ?? null,
+    triggered_at_ms: match.triggeredAt,
+  };
 }
 
 /**
@@ -121,6 +178,10 @@ export function CallDock({
   const [participantCount, setParticipantCount] = useState(1);
   const [callError, setCallError] = useState<string | null>(null);
   const [copiedNonce, setCopiedNonce] = useState(false);
+  const [talkSnapshot, setTalkSnapshot] = useState<TalkTimeSnapshot>(INITIAL_TALK_SNAPSHOT);
+  const [captionLocale, setCaptionLocale] = useState<CaptionLocale>("en");
+  const [latestCaption, setLatestCaption] = useState<BilingualCaptionEntry | null>(null);
+  const [aiConsentGranted, setAiConsentGranted] = useState(false);
 
   const [ruleEditorOpen, setRuleEditorOpen] = useState(false);
   const [aiDeckOpen, setAiDeckOpen] = useState(false);
@@ -130,14 +191,37 @@ export function CallDock({
   const transportRef = useRef<CallTransport | null>(null);
   const sourceRef = useRef<TranscriptSource | null>(null);
   const zoomContainerRef = useRef<HTMLDivElement | null>(null);
+  const talkCoachRef = useRef<TalkTimeCoach | null>(null);
+  const captionQueueRef = useRef<BilingualCaptionQueue | null>(null);
+  const hybridCueRef = useRef<HybridCueCoordinator | null>(null);
+  const lastChunkTsRef = useRef<number | null>(null);
 
   const allRules = useMemo(
     () => [...rules, ...privateRules].filter((r) => r.enabled),
     [rules, privateRules]
   );
 
-  // Sync enabled rules into Rust/WASM cue engine whenever rules change.
+  // Lazily create local Co-Pilot helper engines after mount (SSR- and StrictMode-safe).
   useEffect(() => {
+    talkCoachRef.current = new TalkTimeCoach();
+    captionQueueRef.current = new BilingualCaptionQueue({
+      targetLocale: "en",
+      aiConsentGranted: false,
+    });
+    hybridCueRef.current = new HybridCueCoordinator({
+      aiConsentGranted: false,
+    });
+    return () => {
+      hybridCueRef.current?.cancelInFlight();
+      talkCoachRef.current = null;
+      captionQueueRef.current = null;
+      hybridCueRef.current = null;
+    };
+  }, []);
+
+  // Sync enabled rules into Rust/WASM cue engine and HybridCueCoordinator whenever rules change.
+  useEffect(() => {
+    hybridCueRef.current?.setRules(allRules);
     if (mode !== "meeting" || !spatialWorker) return;
     const payload = allRules.map((r) => ({
       id: r.id,
@@ -153,6 +237,13 @@ export function CallDock({
     }));
     void spatialWorker.loadCueRules(payload).catch(() => undefined);
   }, [mode, spatialWorker, allRules]);
+
+  // Keep optional AI consent and caption locale strictly synchronized after mount.
+  useEffect(() => {
+    captionQueueRef.current?.setAiConsent(aiConsentGranted);
+    captionQueueRef.current?.setTargetLocale(captionLocale);
+    hybridCueRef.current?.setAiConsent(aiConsentGranted);
+  }, [aiConsentGranted, captionLocale]);
 
   // Manage deterministic 1 Hz CallClock tied to `callActive`.
   useEffect(() => {
@@ -184,12 +275,13 @@ export function CallDock({
     };
   }, [callActive, tickElapsed, spatialWorker, handleCueMatches]);
 
-  // Clean up media transports and transcript sources on unmount.
+  // Clean up media transports, transcript sources, and in-flight semantic requests on unmount.
   useEffect(() => {
     return () => {
       void sourceRef.current?.stop();
       void transportRef.current?.leave();
       clockRef.current?.destroy();
+      hybridCueRef.current?.cancelInFlight();
     };
   }, []);
 
@@ -199,6 +291,11 @@ export function CallDock({
       sourceRef.current = null;
     }
     setSourceStatus({ state: "stopped" });
+  }, []);
+
+  const handleSelectCaptionLocale = useCallback((next: CaptionLocale) => {
+    setCaptionLocale(next);
+    captionQueueRef.current?.setTargetLocale(next);
   }, []);
 
   const startTranscriptSource = useCallback(
@@ -242,15 +339,81 @@ export function CallDock({
           elapsedSec: chunk.elapsedSec ?? currentElapsed,
           timestampMs: chunk.tsMs,
         });
-        if (spatialWorker && chunk.text.trim()) {
-          void spatialWorker
-            .matchTranscriptChunk(chunk.text, chunk.tsMs)
-            .then((matches) => {
-              if (Array.isArray(matches) && matches.length > 0) {
-                handleCueMatches(matches);
+
+        const trimmed = chunk.text.trim();
+        if (trimmed) {
+          // 1. Local Talk-Time Coach (100% browser memory, zero bot)
+          if (chunk.isFinal && talkCoachRef.current) {
+            const words = trimmed.split(/\s+/).filter(Boolean).length;
+            const prevTs = lastChunkTsRef.current;
+            const rawDelta = prevTs !== null ? chunk.tsMs - prevTs : words * 380;
+            const durationMs = Math.min(15_000, Math.max(1_200, rawDelta > 0 ? rawDelta : words * 380));
+            lastChunkTsRef.current = chunk.tsMs;
+            talkCoachRef.current.recordSegment({
+              speaker: classifySpeakerRole(chunk.speaker, localUserName),
+              durationMs,
+              wordCount: words,
+              timestampMs: chunk.tsMs,
+            });
+            setTalkSnapshot(talkCoachRef.current.getSnapshot());
+          }
+
+          // 2. Bilingual Caption Queue (keeps source intact; translates only with AI consent)
+          if (captionQueueRef.current) {
+            void captionQueueRef.current
+              .push({
+                id: chunk.id,
+                speaker: chunk.speaker,
+                sourceText: trimmed,
+                sourceLocale: "en",
+                isFinal: chunk.isFinal,
+                timestampMs: chunk.tsMs,
+              })
+              .then((entry) => {
+                if (entry) setLatestCaption(entry);
+              })
+              .catch(() => undefined);
+          }
+
+          // 3. Instant Rust/WASM exact & synonym matcher
+          if (spatialWorker) {
+            void spatialWorker
+              .matchTranscriptChunk(trimmed, chunk.tsMs)
+              .then((matches) => {
+                if (Array.isArray(matches) && matches.length > 0) {
+                  handleCueMatches(matches);
+                }
+              })
+              .catch(() => undefined);
+          }
+
+          // 4. Optional semantic intent coordinator (strictly gated by aiConsentGranted)
+          if (hybridCueRef.current) {
+            const chunkInput = {
+              text: trimmed,
+              speaker: chunk.speaker,
+              timestampMs: chunk.tsMs,
+            };
+            if (aiConsentGranted) {
+              void hybridCueRef.current
+                .processChunk(chunkInput, chunk.tsMs)
+                .then((hits) => {
+                  const relevant = spatialWorker
+                    ? hits.filter((h) => h.source === "semantic-ai")
+                    : hits;
+                  if (relevant.length > 0) {
+                    handleCueMatches(relevant.map(toCueMatchResult));
+                  }
+                })
+                .catch(() => undefined);
+            } else {
+              // Keep rolling window synced without issuing any network/AI call.
+              const instant = hybridCueRef.current.evaluateInstant(chunkInput, chunk.tsMs);
+              if (!spatialWorker && instant.length > 0) {
+                handleCueMatches(instant.map(toCueMatchResult));
               }
-            })
-            .catch(() => undefined);
+            }
+          }
         }
       });
 
@@ -267,6 +430,7 @@ export function CallDock({
       appendTranscript,
       spatialWorker,
       handleCueMatches,
+      aiConsentGranted,
     ]
   );
 
@@ -304,6 +468,12 @@ export function CallDock({
       transportRef.current = null;
     }
     clockRef.current?.reset();
+    talkCoachRef.current?.reset();
+    captionQueueRef.current?.clear();
+    hybridCueRef.current?.reset();
+    lastChunkTsRef.current = null;
+    setTalkSnapshot(INITIAL_TALK_SNAPSHOT);
+    setLatestCaption(null);
     endCall();
     setParticipantCount(1);
   };
@@ -352,25 +522,33 @@ export function CallDock({
   if (mode !== "meeting") return null;
 
   const sfuRecommended = callProvider === "p2p" && shouldUpgradeToSfu(participantCount);
+  const presenterPct = Math.round(talkSnapshot.presenterRatio * 100);
+  const prospectPct = Math.round(talkSnapshot.prospectRatio * 100);
+  const talkRatioLabel =
+    talkSnapshot.totalMs > 0 ? `${presenterPct}% / ${prospectPct}%` : "Local";
+  const showTalkNudge =
+    talkSnapshot.totalMs > 0 && talkSnapshot.nudge.kind !== "balanced";
 
   return (
     <>
       <section
         aria-label="Meeting Co-Pilot Call Dock"
         data-testid="call-dock"
-        className="fixed top-14 left-1/2 -translate-x-1/2 z-40 w-[min(920px,calc(100vw-1.5rem))] os-glass rounded-2xl border shadow-xl pointer-events-auto"
+        data-wheel-trap="true"
+        onPointerDown={(e) => e.stopPropagation()}
+        className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] w-[min(920px,calc(100vw-1.5rem))] os-glass rounded-2xl border shadow-xl pointer-events-auto"
       >
         {/* Top Control Row */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2">
             <span
               className={`w-2 h-2 rounded-full ${
-                callActive ? "bg-emerald-400" : "bg-slate-500"
+                callActive ? "bg-emerald-400" : "bg-[var(--vc-text-muted)]"
               }`}
               aria-hidden="true"
             />
             <span
-              className="font-mono text-xs font-bold text-white tabular-nums"
+              className="font-mono text-xs font-bold os-text-primary tabular-nums"
               aria-label={`Call elapsed time ${formatCallTime(elapsedSec)}`}
             >
               {formatCallTime(elapsedSec)}
@@ -384,7 +562,7 @@ export function CallDock({
               value={callProvider}
               disabled={callActive}
               onChange={(e) => setCallProvider(e.target.value as StoreCallProviderKind)}
-              className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-sky-400 disabled:opacity-60"
+              className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2 py-1 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)] disabled:opacity-60"
             >
               {(Object.keys(PROVIDER_LABELS) as StoreCallProviderKind[]).map((p) => (
                 <option key={p} value={p}>
@@ -393,9 +571,22 @@ export function CallDock({
               ))}
             </select>
 
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-300 px-1.5">
-              <Users className="w-3 h-3 text-slate-400" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 text-[11px] os-text-muted px-1.5">
+              <Users className="w-3 h-3 os-text-muted" aria-hidden="true" />
               {participantCount}
+            </span>
+
+            <span
+              data-testid="talk-time-ratio-pill"
+              title="100% local Presenter / Prospect talk-time ratio (zero meeting bot)"
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${
+                showTalkNudge
+                  ? "bg-amber-500/15 border-amber-400/50 text-amber-400"
+                  : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
+              }`}
+            >
+              <span>Talk:</span>
+              <span>{talkRatioLabel}</span>
             </span>
 
             {!callActive ? (
@@ -416,8 +607,8 @@ export function CallDock({
                   aria-label={muted ? "Unmute microphone" : "Mute microphone"}
                   className={`p-1.5 rounded-lg border text-[11px] ${
                     muted
-                      ? "bg-rose-500/20 border-rose-400/50 text-rose-200"
-                      : "bg-slate-800 border-slate-700 text-slate-200 hover:text-white"
+                      ? "bg-rose-500/20 border-rose-400/50 text-rose-400"
+                      : "os-surface-btn"
                   }`}
                 >
                   {muted ? (
@@ -445,8 +636,8 @@ export function CallDock({
               aria-pressed={popoutOpen}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                 popoutOpen
-                  ? "bg-rose-500/20 border-rose-400/60 text-rose-200"
-                  : "bg-slate-900 border-slate-700 text-slate-200 hover:text-white"
+                  ? "bg-rose-500/20 border-rose-400/60 text-rose-400"
+                  : "os-surface-btn"
               }`}
               title="Open Private Pop-Out Cue HUD (hidden from screen share)"
             >
@@ -457,7 +648,7 @@ export function CallDock({
             <button
               type="button"
               onClick={() => setAiDeckOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-sky-300"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold text-[var(--vc-accent)]"
             >
               <Sparkles className="w-3 h-3" aria-hidden="true" />
               AI Deck
@@ -466,7 +657,7 @@ export function CallDock({
             <button
               type="button"
               onClick={() => setRuleEditorOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold os-text-primary"
             >
               <Settings2 className="w-3 h-3" aria-hidden="true" />
               Rules ({allRules.length})
@@ -475,7 +666,7 @@ export function CallDock({
             <button
               type="button"
               onClick={() => setDryRunOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold os-text-primary"
             >
               <Play className="w-3 h-3" aria-hidden="true" />
               Dry-Run
@@ -485,7 +676,7 @@ export function CallDock({
               type="button"
               onClick={() => void handleSpawnActionCards()}
               disabled={!onSpawnActionCards}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-[11px] font-semibold text-emerald-300"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn disabled:opacity-40 border text-[11px] font-semibold text-emerald-400"
               title="Create post-call action checklist and summary cards on the canvas"
             >
               <ListPlus className="w-3 h-3" aria-hidden="true" />
@@ -497,7 +688,7 @@ export function CallDock({
               onClick={() => setCollapsed((c) => !c)}
               aria-expanded={!collapsed}
               aria-label={collapsed ? "Expand call controls" : "Collapse call controls"}
-              className="p-1 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="p-1 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
             >
               {collapsed ? (
                 <ChevronDown className="w-4 h-4" aria-hidden="true" />
@@ -510,11 +701,11 @@ export function CallDock({
 
         {/* Collapsible Transcript Source & Provider Panel */}
         {!collapsed && (
-          <div className="px-3 pb-3 pt-2 border-t border-slate-700/60 space-y-2">
+          <div className="px-3 pb-3 pt-2 border-t border-[var(--vc-border)] space-y-2 max-h-[45vh] overflow-y-auto overscroll-contain">
             {callError && (
               <div
                 role="alert"
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200"
+                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-400"
               >
                 {callError}
               </div>
@@ -558,8 +749,8 @@ export function CallDock({
                   onClick={() => setSourceKind(opt.id)}
                   className={`px-2 py-1 rounded-lg border font-medium transition-colors ${
                     sourceKind === opt.id
-                      ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
-                      : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
+                      ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
+                      : "os-surface-btn os-text-muted"
                   }`}
                 >
                   {opt.label}
@@ -575,8 +766,8 @@ export function CallDock({
                 }
                 className={`ml-auto px-2.5 py-1 rounded-lg font-semibold ${
                   sourceStatus.state === "listening" || sourceStatus.state === "paired"
-                    ? "bg-rose-500/20 border border-rose-400/50 text-rose-200"
-                    : "bg-sky-500 hover:bg-sky-400 text-slate-950"
+                    ? "bg-rose-500/20 border border-rose-400/50 text-rose-400"
+                    : "bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)]"
                 }`}
               >
                 {sourceStatus.state === "listening" || sourceStatus.state === "paired"
@@ -586,22 +777,22 @@ export function CallDock({
             </div>
 
             {sourceKind === "extension-caption" && (
-              <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2">
-                <span className="text-slate-300">Pairing code:</span>
-                <code className="font-mono font-bold text-sky-300 tracking-widest px-2 py-0.5 rounded bg-slate-900 border border-slate-700">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] rounded-xl px-3 py-2">
+                <span className="os-text-muted">Pairing code:</span>
+                <code className="font-mono font-bold text-[var(--vc-accent)] tracking-widest px-2 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)]">
                   {pairingNonce || "Click Start"}
                 </code>
                 {pairingNonce && (
                   <button
                     type="button"
                     onClick={() => void copyPairingNonce()}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded os-surface-btn border"
                   >
                     <Copy className="w-3 h-3" aria-hidden="true" />
                     {copiedNonce ? "Copied" : "Copy"}
                   </button>
                 )}
-                <span className="text-slate-400 ml-auto">
+                <span className="os-text-muted ml-auto">
                   Paste in VeloCanvas Chrome Caption Bridge popup
                 </span>
               </div>
@@ -613,7 +804,7 @@ export function CallDock({
                   aria-label="Streaming STT provider"
                   value={sttProvider}
                   onChange={(e) => setSttProvider(e.target.value as StreamingSttProvider)}
-                  className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-[11px] text-white outline-none focus:border-sky-400"
+                  className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2 py-1.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 >
                   <option value="deepgram">Deepgram</option>
                   <option value="openai-realtime">OpenAI Realtime</option>
@@ -625,7 +816,7 @@ export function CallDock({
                   onChange={(e) => setSttUrl(e.target.value)}
                   placeholder="wss://api.deepgram.com/v1/listen or http://localhost:8080/transcribe"
                   aria-label="Streaming STT endpoint URL"
-                  className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-sky-400"
+                  className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2.5 py-1.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 />
                 <input
                   type="password"
@@ -634,7 +825,7 @@ export function CallDock({
                   onChange={(e) => setSttKey(e.target.value)}
                   placeholder="Optional BYOK API key"
                   aria-label="Optional STT API key"
-                  className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-sky-400"
+                  className="rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] px-2.5 py-1.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 />
               </div>
             )}
@@ -643,10 +834,87 @@ export function CallDock({
               <div
                 role={sourceStatus.state === "error" ? "alert" : "status"}
                 className={`text-[11px] ${
-                  sourceStatus.state === "error" ? "text-rose-300" : "text-slate-400"
+                  sourceStatus.state === "error" ? "text-rose-400" : "os-text-muted"
                 }`}
               >
                 {sourceStatus.message}
+              </div>
+            )}
+
+            {showTalkNudge && (
+              <div
+                role="status"
+                data-testid="talk-time-nudge-banner"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-400"
+              >
+                <span>{talkSnapshot.nudge.message}</span>
+                <span className="shrink-0 text-[10px] font-mono opacity-80">
+                  Local Coach
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--vc-border)] text-[11px]">
+              <div
+                role="group"
+                aria-label="Caption language switcher"
+                className="flex flex-wrap items-center gap-1"
+              >
+                <span className="inline-flex items-center gap-1 os-text-muted font-semibold mr-0.5">
+                  <Languages className="w-3 h-3 text-[var(--vc-accent)]" aria-hidden="true" />
+                  Captions:
+                </span>
+                {SUPPORTED_CAPTION_LOCALES.map((loc) => (
+                  <button
+                    key={loc}
+                    type="button"
+                    aria-pressed={captionLocale === loc}
+                    title={CAPTION_LOCALE_LABELS[loc]}
+                    onClick={() => handleSelectCaptionLocale(loc)}
+                    className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase transition-colors ${
+                      captionLocale === loc
+                        ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
+                        : "os-surface-btn os-text-muted"
+                    }`}
+                  >
+                    {loc}
+                  </button>
+                ))}
+              </div>
+
+              <label
+                className="inline-flex items-center gap-1.5 text-[10px] os-text-muted cursor-pointer"
+                title="Opt-in GDPR / EU AI Act Art. 50 consent for throttled semantic intent cue matching alongside the instant Rust matcher"
+              >
+                <input
+                  type="checkbox"
+                  checked={aiConsentGranted}
+                  onChange={(e) => setAiConsentGranted(e.target.checked)}
+                  className="rounded border-[var(--vc-border-strong)] accent-sky-500"
+                />
+                <ShieldCheck
+                  className={`w-3 h-3 ${aiConsentGranted ? "text-emerald-400" : "os-text-muted"}`}
+                  aria-hidden="true"
+                />
+                <span>EU AI Semantic Cues (opt-in)</span>
+              </label>
+            </div>
+
+            {latestCaption && (
+              <div
+                data-testid="live-bilingual-caption-bar"
+                className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-[11px]"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-[var(--vc-accent)]">{latestCaption.speaker}:</span>{" "}
+                  <span className="os-text-primary">
+                    {latestCaption.translatedText ?? latestCaption.sourceText}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-[9px] uppercase os-text-muted">
+                  {latestCaption.targetLocale}
+                  {latestCaption.aiGenerated ? " · AI" : ""}
+                </span>
               </div>
             )}
 
@@ -655,7 +923,7 @@ export function CallDock({
               <div
                 ref={zoomContainerRef}
                 data-testid="zoom-mount-container"
-                className="min-h-[180px] rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-xs text-slate-500"
+                className="min-h-[180px] rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border)] flex items-center justify-center text-xs os-text-muted"
               >
                 {!callActive && "Zoom Component View mounts here when you start the call."}
               </div>

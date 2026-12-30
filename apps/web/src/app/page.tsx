@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CompanySegment } from "@velocanvas/sync";
 import {
@@ -15,8 +16,10 @@ import {
   Layers,
   Mic,
   Palette,
+  Play,
   ShieldCheck,
   Shuffle,
+  Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -27,6 +30,8 @@ import {
   type CompanyProfile,
   type TemplateId,
 } from "../canvas/templates";
+import { ThemeToggle } from "../components/ThemeToggle";
+import { AccountMenuButton } from "../components/auth/AccountMenuButton";
 import { useModeStore } from "../stores/useModeStore";
 
 interface RecentRoom {
@@ -144,23 +149,81 @@ export default function HomePage() {
     );
   };
 
+  const demoScenarioSlug: string =
+    activeSegment === "agencies"
+      ? "agency"
+      : activeSegment === "regulated_enterprise"
+        ? "enterprise"
+        : activeSegment;
+
   return (
-    <main className="vc-hub-scroll min-h-screen w-full flex flex-col items-center px-5 sm:px-8 py-10 sm:py-14 bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.14),_transparent_58%)]">
+    <main className="vc-hub-scroll min-h-screen w-full flex flex-col items-center px-5 sm:px-8 py-6 sm:py-10 bg-[var(--vc-bg)] text-[var(--vc-text)] bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.14),_transparent_58%)]">
       <div className="max-w-5xl w-full space-y-10">
+        {/* Top Nav */}
+        <nav aria-label="Primary navigation" className="flex flex-wrap items-center justify-between gap-3">
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-[var(--vc-text)]">
+            <Sparkles className="w-4 h-4 text-[var(--vc-accent)]" aria-hidden="true" />
+            VeloCanvas
+          </Link>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+            <Link
+              href="/m"
+              onClick={() => {
+                document.cookie = "vc_device_pref=mobile; Path=/; Max-Age=2592000; SameSite=Lax";
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] px-3 py-1.5 text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
+            >
+              <Smartphone className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
+              Mobile App
+            </Link>
+            <Link href="/pricing" className="px-2.5 py-1.5 text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]">
+              Pricing
+            </Link>
+            <Link href="/dashboard" className="px-2.5 py-1.5 text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]">
+              Dashboard
+            </Link>
+            <ThemeToggle />
+            <AccountMenuButton />
+            <Link
+              href="/signup"
+              className="rounded-lg bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-sky-400"
+            >
+              Sign Up
+            </Link>
+          </div>
+        </nav>
+
         {/* Hero */}
-        <header className="text-center space-y-5">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-medium">
+        <header className="text-center space-y-5 pt-2">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-[var(--vc-accent)] text-xs font-medium">
             <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
             VeloCanvas · Rust/WASM Spatial Engine · Local-First CRDT &amp; Meeting Co-Pilot
           </div>
 
-          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white">
-            Velo<span className="text-sky-400">Canvas</span>
+          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-[var(--vc-text)]">
+            Velo<span className="text-[var(--vc-accent)]">Canvas</span>
           </h1>
 
-          <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
+          <p className="text-[var(--vc-text-muted)] text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
             A fast, local-first visual workspace built for teams that think live. Switch seamlessly between Corporate Clean, Focus, and Live Meeting Co-Pilot modes—powered by a compiled Rust/WASM engine that runs smoothly even on 4&nbsp;GB laptops.
           </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <Link
+              href="/demo"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg transition-colors"
+            >
+              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+              Watch Interactive Live Demo
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex items-center gap-2 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] hover:bg-[var(--vc-surface-hover)] px-5 py-3 text-sm font-semibold text-[var(--vc-text)] transition-colors"
+            >
+              Start Free EU Workspace
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+          </div>
 
           <form
             onSubmit={openRoom}
@@ -176,7 +239,7 @@ export default function HomePage() {
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
               placeholder="Enter workspace room slug…"
-              className="flex-1 min-w-[200px] rounded-xl bg-slate-900 border border-slate-700 px-4 py-3 text-sm text-white outline-none focus:border-sky-400"
+              className="flex-1 min-w-[200px] rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border)] px-4 py-3 text-sm text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
             />
             <button
               type="submit"
@@ -190,9 +253,9 @@ export default function HomePage() {
               onClick={openInstantSandbox}
               title="Open an instant local-only sandbox room (zero sign-in required)"
               aria-label="Open instant local sandbox room"
-              className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-[var(--vc-surface)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] text-[var(--vc-text)] text-sm transition-colors"
             >
-              <Shuffle className="w-4 h-4 text-sky-400" aria-hidden="true" />
+              <Shuffle className="w-4 h-4 text-[var(--vc-accent)]" aria-hidden="true" />
               <span className="hidden sm:inline">Instant Sandbox</span>
             </button>
           </form>
@@ -201,11 +264,11 @@ export default function HomePage() {
         {/* 5 Company-Type Tabs (WCAG 2.1 AA tablist) */}
         <section aria-labelledby="company-tabs-heading" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              <Building2 className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--vc-text-muted)]">
+              <Building2 className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
               <h2 id="company-tabs-heading">Choose Your Workspace Profile</h2>
             </div>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-[var(--vc-text-muted)]">
               Use arrow keys to switch profiles
             </span>
           </div>
@@ -234,12 +297,12 @@ export default function HomePage() {
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-colors ${
                     isSelected
-                      ? "bg-sky-500/15 border-sky-400/70 text-white"
-                      : "bg-slate-900/80 border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                      ? "bg-sky-500/15 border-[var(--vc-accent)] text-[var(--vc-text)]"
+                      : "bg-[var(--vc-surface)] border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
                   }`}
                 >
                   <Icon
-                    className={`w-3.5 h-3.5 ${isSelected ? "text-sky-400" : "text-slate-400"}`}
+                    className={`w-3.5 h-3.5 ${isSelected ? "text-[var(--vc-accent)]" : "text-[var(--vc-text-muted)]"}`}
                   />
                   <span>{profile.label}</span>
                 </button>
@@ -253,40 +316,49 @@ export default function HomePage() {
             role="tabpanel"
             aria-labelledby={`segment-tab-${currentProfile.id}`}
             tabIndex={0}
-            className="rounded-2xl bg-slate-900/80 border border-slate-800 p-5 sm:p-6 space-y-5"
+            className="rounded-2xl bg-[var(--vc-surface)] border border-[var(--vc-border)] p-5 sm:p-6 space-y-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-bold text-white">{currentProfile.label}</h3>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-medium text-sky-300">
+                  <h3 className="text-lg font-bold text-[var(--vc-text)]">{currentProfile.label}</h3>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-[11px] font-medium text-[var(--vc-accent)]">
                     Recommended: {MODE_LABELS[currentProfile.recommendedMode] ?? currentProfile.recommendedMode}
                   </span>
                 </div>
-                <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
+                <p className="text-sm text-[var(--vc-text-muted)] max-w-2xl leading-relaxed">
                   {currentProfile.tagline}
                 </p>
                 {currentProfile.policyNotice && (
-                  <p className="inline-flex items-center gap-1.5 text-xs text-emerald-300/90 pt-1">
+                  <p className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-300/90 pt-1">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{currentProfile.policyNotice}</span>
                   </p>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={openInstantSandbox}
-                className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-semibold transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                Start Blank {currentProfile.shortLabel} Board
-              </button>
+              <div className="shrink-0 flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/demo?scenario=${encodeURIComponent(demoScenarioSlug)}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/50 text-emerald-700 dark:text-emerald-200 text-xs font-semibold transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  Play Live Scenario
+                </Link>
+                <button
+                  type="button"
+                  onClick={openInstantSandbox}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-700 dark:text-sky-200 text-xs font-semibold transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  Start Blank {currentProfile.shortLabel} Board
+                </button>
+              </div>
             </div>
 
             {/* Curated Templates for Active Segment */}
             <div className="space-y-2.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--vc-text-muted)]">
                 Curated Templates
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -295,18 +367,18 @@ export default function HomePage() {
                     key={tpl.id}
                     type="button"
                     onClick={() => launchTemplate(tpl.id)}
-                    className="group p-4 rounded-xl bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 hover:border-sky-500/50 text-left transition-colors"
+                    className="group p-4 rounded-xl bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] hover:border-[var(--vc-accent)] text-left transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-white group-hover:text-sky-300 transition-colors">
+                      <span className="text-sm font-bold text-[var(--vc-text)] group-hover:text-[var(--vc-accent)] transition-colors">
                         {tpl.name}
                       </span>
                       <ExternalLink
-                        className="w-3.5 h-3.5 text-slate-500 group-hover:text-sky-400 shrink-0"
+                        className="w-3.5 h-3.5 text-[var(--vc-text-muted)] group-hover:text-[var(--vc-accent)] shrink-0"
                         aria-hidden="true"
                       />
                     </div>
-                    <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                    <p className="text-xs text-[var(--vc-text-muted)] mt-1.5 leading-relaxed">
                       {tpl.description}
                     </p>
                   </button>
@@ -316,22 +388,22 @@ export default function HomePage() {
 
             {/* Starter Meeting Cue Pack Preview */}
             {currentProfile.starterCuePack && currentProfile.starterCuePack.length > 0 && (
-              <div className="space-y-2.5 pt-1 border-t border-slate-800/80">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <Zap className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <div className="space-y-2.5 pt-1 border-t border-[var(--vc-border)]">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--vc-text-muted)]">
+                  <Zap className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
                   Starter Meeting Cue Pack
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {currentProfile.starterCuePack.map((cue, idx) => (
                     <div
                       key={`${currentProfile.id}-cue-${idx}`}
-                      className="p-3 rounded-xl bg-slate-950/50 border border-slate-800/80 space-y-1"
+                      className="p-3 rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-white truncate">
+                        <span className="text-xs font-semibold text-[var(--vc-text)] truncate">
                           {cue.label}
                         </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] text-[var(--vc-text-muted)] shrink-0">
                           {cue.triggerType === "time"
                             ? "Timer"
                             : cue.triggerType === "both"
@@ -339,7 +411,7 @@ export default function HomePage() {
                               : "Keyword"}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate">
+                      <div className="text-[11px] text-[var(--vc-text-muted)] truncate">
                         {cue.phrases.length > 0
                           ? `Triggers: ${cue.phrases.slice(0, 3).map((p) => `"${p}"`).join(", ")}`
                           : cue.triggerAtSec !== null
@@ -357,8 +429,8 @@ export default function HomePage() {
         {/* Recent Workspaces */}
         {recentRooms.length > 0 && (
           <section aria-labelledby="recent-workspaces-heading" className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              <Clock className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--vc-text-muted)]">
+              <Clock className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
               <h2 id="recent-workspaces-heading">Recent Workspaces</h2>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -367,15 +439,15 @@ export default function HomePage() {
                   key={r.roomId}
                   type="button"
                   onClick={() => router.push(`/room/${encodeURIComponent(r.roomId)}`)}
-                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/40 text-left transition-colors"
+                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--vc-surface)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] hover:border-[var(--vc-accent)] text-left transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">{r.roomId}</div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-xs font-semibold text-[var(--vc-text)] truncate">{r.roomId}</div>
+                    <div className="text-[10px] text-[var(--vc-text-muted)]">
                       {new Date(r.visitedAt).toLocaleDateString()}
                     </div>
                   </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[var(--vc-text-muted)] shrink-0" aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -411,14 +483,31 @@ export default function HomePage() {
           ].map(({ icon: Icon, title, desc }) => (
             <div
               key={title}
-              className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800/80"
+              className="p-3.5 rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border)]"
             >
-              <Icon className="w-4 h-4 text-sky-400 mb-2" aria-hidden="true" />
-              <div className="text-xs font-semibold text-white">{title}</div>
-              <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">{desc}</div>
+              <Icon className="w-4 h-4 text-[var(--vc-accent)] mb-2" aria-hidden="true" />
+              <div className="text-xs font-semibold text-[var(--vc-text)]">{title}</div>
+              <div className="text-[11px] text-[var(--vc-text-muted)] mt-0.5 leading-relaxed">{desc}</div>
             </div>
           ))}
         </section>
+
+        {/* EU Footer */}
+        <footer className="border-t border-[var(--vc-border)] pt-6 pb-2 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[var(--vc-text-muted)]">
+          <div className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+            <span>VeloCanvas EU · Hosted in Frankfurt (fra1) &amp; Amsterdam (ams)</span>
+          </div>
+          <nav aria-label="Legal and EU compliance" className="flex flex-wrap justify-center gap-x-4 gap-y-1.5">
+            <Link href="/trust" className="hover:text-[var(--vc-text)]">Trust Center</Link>
+            <Link href="/pricing" className="hover:text-[var(--vc-text)]">Pricing</Link>
+            <Link href="/accessibility" className="hover:text-[var(--vc-text)]">Accessibility</Link>
+            <Link href="/legal/privacy" className="hover:text-[var(--vc-text)]">Privacy</Link>
+            <Link href="/legal/terms" className="hover:text-[var(--vc-text)]">Terms</Link>
+            <Link href="/legal/dpa" className="hover:text-[var(--vc-text)]">DPA</Link>
+            <Link href="/legal/mentions-legales" className="hover:text-[var(--vc-text)]">Mentions légales</Link>
+          </nav>
+        </footer>
       </div>
     </main>
   );

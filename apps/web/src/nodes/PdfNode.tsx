@@ -2,7 +2,10 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { ContentAddressedBlobStore, PdfNodeData } from "@velocanvas/sync";
-import { ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
+import { useTransfer } from "../components/dataflow/TransferContext";
+
+import type { PDFDocumentProxy } from "pdfjs-dist";
 
 export interface PdfNodeProps {
   node: PdfNodeData;
@@ -12,7 +15,9 @@ export interface PdfNodeProps {
 }
 
 export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeProps) {
+  const { openSendViaArrow } = useTransfer();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pdfDocRef = useRef<{ hash: string; doc: PDFDocumentProxy } | null>(null);
   const extractedForHashRef = useRef<string | null>(null);
   const nodeMetaRef = useRef({
     extractedText: node.extractedText,
@@ -36,27 +41,52 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
     setLocalPage(node.currentPage || 1);
   }, [node.currentPage]);
 
+  // Destroy cached PDFDocumentProxy when blobHash changes or component unmounts
+  useEffect(() => {
+    return () => {
+      if (pdfDocRef.current) {
+        void pdfDocRef.current.doc.destroy();
+        pdfDocRef.current = null;
+      }
+    };
+  }, [node.blobHash]);
+
   useEffect(() => {
     if (!node.blobHash) return;
     let cancelled = false;
+    const blobHash = node.blobHash;
 
     async function renderPage() {
       setLoading(true);
       try {
-        const record = await blobStore.get(node.blobHash);
-        if (!record || cancelled) {
-          if (!cancelled) setStatus("Waiting for blob sync...");
-          return;
-        }
-        const pdfjs = await import("pdfjs-dist");
-        pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
+        let doc: PDFDocumentProxy;
+        if (pdfDocRef.current && pdfDocRef.current.hash === blobHash) {
+          doc = pdfDocRef.current.doc;
+        } else {
+          const record = await blobStore.get(blobHash);
+          if (!record || cancelled) {
+            if (!cancelled) setStatus("Waiting for blob sync...");
+            return;
+          }
+          const pdfjs = await import("pdfjs-dist");
+          pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
 
-        const doc = await pdfjs.getDocument({ data: record.data.slice(0) }).promise;
-        if (cancelled) return;
+          const loadedDoc = await pdfjs.getDocument({ data: record.data.slice(0) }).promise;
+          if (cancelled) {
+            void loadedDoc.destroy();
+            return;
+          }
+          if (pdfDocRef.current && pdfDocRef.current.hash !== blobHash) {
+            void pdfDocRef.current.doc.destroy();
+          }
+          pdfDocRef.current = { hash: blobHash, doc: loadedDoc };
+          doc = loadedDoc;
+        }
 
         setLocalPageCount(doc.numPages);
         const pageNum = Math.max(1, Math.min(doc.numPages, activePage));
         const page = await doc.getPage(pageNum);
+        if (cancelled) return;
         const viewport = page.getViewport({ scale: 1.25 });
 
         const canvas = canvasRef.current;
@@ -72,10 +102,10 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
         // Extract text once per blobHash to prevent re-render/re-fetch loops
         if (
           !readOnly &&
-          extractedForHashRef.current !== node.blobHash &&
+          extractedForHashRef.current !== blobHash &&
           (!nodeMetaRef.current.extractedText || nodeMetaRef.current.pageCount !== doc.numPages)
         ) {
-          extractedForHashRef.current = node.blobHash;
+          extractedForHashRef.current = blobHash;
           const textParts: string[] = [];
           const maxPagesToIndex = Math.min(doc.numPages, 25);
           for (let p = 1; p <= maxPagesToIndex; p += 1) {
@@ -131,21 +161,39 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
     }
   };
 
+  const handleSendExcerpt = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const excerpt = node.extractedText?.trim()
+      ? node.extractedText.trim().slice(0, 600)
+      : `${node.fileName || "PDF"} (page ${activePage}/${activePageCount})`;
+    openSendViaArrow(
+      {
+        nodeId: node.id,
+        nodeType: "pdf",
+        kind: "text",
+        label: node.fileName || node.title || "PDF excerpt",
+        rawValue: excerpt,
+      },
+      { x: rect.left, y: rect.bottom + 4 }
+    );
+  };
+
   return (
-    <div className="flex flex-col h-full bg-slate-950/80 text-slate-200">
+    <div className="flex flex-col h-full bg-[var(--vc-surface)] text-[var(--vc-text)]">
       {!node.blobHash ? (
         readOnly ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-slate-400">
-            <FileText className="w-7 h-7 text-slate-500" />
+          <div className="flex-1 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-[var(--vc-text-muted)]">
+            <FileText className="w-7 h-7 opacity-60" />
             <span>No PDF attached (read-only view)</span>
           </div>
         ) : (
-          <label className="flex-1 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer hover:bg-slate-900/60 transition-colors">
-            <Upload className="w-7 h-7 text-sky-400" />
-            <span className="text-xs font-medium text-slate-300">
+          <label className="flex-1 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer hover:bg-[var(--vc-surface-hover)] transition-colors">
+            <Upload className="w-7 h-7 text-[var(--vc-accent)]" />
+            <span className="text-xs font-medium text-[var(--vc-text)]">
               Upload local PDF (stored in BlobStore)
             </span>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-[var(--vc-text-muted)]">
               Text is automatically indexed for offline search
             </span>
             <input
@@ -162,18 +210,29 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
         )
       ) : (
         <>
-          <div className="flex items-center justify-between px-2.5 py-1 border-b border-slate-800 bg-slate-900/70 text-[11px]">
+          <div className="flex items-center justify-between px-2.5 py-1 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-[11px]">
             <span className="inline-flex items-center gap-1 truncate max-w-[160px]">
               <FileText className="w-3.5 h-3.5 text-rose-400 shrink-0" />
               {node.fileName}
             </span>
             <div className="flex items-center gap-1">
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={handleSendExcerpt}
+                  aria-label="Send PDF excerpt via arrow"
+                  title="Send PDF excerpt via arrow"
+                  className="p-0.5 rounded hover:bg-sky-500/20 text-[var(--vc-text-muted)] hover:text-sky-400"
+                >
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Previous PDF page"
                 disabled={activePage <= 1}
                 onClick={() => changePage(activePage - 1)}
-                className="p-0.5 rounded hover:bg-slate-800 disabled:opacity-40"
+                className="p-0.5 rounded hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -185,15 +244,18 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
                 aria-label="Next PDF page"
                 disabled={activePage >= activePageCount}
                 onClick={() => changePage(activePage + 1)}
-                className="p-0.5 rounded hover:bg-slate-800 disabled:opacity-40"
+                className="p-0.5 rounded hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-auto flex items-center justify-center p-2 bg-slate-900/40">
+          <div
+            data-wheel-trap="true"
+            className="flex-1 min-h-0 overflow-auto overscroll-contain flex items-center justify-center p-2 bg-[var(--vc-surface-elevated)]/40"
+          >
             {status ? (
-              <p className="text-xs text-slate-400">{loading ? "Rendering PDF..." : status}</p>
+              <p className="text-xs text-[var(--vc-text-muted)]">{loading ? "Rendering PDF..." : status}</p>
             ) : (
               <canvas
                 ref={canvasRef}

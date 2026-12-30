@@ -1,5 +1,6 @@
 {
   "framework": "nextjs",
-  "installCommand": "pnpm install --no-frozen-lockfile",
-  "buildCommand": "cd ../.. && pnpm --filter @velocanvas/sync build && pnpm --filter @velocanvas/web build"
+  "regions": ["fra1"],
+  "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+  "buildCommand": "bash ../../scripts/vercel-build.sh"
 }

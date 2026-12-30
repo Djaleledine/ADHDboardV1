@@ -1,6 +1,11 @@
+import type React from "react";
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
 import { SwRegistrar } from "../components/SwRegistrar";
+import { UiDevInspector } from "../components/dev/UiDevInspector";
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("velocanvas_theme");if(t!=="light"&&t!=="dark"&&t!=="amoled"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";}var c=t==="amoled"?"dark amoled":t;document.documentElement.className=c;var tc=t==="light"?"#f8fafc":t==="amoled"?"#000000":"#090d16";var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",tc);}else if(document.head){m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",tc);document.head.appendChild(m);}}catch(_){document.documentElement.className="dark";}})();`;
 
 export const metadata: Metadata = {
   title: "VeloCanvas — Collaborative Visual Workspace & Meeting Co-Pilot",
@@ -13,7 +18,10 @@ export const metadata: Metadata = {
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
   },
   appleWebApp: {
     capable: true,
@@ -26,13 +34,24 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
-  themeColor: "#0b0f19",
+  viewportFit: "cover",
+  themeColor: "#090d16",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const hdrs = await headers();
+  const nonce = hdrs.get("x-nonce") ?? undefined;
+
   return (
-    <html lang="en" className="dark">
-      <body className="antialiased bg-[#0b0f19] text-slate-100 overscroll-none">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
+      </head>
+      <body className="antialiased bg-[var(--vc-bg)] text-[var(--vc-text)] overscroll-none">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[999] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-sky-500 focus:text-slate-950 focus:font-semibold focus:text-sm"
@@ -43,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div id="main-content" className="min-h-screen w-full">
           {children}
         </div>
+        <UiDevInspector />
       </body>
     </html>
   );

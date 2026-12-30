@@ -307,3 +307,38 @@ export function computeSnapGuides(
   if (hGuide) guides.push(hGuide);
   return { snappedX, snappedY, guides };
 }
+
+/** Human-readable label for all 15 canvas node types. */
+export const NODE_TYPE_LABELS: Readonly<Record<CanvasNode["type"], string>> = {
+  sticky: "Sticky Note",
+  markdown: "Markdown",
+  checklist: "Cross-List",
+  miniapp: "Mini-App",
+  pdf: "PDF",
+  video: "Video",
+  code: "Code Cell",
+  kanban: "Kanban",
+  frame: "Frame",
+  image: "Image",
+  gantt: "Gantt Timeline",
+  table: "Live Table",
+  chart: "Live Chart",
+  mindmap: "Mind-Map",
+  decision: "Decision Gate",
+};
+
+/** Computes the exact world-space midpoint of a connector matching renderer.ts. */
+export function getEdgeMidpoint(
+  edge: CanvasEdge,
+  from: CanvasNode,
+  to: CanvasNode,
+  routed?: RoutedConnector
+): Point2D {
+  if (edge.style === "orthogonal" && routed && routed.points.length >= 2) {
+    return routed.label_position;
+  }
+  const start = getAnchorPoint(from, edge.fromSide, to);
+  const end = getAnchorPoint(to, edge.toSide, from);
+  return { x: (start.x + end.x) * 0.5, y: (start.y + end.y) * 0.5 };
+}
+

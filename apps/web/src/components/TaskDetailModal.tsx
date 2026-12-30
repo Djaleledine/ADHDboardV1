@@ -64,19 +64,21 @@ export function TaskDetailModal({
 
   return (
     <div
+      data-wheel-trap="true"
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[var(--vc-z-modal)] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
     >
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-detail-title"
-        onClick={(e) => e.stopPropagation()}
-        className="vc-animate-pop w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden text-slate-100"
+        className="vc-animate-pop w-full max-w-lg rounded-2xl os-popover border shadow-2xl overflow-hidden os-text-primary"
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-900/80">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)]">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -87,14 +89,14 @@ export function TaskDetailModal({
               className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors disabled:opacity-60 ${
                 task.done
                   ? "bg-emerald-500 border-emerald-400 text-slate-950"
-                  : "border-slate-500 hover:border-sky-400 bg-slate-950"
+                  : "border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)] bg-[var(--vc-surface)]"
               }`}
             >
               {task.done && <Check className="w-3.5 h-3.5 stroke-[3]" />}
             </button>
             <span
               id="task-detail-title"
-              className="text-[11px] font-mono uppercase px-2 py-0.5 rounded-md bg-slate-800 text-sky-300"
+              className="text-[11px] font-mono uppercase px-2 py-0.5 rounded-md bg-[var(--vc-surface-hover)] text-[var(--vc-accent)]"
             >
               {task.sourceLabel}
             </span>
@@ -108,7 +110,7 @@ export function TaskDetailModal({
                   onDelete();
                   onClose();
                 }}
-                className="p-1.5 rounded-lg hover:bg-rose-500/20 text-rose-400"
+                className="p-1.5 rounded-lg hover:bg-rose-500/20 text-[var(--vc-danger)]"
                 title="Delete task"
               >
                 <Trash2 className="w-4 h-4" />
@@ -118,14 +120,17 @@ export function TaskDetailModal({
               type="button"
               aria-label="Close task details"
               onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
+              className="p-1.5 rounded-lg hover:bg-[var(--vc-surface-hover)] os-text-muted hover:text-[var(--vc-text)]"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+        <div
+          data-wheel-trap="true"
+          className="p-5 space-y-5 max-h-[75vh] overflow-y-auto overscroll-contain"
+        >
           <input
             type="text"
             aria-label="Task title"
@@ -135,13 +140,13 @@ export function TaskDetailModal({
             onChange={(e) => onChange({ ...task, title: e.target.value })}
             placeholder="Task title..."
             className={`w-full bg-transparent text-lg font-bold outline-none disabled:cursor-default ${
-              task.done ? "line-through text-slate-500" : "text-white"
+              task.done ? "line-through os-text-muted" : "os-text-primary"
             }`}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
-              <label className="text-[10px] uppercase tracking-wider text-slate-400">Priority</label>
+              <label className="text-[10px] uppercase tracking-wider os-text-muted">Priority</label>
               <div className="grid grid-cols-3 gap-1" role="group" aria-label="Task priority">
                 {(["low", "med", "high"] as TaskPriority[]).map((p) => (
                   <button
@@ -153,11 +158,11 @@ export function TaskDetailModal({
                     className={`py-1.5 rounded-lg text-[10px] uppercase font-bold border transition-colors disabled:opacity-60 ${
                       task.priority === p
                         ? p === "high"
-                          ? "bg-rose-500/20 border-rose-400 text-rose-300"
+                          ? "bg-rose-500/20 border-rose-400 text-rose-400"
                           : p === "med"
-                            ? "bg-amber-500/20 border-amber-400 text-amber-300"
-                            : "bg-slate-700 border-slate-500 text-white"
-                        : "bg-slate-950 border-slate-800 text-slate-400"
+                            ? "bg-amber-500/20 border-amber-400 text-amber-400"
+                            : "bg-[var(--vc-surface-hover)] border-[var(--vc-border-strong)] os-text-primary"
+                        : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
                     }`}
                   >
                     {p}
@@ -169,7 +174,7 @@ export function TaskDetailModal({
             <div className="space-y-1">
               <label
                 htmlFor="task-detail-due"
-                className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-400"
+                className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider os-text-muted"
               >
                 <Calendar className="w-3 h-3" />
                 Due Date
@@ -181,14 +186,14 @@ export function TaskDetailModal({
                 disabled={readOnly}
                 value={task.dueDate}
                 onChange={(e) => onChange({ ...task, dueDate: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500 disabled:opacity-60"
+                className="w-full bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-lg px-2.5 py-1.5 text-xs os-text-primary outline-none focus:border-[var(--vc-accent)] disabled:opacity-60"
               />
             </div>
 
             <div className="space-y-1">
               <label
                 htmlFor="task-detail-assignee"
-                className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-400"
+                className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider os-text-muted"
               >
                 <User className="w-3 h-3" />
                 Assignee
@@ -201,7 +206,7 @@ export function TaskDetailModal({
                 value={task.assignee}
                 onChange={(e) => onChange({ ...task, assignee: e.target.value })}
                 placeholder="Unassigned"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500 disabled:opacity-60"
+                className="w-full bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-lg px-2.5 py-1.5 text-xs os-text-primary outline-none focus:border-[var(--vc-accent)] disabled:opacity-60"
               />
             </div>
           </div>
@@ -209,7 +214,7 @@ export function TaskDetailModal({
           <div className="space-y-1.5">
             <label
               htmlFor="task-detail-notes"
-              className="text-[10px] uppercase tracking-wider text-slate-400"
+              className="text-[10px] uppercase tracking-wider os-text-muted"
             >
               Notes &amp; Context
             </label>
@@ -221,13 +226,13 @@ export function TaskDetailModal({
               value={task.notes}
               onChange={(e) => onChange({ ...task, notes: e.target.value })}
               placeholder="Add acceptance criteria, links, or details..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs leading-relaxed text-slate-200 outline-none focus:border-sky-500 resize-none disabled:opacity-60"
+              className="w-full bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-xl p-3 text-xs leading-relaxed os-text-primary outline-none focus:border-[var(--vc-accent)] resize-none disabled:opacity-60"
             />
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-[10px] uppercase tracking-wider text-slate-400">
+              <label className="text-[10px] uppercase tracking-wider os-text-muted">
                 Subtasks ({doneSubs}/{task.subtasks.length})
               </label>
               {task.subtasks.length > 0 && (
@@ -241,7 +246,7 @@ export function TaskDetailModal({
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-label="Subtask progress"
-                className="h-1.5 rounded-full bg-slate-800 overflow-hidden"
+                className="h-1.5 rounded-full bg-[var(--vc-surface-hover)] overflow-hidden"
               >
                 <div
                   className="h-full bg-emerald-400 transition-all duration-300"
@@ -253,7 +258,7 @@ export function TaskDetailModal({
               {task.subtasks.map((st) => (
                 <div
                   key={st.id}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)]"
                 >
                   <button
                     type="button"
@@ -271,14 +276,14 @@ export function TaskDetailModal({
                     className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 disabled:opacity-60 ${
                       st.done
                         ? "bg-emerald-500 border-emerald-400 text-slate-950"
-                        : "border-slate-600"
+                        : "border-[var(--vc-border-strong)]"
                     }`}
                   >
                     {st.done && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                   </button>
                   <span
                     className={`flex-1 text-xs ${
-                      st.done ? "line-through text-slate-500" : "text-slate-200"
+                      st.done ? "line-through os-text-muted" : "os-text-primary"
                     }`}
                   >
                     {st.text}
@@ -293,7 +298,7 @@ export function TaskDetailModal({
                           subtasks: task.subtasks.filter((s) => s.id !== st.id),
                         })
                       }
-                      className="p-0.5 text-slate-500 hover:text-rose-400"
+                      className="p-0.5 os-text-muted hover:text-[var(--vc-danger)]"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -312,13 +317,13 @@ export function TaskDetailModal({
                     if (e.key === "Enter") addSubtask();
                   }}
                   placeholder="Add a subtask..."
-                  className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+                  className="flex-1 bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-lg px-2.5 py-1.5 text-xs os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 />
                 <button
                   type="button"
                   onClick={addSubtask}
                   aria-label="Add subtask"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg os-surface-btn border text-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add
@@ -328,7 +333,7 @@ export function TaskDetailModal({
           </div>
 
           <div className="space-y-2">
-            <label className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-400">
+            <label className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider os-text-muted">
               <Tag className="w-3 h-3" />
               Tags
             </label>
@@ -336,7 +341,7 @@ export function TaskDetailModal({
               {task.tags.map((tg) => (
                 <span
                   key={tg}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[11px] text-sky-300"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[11px] text-[var(--vc-accent)]"
                 >
                   #{tg}
                   {!readOnly && (
@@ -344,7 +349,7 @@ export function TaskDetailModal({
                       type="button"
                       aria-label={`Remove tag ${tg}`}
                       onClick={() => onChange({ ...task, tags: task.tags.filter((x) => x !== tg) })}
-                      className="hover:text-white"
+                      className="hover:text-[var(--vc-text)]"
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -361,7 +366,7 @@ export function TaskDetailModal({
                     if (e.key === "Enter") addTag();
                   }}
                   placeholder="+ tag"
-                  className="w-24 bg-slate-950 border border-slate-800 rounded-full px-2.5 py-0.5 text-[11px] text-slate-200 outline-none focus:border-sky-500"
+                  className="w-24 bg-[var(--vc-surface)] border border-[var(--vc-border)] rounded-full px-2.5 py-0.5 text-[11px] os-text-primary outline-none focus:border-[var(--vc-accent)]"
                 />
               )}
             </div>

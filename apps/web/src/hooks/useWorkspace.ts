@@ -34,6 +34,50 @@ import {
   getCompanyProfile,
   type TemplateId,
 } from "../canvas/templates";
+import { DEFAULT_CAMERA, useCameraStore } from "../stores/useCameraStore";
+
+export type BootStage = "wasm" | "storage" | "sync" | "ready";
+
+export interface BootProgressState {
+  stage: BootStage;
+  progress: number;
+  error: string | null;
+}
+
+const IDB_LOAD_TIMEOUT_MS = 4_000;
+const STARTER_CAMERA_OFFSET_X = 84;
+
+let currentBootProgress: BootProgressState = {
+  stage: "wasm",
+  progress: 15,
+  error: null,
+};
+const bootProgressListeners = new Set<() => void>();
+
+function publishBootProgress(next: BootProgressState): void {
+  if (
+    currentBootProgress.stage === next.stage &&
+    currentBootProgress.progress === next.progress &&
+    currentBootProgress.error === next.error
+  ) {
+    return;
+  }
+  currentBootProgress = next;
+  for (const listener of bootProgressListeners) {
+    listener();
+  }
+}
+
+export function getBootProgressSnapshot(): BootProgressState {
+  return currentBootProgress;
+}
+
+export function subscribeBootProgress(listener: () => void): () => void {
+  bootProgressListeners.add(listener);
+  return () => {
+    bootProgressListeners.delete(listener);
+  };
+}
 
 const USER_COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#fb7185", "#fbbf24", "#f97316"];
 
@@ -45,6 +89,51 @@ export interface UseWorkspaceOptions {
   onAuthError?: (code: number, reason: string) => void;
   onAuthExpired?: () => void;
   onSignal?: (payload: Uint8Array) => void;
+}
+
+export interface CompanionSignalEvent {
+  kind: string;
+  fromId: string;
+  toId: string;
+  data: Record<string, unknown>;
+  receivedAtMs: number;
+}
+
+const COMPANION_SIGNAL_KINDS: ReadonlySet<string> = new Set([
+  "companion-pair",
+  "companion-focus",
+  "companion-cue-fire",
+  "companion-slide",
+  "companion-laser",
+  "workshop-timer",
+  "workshop-vote",
+  "workshop-vote-open",
+  "workshop-vote-cast",
+  "workshop-bring-all",
+]);
+
+function parseCompanionSignal(payload: Uint8Array): CompanionSignalEvent | null {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(payload);
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.kind !== "string" || !COMPANION_SIGNAL_KINDS.has(obj.kind)) return null;
+    const rawData = obj.data;
+    const data =
+      rawData && typeof rawData === "object" && !Array.isArray(rawData)
+        ? (rawData as Record<string, unknown>)
+        : {};
+    return {
+      kind: obj.kind,
+      fromId: typeof obj.fromId === "string" ? obj.fromId : "unknown",
+      toId: typeof obj.toId === "string" ? obj.toId : "*",
+      data,
+      receivedAtMs: Date.now(),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function getOrCreateLocalUser(): { id: string; name: string; color: string } {
@@ -106,7 +195,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         x: -60,
         y: -60,
         width: 1320,
-        height: 700,
+        height: 750,
         zIndex: 0,
         title: "01 — VeloCanvas Overview",
         color: "#1e293b",
@@ -194,7 +283,7 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         x: 470,
         y: 255,
         width: 320,
-        height: 345,
+        height: 410,
         zIndex: 5,
         title: "ROI & Expression Calc",
         color: "#111827",
@@ -318,16 +407,34 @@ export function useWorkspace(
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
   const [workerBackend] = useState<"rust-wasm">("rust-wasm");
   const [wasmError, setWasmError] = useState<string | null>(null);
+  const [bootStage, setBootStage] = useState<BootStage>("wasm");
+  const [bootProgress, setBootProgress] = useState<number>(15);
   const [ready, setReady] = useState(false);
   const [localUser, setLocalUser] = useState(() => getOrCreateLocalUser());
+  const [lastCompanionSignal, setLastCompanionSignal] = useState<CompanionSignalEvent | null>(null);
 
   const docRef = useRef<VeloCanvasDoc | null>(null);
   const providerRef = useRef<VeloCanvasWsProvider | null>(null);
   const workerRef = useRef<SpatialWorkerClient | null>(null);
+  const localUserRef = useRef(localUser);
+  localUserRef.current = localUser;
   const indexedFingerprintsRef = useRef<Map<string, string>>(new Map());
   const signalListenersRef = useRef<Set<(payload: Uint8Array) => void>>(new Set());
   const optionsRef = useRef(options);
   optionsRef.current = options;
+
+  const sendTypedSignal = useCallback(
+    (kind: string, data?: Record<string, unknown>, toId: string = "*") => {
+      const json = JSON.stringify({
+        fromId: localUserRef.current.id,
+        toId,
+        kind,
+        ...(data !== undefined ? { data } : {}),
+      });
+      providerRef.current?.sendSignal(new TextEncoder().encode(json));
+    },
+    []
+  );
 
   const signalBridge = useMemo(
     () => ({
@@ -464,9 +571,40 @@ export function useWorkspace(
       void fullSpatialSync(crdtDoc.getSnapshot());
     };
 
+    let rafId: number | null = null;
+    let fallbackTimerId: ReturnType<typeof setTimeout> | null = null;
+    let snapshotDirty = false;
+    let lastBootError: string | null = null;
+
+    const updateBoot = (stage: BootStage, progress: number, error: string | null = lastBootError) => {
+      if (cancelled) return;
+      lastBootError = error;
+      setBootStage(stage);
+      setBootProgress(progress);
+      publishBootProgress({ stage, progress, error });
+    };
+
+    const flushSnapshot = () => {
+      rafId = null;
+      fallbackTimerId = null;
+      if (cancelled || !snapshotDirty) return;
+      snapshotDirty = false;
+      setSnapshot(crdtDoc.getSnapshot());
+    };
+
+    const scheduleSnapshot = () => {
+      snapshotDirty = true;
+      if (rafId !== null || fallbackTimerId !== null) return;
+      if (typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(flushSnapshot);
+      } else {
+        fallbackTimerId = setTimeout(flushSnapshot, 16);
+      }
+    };
+
     const unsubscribeDelta = crdtDoc.subscribeDelta((delta) => {
       if (cancelled) return;
-      setSnapshot(crdtDoc.getSnapshot());
+      scheduleSnapshot();
       void applyIncrementalDiff(delta);
     });
 
@@ -474,24 +612,70 @@ export function useWorkspace(
       if (!cancelled) setTeamCueRules(rules);
     });
 
+    async function loadStorageWithTimeout(): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let rejectBlocked: ((reason: Error) => void) | null = null;
+      const timeoutOrBlocked = new Promise<void>((_, reject) => {
+        rejectBlocked = reject;
+        timer = setTimeout(() => {
+          reject(new Error(`IndexedDB load timed out after ${IDB_LOAD_TIMEOUT_MS}ms`));
+        }, IDB_LOAD_TIMEOUT_MS);
+      });
+
+      const maybeHooked = idb as IndexedDBPersistence & { onblocked?: () => void };
+      maybeHooked.onblocked = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        rejectBlocked?.(new Error("IndexedDB open was blocked by another tab"));
+      };
+
+      const loadPromise = idb.load().catch((err: unknown) => {
+        if (!cancelled) {
+          console.warn("[useWorkspace] IndexedDB load failed, continuing in memory:", err);
+        }
+      });
+
+      try {
+        await Promise.race([loadPromise, timeoutOrBlocked]);
+      } catch (err) {
+        if (!cancelled) {
+          console.warn("[useWorkspace] IndexedDB fallback active:", err);
+        }
+      } finally {
+        if (timer !== null) {
+          clearTimeout(timer);
+        }
+      }
+    }
+
     async function boot() {
+      updateBoot("wasm", 15, null);
       try {
         await spatial.init();
         wasmReady = true;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to load Rust/WASM engine";
+        lastBootError = msg;
         if (!cancelled) {
-          setWasmError(err instanceof Error ? err.message : "Failed to load Rust/WASM engine");
+          setWasmError(msg);
         }
       }
+      if (cancelled) return;
 
-      await idb.load();
+      updateBoot("storage", 45);
+      await loadStorageWithTimeout();
       if (cancelled) return;
 
       if (crdtDoc.nodesMap.size === 0) {
         if (initialTemplate) {
-          const { nodes, edges } = buildTemplatePayload(initialTemplate, 40, 40, 2, 0);
+          const { nodes, edges, variables } = buildTemplatePayload(initialTemplate, 40, 40, 2, 0);
           crdtDoc.upsertNodesBatch(nodes, "seed");
           for (const edge of edges) crdtDoc.upsertEdge(edge, "seed");
+          if (variables) {
+            for (const v of variables) crdtDoc.setVariable(v, "seed");
+          }
         } else if (!roomId.startsWith("e2e-") && !roomId.startsWith("blank-")) {
           createStarterBoard(crdtDoc);
         }
@@ -520,10 +704,34 @@ export function useWorkspace(
         }
       }
 
+      // Offset initial starter camera so the left Canvas Tools sidebar never overlaps
+      // the starter "01 — VeloCanvas Overview" frame (worldToScreen x = node.x - cam.x).
+      if (typeof window !== "undefined" && crdtDoc.nodesMap.has("frame-welcome")) {
+        const cam = useCameraStore.getState().camera;
+        if (
+          cam.x === DEFAULT_CAMERA.x &&
+          cam.y === DEFAULT_CAMERA.y &&
+          cam.zoom === DEFAULT_CAMERA.zoom
+        ) {
+          useCameraStore.getState().setCamera({
+            x: DEFAULT_CAMERA.x - STARTER_CAMERA_OFFSET_X,
+            y: DEFAULT_CAMERA.y,
+            zoom: DEFAULT_CAMERA.zoom,
+          });
+        }
+      }
+
+      updateBoot("sync", 75);
+
       const initialSnap = crdtDoc.getSnapshot();
       setSnapshot(initialSnap);
       setTeamCueRules(crdtDoc.getTeamCueRules());
-      await fullSpatialSync(initialSnap);
+      if (wasmReady) {
+        await fullSpatialSync(initialSnap).catch(() => {
+          // Non-blocking graceful fallback if spatial worker fails during sync
+        });
+      }
+      if (cancelled) return;
 
       const user = getOrCreateLocalUser();
       if (!cancelled) setLocalUser(user);
@@ -542,6 +750,10 @@ export function useWorkspace(
         onAuthError: (code, reason) => optionsRef.current.onAuthError?.(code, reason),
         onAuthExpired: () => optionsRef.current.onAuthExpired?.(),
         onSignal: (payload) => {
+          const parsed = parseCompanionSignal(payload);
+          if (parsed && !cancelled) {
+            setLastCompanionSignal(parsed);
+          }
           optionsRef.current.onSignal?.(payload);
           for (const listener of signalListenersRef.current) {
             listener(payload);
@@ -549,13 +761,24 @@ export function useWorkspace(
         },
       });
       providerRef.current = provider;
-      if (!cancelled) setReady(true);
+      if (!cancelled) {
+        updateBoot("ready", 100);
+        setReady(true);
+      }
     }
 
     void boot();
 
     return () => {
       cancelled = true;
+      if (rafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (fallbackTimerId !== null) {
+        clearTimeout(fallbackTimerId);
+        fallbackTimerId = null;
+      }
       unsubscribeDelta();
       unsubscribeCueRules();
       provider?.destroy();
@@ -622,22 +845,63 @@ export function useWorkspace(
         case "miniapp": {
           const safeKind: MiniAppKind = miniAppKind === "workflow" ? "calculator" : miniAppKind;
           node = {
-            id, type: "miniapp", x, y, width: 310, height: 350, zIndex: maxZ + 1,
+            id, type: "miniapp", x, y, width: 310, height: safeKind === "slider" ? 360 : 350, zIndex: maxZ + 1,
             title:
               safeKind === "calculator"
                 ? "Calculator"
-                : safeKind === "timer"
-                  ? "Focus Timer"
-                  : safeKind === "converter"
-                    ? "Unit Converter"
-                    : "Goal Counter",
+                : safeKind === "slider"
+                  ? "Parameter Slider"
+                  : safeKind === "timer"
+                    ? "Focus Timer"
+                    : safeKind === "converter"
+                      ? "Unit Converter"
+                      : "Goal Counter",
             color: "#111827", tags: ["miniapp", safeKind], appKind: safeKind,
-            state: {
-              expr: "", result: "0", history: [],
-              durationSec: 1500, sessions: 0,
-              count: 0, target: 10,
-              category: "length", value: "1",
-            },
+            state:
+              safeKind === "slider"
+                ? {
+                    params: [
+                      {
+                        id: `param-${crypto.randomUUID().slice(0, 8)}`,
+                        name: "seats",
+                        label: "Seats",
+                        value: 50,
+                        min: 1,
+                        max: 500,
+                        step: 1,
+                        unit: "seats",
+                        kind: "slider",
+                      },
+                      {
+                        id: `param-${crypto.randomUUID().slice(0, 8)}`,
+                        name: "hourly_rate",
+                        label: "Hourly Rate",
+                        value: 120,
+                        min: 10,
+                        max: 500,
+                        step: 5,
+                        unit: "€/h",
+                        kind: "slider",
+                      },
+                      {
+                        id: `param-${crypto.randomUUID().slice(0, 8)}`,
+                        name: "discount",
+                        label: "Discount",
+                        value: 0.15,
+                        min: 0,
+                        max: 0.6,
+                        step: 0.01,
+                        unit: "ratio",
+                        kind: "slider",
+                      },
+                    ],
+                  }
+                : {
+                    expr: "", result: "0", history: [],
+                    durationSec: 1500, sessions: 0,
+                    count: 0, target: 10,
+                    category: "length", value: "1",
+                  },
             createdAt: now, updatedAt: now,
           };
           break;
@@ -687,6 +951,110 @@ export function useWorkspace(
           };
           break;
         }
+        case "image":
+          node = {
+            id, type: "image", x, y, width: 360, height: 280, zIndex: maxZ + 1,
+            title: "Image", color: "#111827", tags: ["image"],
+            src: "", caption: "", markers: [],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        case "gantt": {
+          const today = new Date().toISOString().slice(0, 10);
+          const plusDays = (d: number) => new Date(now + d * 86_400_000).toISOString().slice(0, 10);
+          node = {
+            id, type: "gantt", x, y, width: 520, height: 300, zIndex: maxZ + 1,
+            title: "Gantt Timeline", color: "#111827", tags: ["gantt", "timeline"],
+            zoomScale: "week",
+            showDependencies: true,
+            tasks: [
+              { id: `gt-${crypto.randomUUID().slice(0, 8)}`, title: "Discovery & Scope", startDate: today, endDate: plusDays(5), progress: 100, color: "#34d399" },
+              { id: `gt-${crypto.randomUUID().slice(0, 8)}`, title: "Core Build", startDate: plusDays(4), endDate: plusDays(12), progress: 45, color: "#38bdf8" },
+              { id: `gt-${crypto.randomUUID().slice(0, 8)}`, title: "Launch Gate", startDate: plusDays(13), endDate: plusDays(13), progress: 0, color: "#fbbf24", milestone: true },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        }
+        case "table": {
+          const cItem = `col-${crypto.randomUUID().slice(0, 6)}`;
+          const cQty = `col-${crypto.randomUUID().slice(0, 6)}`;
+          const cPrice = `col-${crypto.randomUUID().slice(0, 6)}`;
+          const cTotal = `col-${crypto.randomUUID().slice(0, 6)}`;
+          node = {
+            id, type: "table", x, y, width: 500, height: 300, zIndex: maxZ + 1,
+            title: "Live Table", color: "#111827", tags: ["table", "data"],
+            columns: [
+              { id: cItem, name: "Item", kind: "text" },
+              { id: cQty, name: "Qty", kind: "number", summary: "sum" },
+              { id: cPrice, name: "Price", kind: "currency", currencySymbol: "€", summary: "avg" },
+              { id: cTotal, name: "Total", kind: "formula", formula: "qty * price", summary: "sum" },
+            ],
+            rows: [
+              { id: `row-${crypto.randomUUID().slice(0, 8)}`, cells: { [cItem]: "Seats License", [cQty]: 50, [cPrice]: 120, [cTotal]: 6000 } },
+              { id: `row-${crypto.randomUUID().slice(0, 8)}`, cells: { [cItem]: "Onboarding", [cQty]: 1, [cPrice]: 1500, [cTotal]: 1500 } },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        }
+        case "chart":
+          node = {
+            id, type: "chart", x, y, width: 380, height: 290, zIndex: maxZ + 1,
+            title: "Live Chart / KPI", color: "#111827", tags: ["chart", "kpi"],
+            chartKind: "bar",
+            unit: "€",
+            subtitle: "Live bound metrics",
+            targetValue: 10000,
+            series: [
+              { id: `pt-${crypto.randomUUID().slice(0, 8)}`, label: "Q1", value: 4200, color: "#38bdf8" },
+              { id: `pt-${crypto.randomUUID().slice(0, 8)}`, label: "Q2", value: 6800, color: "#34d399" },
+              { id: `pt-${crypto.randomUUID().slice(0, 8)}`, label: "Q3", value: 5400, color: "#a78bfa" },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        case "mindmap": {
+          const rootId = `mm-root-${crypto.randomUUID().slice(0, 6)}`;
+          node = {
+            id, type: "mindmap", x, y, width: 440, height: 320, zIndex: maxZ + 1,
+            title: "Mind-Map", color: "#111827", tags: ["mindmap", "ideas"],
+            layout: "right",
+            branches: [
+              { id: rootId, parentId: null, text: "Central Goal", color: "#38bdf8" },
+              { id: `mm-${crypto.randomUUID().slice(0, 6)}`, parentId: rootId, text: "Core Pillar", color: "#a78bfa" },
+              { id: `mm-${crypto.randomUUID().slice(0, 6)}`, parentId: rootId, text: "Quick Win", color: "#34d399" },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        }
+        case "decision":
+          node = {
+            id, type: "decision", x, y, width: 400, height: 340, zIndex: maxZ + 1,
+            title: "Decision Gate", color: "#111827", tags: ["decision", "approval"],
+            status: "review",
+            owner: localUserRef.current.name,
+            summary: "Select the best rollout option before greenlighting execution.",
+            options: [
+              {
+                id: `opt-${crypto.randomUUID().slice(0, 6)}`,
+                title: "Phased Rollout",
+                pros: ["Lower risk", "Fast feedback loop"],
+                cons: ["Two-week overlap"],
+                score: 8,
+              },
+              {
+                id: `opt-${crypto.randomUUID().slice(0, 6)}`,
+                title: "Big-Bang Cutover",
+                pros: ["Single launch date"],
+                cons: ["Higher blast radius"],
+                score: 5,
+              },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
       }
 
       doc.upsertNode(node);
@@ -854,6 +1222,8 @@ export function useWorkspace(
 
   return {
     ready,
+    bootStage,
+    bootProgress,
     snapshot,
     teamCueRules,
     localUser,
@@ -872,6 +1242,8 @@ export function useWorkspace(
     spatialWorker: workerRef,
     provider: providerRef,
     signalBridge,
+    lastCompanionSignal,
+    sendTypedSignal,
     createNode,
     upsertNodesBatch,
     patchNode,

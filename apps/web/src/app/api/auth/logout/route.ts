@@ -1,6 +1,6 @@
 import { verifySessionToken } from "@/lib/auth/jwt";
 import {
-  buildClearSessionCookie,
+  appendClearSessionCookies,
   extractSessionToken,
   isRequestSecure,
   revokeSessionByJti,
@@ -20,14 +20,15 @@ export async function POST(req: Request): Promise<Response> {
     }
   }
 
+  const headers = new Headers();
+  headers.set("Cache-Control", "no-store");
+  appendClearSessionCookies(headers, isRequestSecure(req));
+
   return Response.json(
     { ok: true },
     {
       status: 200,
-      headers: {
-        "Set-Cookie": buildClearSessionCookie(isRequestSecure(req)),
-        "Cache-Control": "no-store",
-      },
+      headers,
     }
   );
 }

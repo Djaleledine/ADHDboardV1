@@ -1,4 +1,4 @@
-export const CRDT_SCHEMA_VERSION = 2;
+export const CRDT_SCHEMA_VERSION = 3;
 
 export type CompanySegment =
   | "sales"
@@ -169,7 +169,13 @@ export type NodeType =
   | "video"
   | "code"
   | "kanban"
-  | "frame";
+  | "frame"
+  | "image"
+  | "gantt"
+  | "table"
+  | "chart"
+  | "mindmap"
+  | "decision";
 
 export type AnchorSide = "auto" | "top" | "right" | "bottom" | "left";
 
@@ -179,7 +185,91 @@ export type ArrowHeadStyle = "end" | "both" | "none";
 
 export type EdgeAnimationStyle = "none" | "flow" | "pulse" | "spark";
 
-export type MiniAppKind = "calculator" | "timer" | "workflow" | "converter" | "counter";
+export type MiniAppKind = "calculator" | "timer" | "workflow" | "converter" | "counter" | "slider";
+
+export type TransferMode = "one-way" | "two-way";
+
+export type TransferPayloadKind =
+  | "number"
+  | "variable"
+  | "text"
+  | "task"
+  | "task-list"
+  | "row"
+  | "branch"
+  | "option"
+  | "json"
+  | "whole-card";
+
+export type TransferErrorCode =
+  | "TYPE_MISMATCH"
+  | "NO_NUMERIC_VALUE"
+  | "UNKNOWN_VARIABLE"
+  | "FORMULA_SYNTAX"
+  | "DIV_BY_ZERO"
+  | "CYCLE_DETECTED"
+  | "TARGET_LOCKED"
+  | "MISSING_ITEM";
+
+export interface TransferErrorDiagnostic {
+  code: TransferErrorCode;
+  message: string;
+  tip: string;
+  suggestedAction?: string;
+}
+
+export interface DataSelector {
+  kind: TransferPayloadKind;
+  itemId?: string;
+  field?: string;
+  columnId?: string;
+  rowId?: string;
+  variableName?: string;
+  label?: string;
+}
+
+export interface LinkedItemRef {
+  bindingId: string;
+  edgeId: string;
+  peerNodeId: string;
+  peerItemId?: string;
+  mode: TransferMode;
+  variableName?: string;
+}
+
+export interface EdgeTransferBinding {
+  id: string;
+  sourceSelector: DataSelector;
+  targetSelector: DataSelector;
+  payloadKind: TransferPayloadKind;
+  mode: TransferMode;
+  variableName?: string;
+  paused?: boolean;
+  lastSyncedAt: number;
+  lastWriterNodeId?: string;
+  error?: TransferErrorDiagnostic;
+}
+
+export interface BoardVariable {
+  name: string;
+  value: number;
+  unit?: string;
+  sourceNodeId: string;
+  sourceSelector: DataSelector;
+  updatedAt: number;
+}
+
+export interface SliderParam {
+  id: string;
+  name: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+  kind?: "slider" | "toggle";
+}
 
 export interface NodeComment {
   id: string;
@@ -317,6 +407,7 @@ export interface ChecklistItem {
   assignee?: string;
   subtasks?: SubTaskItem[];
   tags?: string[];
+  linkedRef?: LinkedItemRef;
 }
 
 export interface ChecklistNodeData extends BaseNode {
@@ -382,6 +473,7 @@ export interface KanbanCard {
   dueDate?: string;
   assignee?: string;
   subtasks?: SubTaskItem[];
+  linkedRef?: LinkedItemRef;
 }
 
 export interface KanbanColumn {
@@ -401,6 +493,138 @@ export interface FrameNodeData extends BaseNode {
   aspectRatio: "16:9" | "4:3" | "free";
 }
 
+export interface ImageCommentMarker {
+  id: string;
+  /** Normalized 0–1 coordinates inside the image container. */
+  xPct: number;
+  yPct: number;
+  text: string;
+  author?: string;
+}
+
+export interface ImageNodeData extends BaseNode {
+  type: "image";
+  src: string;
+  blobHash?: string;
+  fileName?: string;
+  caption?: string;
+  naturalWidth?: number;
+  naturalHeight?: number;
+  markers?: ImageCommentMarker[];
+}
+
+export interface GanttTaskItem {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  progress: number;
+  color?: string;
+  assignee?: string;
+  milestone?: boolean;
+  dependsOn?: string[];
+  linkedRef?: LinkedItemRef;
+}
+
+export interface GanttNodeData extends BaseNode {
+  type: "gantt";
+  tasks: GanttTaskItem[];
+  zoomScale: "day" | "week" | "month";
+  showDependencies?: boolean;
+}
+
+export type TableColumnKind =
+  | "text"
+  | "number"
+  | "currency"
+  | "status"
+  | "date"
+  | "checkbox"
+  | "formula";
+
+export type TableSummaryKind = "none" | "sum" | "avg" | "count";
+
+export interface TableColumn {
+  id: string;
+  name: string;
+  kind: TableColumnKind;
+  formula?: string;
+  currencySymbol?: string;
+  summary?: TableSummaryKind;
+}
+
+export interface TableRow {
+  id: string;
+  cells: Record<string, string | number | boolean>;
+  linkedRef?: LinkedItemRef;
+}
+
+export interface TableNodeData extends BaseNode {
+  type: "table";
+  columns: TableColumn[];
+  rows: TableRow[];
+}
+
+export type ChartKind = "bar" | "line" | "donut" | "kpi" | "progress";
+
+export interface ChartSeriesPoint {
+  id: string;
+  label: string;
+  value: number;
+  color?: string;
+  variableName?: string;
+}
+
+export interface ChartNodeData extends BaseNode {
+  type: "chart";
+  chartKind: ChartKind;
+  series: ChartSeriesPoint[];
+  unit?: string;
+  targetValue?: number;
+  subtitle?: string;
+}
+
+export interface MindMapBranch {
+  id: string;
+  parentId: string | null;
+  text: string;
+  color?: string;
+  collapsed?: boolean;
+  linkedRef?: LinkedItemRef;
+}
+
+export interface MindMapNodeData extends BaseNode {
+  type: "mindmap";
+  layout: "radial" | "right" | "outline";
+  branches: MindMapBranch[];
+}
+
+export type DecisionStatus = "draft" | "review" | "approved" | "rejected";
+
+export interface DecisionOption {
+  id: string;
+  title: string;
+  pros: string[];
+  cons: string[];
+  score?: number;
+}
+
+export interface DecisionApprovalStamp {
+  approvedBy: string;
+  approvedAt: number;
+  hash: string;
+}
+
+export interface DecisionNodeData extends BaseNode {
+  type: "decision";
+  status: DecisionStatus;
+  owner: string;
+  summary: string;
+  options: DecisionOption[];
+  chosenOptionId?: string;
+  stamp?: DecisionApprovalStamp;
+}
+
 export type CanvasNode =
   | StickyNodeData
   | MarkdownNodeData
@@ -410,7 +634,13 @@ export type CanvasNode =
   | VideoNodeData
   | CodeCellNodeData
   | KanbanNodeData
-  | FrameNodeData;
+  | FrameNodeData
+  | ImageNodeData
+  | GanttNodeData
+  | TableNodeData
+  | ChartNodeData
+  | MindMapNodeData
+  | DecisionNodeData;
 
 export interface CanvasEdge {
   id: string;
@@ -426,6 +656,7 @@ export interface CanvasEdge {
   strokeWidth?: number;
   animated?: boolean;
   animationStyle?: EdgeAnimationStyle;
+  bindings?: EdgeTransferBinding[];
 }
 
 export interface InkPoint {
@@ -461,6 +692,7 @@ export interface BoardSnapshot {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   strokes: CanvasStroke[];
+  variables?: Record<string, BoardVariable>;
 }
 
 /**
@@ -579,6 +811,145 @@ export function normalizeNode(raw: CanvasNode): CanvasNode {
         order: typeof raw.order === "number" ? raw.order : 0,
         aspectRatio: raw.aspectRatio ?? "16:9",
       };
+    case "image":
+      return {
+        ...base,
+        type: "image",
+        src: typeof raw.src === "string" ? raw.src : "",
+        ...(typeof raw.blobHash === "string" ? { blobHash: raw.blobHash } : {}),
+        ...(typeof raw.fileName === "string" ? { fileName: raw.fileName } : {}),
+        ...(typeof raw.caption === "string" ? { caption: raw.caption } : {}),
+        ...(typeof raw.naturalWidth === "number" ? { naturalWidth: raw.naturalWidth } : {}),
+        ...(typeof raw.naturalHeight === "number" ? { naturalHeight: raw.naturalHeight } : {}),
+        markers: Array.isArray(raw.markers) ? raw.markers : [],
+      };
+    case "gantt": {
+      const zoomScale =
+        raw.zoomScale === "day" || raw.zoomScale === "week" || raw.zoomScale === "month"
+          ? raw.zoomScale
+          : "week";
+      return {
+        ...base,
+        type: "gantt",
+        tasks: Array.isArray(raw.tasks)
+          ? raw.tasks.map((t) => ({
+              ...t,
+              id: typeof t.id === "string" ? t.id : "",
+              title: typeof t.title === "string" ? t.title : "",
+              startDate: typeof t.startDate === "string" ? t.startDate : "",
+              endDate: typeof t.endDate === "string" ? t.endDate : "",
+              progress:
+                typeof t.progress === "number" && Number.isFinite(t.progress)
+                  ? Math.max(0, Math.min(100, t.progress))
+                  : 0,
+            }))
+          : [],
+        zoomScale,
+        ...(typeof raw.showDependencies === "boolean"
+          ? { showDependencies: raw.showDependencies }
+          : {}),
+      };
+    }
+    case "table":
+      return {
+        ...base,
+        type: "table",
+        columns: Array.isArray(raw.columns)
+          ? raw.columns.map((c) => ({
+              ...c,
+              id: typeof c.id === "string" ? c.id : "",
+              name: typeof c.name === "string" ? c.name : "",
+              kind: c.kind ?? "text",
+            }))
+          : [],
+        rows: Array.isArray(raw.rows)
+          ? raw.rows.map((r) => ({
+              ...r,
+              id: typeof r.id === "string" ? r.id : "",
+              cells:
+                r.cells && typeof r.cells === "object" && !Array.isArray(r.cells)
+                  ? { ...r.cells }
+                  : {},
+            }))
+          : [],
+      };
+    case "chart": {
+      const chartKind =
+        raw.chartKind === "bar" ||
+        raw.chartKind === "line" ||
+        raw.chartKind === "donut" ||
+        raw.chartKind === "kpi" ||
+        raw.chartKind === "progress"
+          ? raw.chartKind
+          : "bar";
+      return {
+        ...base,
+        type: "chart",
+        chartKind,
+        series: Array.isArray(raw.series)
+          ? raw.series.map((s) => ({
+              ...s,
+              id: typeof s.id === "string" ? s.id : "",
+              label: typeof s.label === "string" ? s.label : "",
+              value: typeof s.value === "number" && Number.isFinite(s.value) ? s.value : 0,
+            }))
+          : [],
+        ...(typeof raw.unit === "string" ? { unit: raw.unit } : {}),
+        ...(typeof raw.targetValue === "number" && Number.isFinite(raw.targetValue)
+          ? { targetValue: raw.targetValue }
+          : {}),
+        ...(typeof raw.subtitle === "string" ? { subtitle: raw.subtitle } : {}),
+      };
+    }
+    case "mindmap": {
+      const layout =
+        raw.layout === "radial" || raw.layout === "right" || raw.layout === "outline"
+          ? raw.layout
+          : "radial";
+      return {
+        ...base,
+        type: "mindmap",
+        layout,
+        branches: Array.isArray(raw.branches)
+          ? raw.branches.map((b) => ({
+              ...b,
+              id: typeof b.id === "string" ? b.id : "",
+              parentId: typeof b.parentId === "string" ? b.parentId : null,
+              text: typeof b.text === "string" ? b.text : "",
+            }))
+          : [],
+      };
+    }
+    case "decision": {
+      const status =
+        raw.status === "draft" ||
+        raw.status === "review" ||
+        raw.status === "approved" ||
+        raw.status === "rejected"
+          ? raw.status
+          : "draft";
+      return {
+        ...base,
+        type: "decision",
+        status,
+        owner: typeof raw.owner === "string" ? raw.owner : "",
+        summary: typeof raw.summary === "string" ? raw.summary : "",
+        options: Array.isArray(raw.options)
+          ? raw.options.map((o) => ({
+              ...o,
+              id: typeof o.id === "string" ? o.id : "",
+              title: typeof o.title === "string" ? o.title : "",
+              pros: Array.isArray(o.pros) ? o.pros : [],
+              cons: Array.isArray(o.cons) ? o.cons : [],
+              ...(typeof o.score === "number" && Number.isFinite(o.score)
+                ? { score: o.score }
+                : {}),
+            }))
+          : [],
+        ...(typeof raw.chosenOptionId === "string" ? { chosenOptionId: raw.chosenOptionId } : {}),
+        ...(raw.stamp && typeof raw.stamp === "object" ? { stamp: { ...raw.stamp } } : {}),
+      };
+    }
   }
 }
 
@@ -616,5 +987,28 @@ export function extractNodeSearchText(node: CanvasNode): string {
         .join(" ");
     case "frame":
       return `Presentation Frame ${(node.order ?? 0) + 1} ${node.title ?? ""}`;
+    case "image":
+      return `${node.fileName ?? ""} ${node.caption ?? ""} ${(node.markers ?? []).map((m) => m.text ?? "").join(" ")}`;
+    case "gantt":
+      return (node.tasks ?? [])
+        .map((t) => `${t.title ?? ""} ${t.assignee ?? ""} ${t.startDate ?? ""} ${t.endDate ?? ""}`)
+        .join(" ");
+    case "table": {
+      const colNames = (node.columns ?? []).map((c) => c.name ?? "").join(" ");
+      const rowText = (node.rows ?? [])
+        .map((r) => Object.values(r.cells ?? {}).map(String).join(" "))
+        .join(" ");
+      return `${colNames} ${rowText}`;
+    }
+    case "chart":
+      return `${node.chartKind ?? ""} ${node.subtitle ?? ""} ${(node.series ?? [])
+        .map((s) => `${s.label ?? ""} ${s.variableName ?? ""}`)
+        .join(" ")}`;
+    case "mindmap":
+      return (node.branches ?? []).map((b) => b.text ?? "").join(" ");
+    case "decision":
+      return `${node.status ?? ""} ${node.owner ?? ""} ${node.summary ?? ""} ${(node.options ?? [])
+        .map((o) => `${o.title ?? ""} ${(o.pros ?? []).join(" ")} ${(o.cons ?? []).join(" ")}`)
+        .join(" ")}`;
   }
 }

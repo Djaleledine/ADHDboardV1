@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { CallCueRule, CanvasNode } from "@velocanvas/sync";
-import { CheckCircle2, Loader2, Sparkles, Wand2, X } from "lucide-react";
+import { CheckCircle2, Loader2, ShieldAlert, Sparkles, Wand2, X } from "lucide-react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useMeetingStore } from "../../stores/useMeetingStore";
 
-export type AiCueProvider = "openai" | "anthropic" | "gemini" | "ollama";
+export type AiCueProvider = "mistral" | "ollama" | "openai" | "anthropic" | "gemini";
 
 interface GeneratedCardDraft {
   title: string;
@@ -28,15 +28,17 @@ export interface AiCueDeckModalProps {
 }
 
 const DEFAULT_MODELS: Record<AiCueProvider, string> = {
+  mistral: "mistral-small-latest",
+  ollama: "llama3.2",
   openai: "gpt-4o-mini",
   anthropic: "claude-3-5-haiku-latest",
   gemini: "gemini-2.0-flash",
-  ollama: "llama3.2",
 };
 
 /**
- * BYOK / Local-Ollama AI Cue Deck Builder calling `POST /api/ai/cue-deck`.
- * Previews generated canvas cards and `CallCueRule[]` before inserting.
+ * EU-sovereign Mistral AI / Local-Ollama / BYOK AI Cue Deck Builder calling
+ * `POST /api/ai/cue-deck`, with EU AI Act Art. 50 disclosure and explicit
+ * consent persisted via `/api/privacy/consent`.
  */
 export function AiCueDeckModal({
   open,
@@ -50,14 +52,56 @@ export function AiCueDeckModal({
 
   const upsertRule = useMeetingStore((s) => s.upsertRule);
 
-  const [provider, setProvider] = useState<AiCueProvider>("openai");
+  const [provider, setProvider] = useState<AiCueProvider>("mistral");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState(DEFAULT_MODELS.openai);
+  const [model, setModel] = useState(DEFAULT_MODELS.mistral);
   const [brief, setBrief] = useState("");
+  const [aiConsentGranted, setAiConsentGranted] = useState(false);
+  const [consentSaving, setConsentSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<CueDeckResponse | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    fetch("/api/privacy/consent", { method: "GET" })
+      .then(async (res) => {
+        if (!res.ok || !active) return;
+        const data = (await res.json().catch(() => null)) as {
+          latest?: { ai_processing?: { granted?: boolean } };
+        } | null;
+        if (active && typeof data?.latest?.ai_processing?.granted === "boolean") {
+          setAiConsentGranted(data.latest.ai_processing.granted);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  const handleToggleConsent = async (checked: boolean) => {
+    setAiConsentGranted(checked);
+    setConsentSaving(true);
+    try {
+      await fetch("/api/privacy/consent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          purpose: "ai_processing",
+          granted: checked,
+          policyVersion: "1.0",
+          metadata: { source: "ai_cue_deck_modal", provider },
+        }),
+      });
+    } catch {
+      // Non-fatal in offline/demo contexts; UI retains explicit opt-in state for this session.
+    } finally {
+      setConsentSaving(false);
+    }
+  };
 
   const handleProviderChange = (next: AiCueProvider) => {
     setProvider(next);
@@ -72,6 +116,12 @@ export function AiCueDeckModal({
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (provider !== "ollama" && !aiConsentGranted) {
+      setError(
+        "Please enable AI processing consent above before sending a brief to a cloud AI provider (or switch to air-gapped Local Ollama)."
+      );
+      return;
+    }
     if (!brief.trim()) {
       setError("Paste a meeting brief, agenda, or account notes first.");
       return;
@@ -138,7 +188,7 @@ export function AiCueDeckModal({
       if (card.type === "checklist") {
         const items = card.body
           .split("\n")
-          .map((line) => line.replace(/^[-*\[\] x]+/i, "").trim())
+          .map((line) => line.replace(/^[-*[\] x]+/i, "").trim())
           .filter(Boolean)
           .map((text, itemIdx) => ({
             id: `${id}-item-${itemIdx}`,
@@ -226,6 +276,35 @@ export function AiCueDeckModal({
         </header>
 
         <div className="p-5 space-y-4 overflow-y-auto">
+          <div
+            role="note"
+            data-testid="eu-ai-act-banner"
+            className="flex items-start gap-2.5 px-3 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-100"
+          >
+            <ShieldAlert className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold text-sky-200">
+                EU AI Act Art. 50 · AI-generated — review before presenting
+              </p>
+              <p className="text-sky-100/80">
+                Default cloud routing uses Mistral AI (Paris, EU). For air-gapped sovereignty, select Local Ollama (in-VPC). API keys are pass-through only and never stored.
+              </p>
+            </div>
+          </div>
+
+          <label className="flex items-start gap-2.5 px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer text-[11px] text-slate-300">
+            <input
+              type="checkbox"
+              checked={aiConsentGranted}
+              disabled={consentSaving}
+              onChange={(e) => void handleToggleConsent(e.target.checked)}
+              className="mt-0.5 rounded border-slate-600 accent-sky-500"
+            />
+            <span>
+              I consent to sending this meeting brief to the selected AI provider to generate cue cards and trigger rules (GDPR Art. 6/7 · persisted to my consent ledger).
+            </span>
+          </label>
+
           {error && (
             <div
               role="alert"
@@ -247,10 +326,11 @@ export function AiCueDeckModal({
                   onChange={(e) => handleProviderChange(e.target.value as AiCueProvider)}
                   className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
                 >
+                  <option value="mistral">Mistral AI (Paris, EU — Default)</option>
+                  <option value="ollama">Local Ollama (Air-Gapped)</option>
                   <option value="openai">OpenAI (BYOK)</option>
                   <option value="anthropic">Anthropic Claude (BYOK)</option>
                   <option value="gemini">Google Gemini (BYOK)</option>
-                  <option value="ollama">Local Ollama (Air-Gapped)</option>
                 </select>
               </div>
 
@@ -280,7 +360,7 @@ export function AiCueDeckModal({
                     autoComplete="off"
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="sk-…"
+                    placeholder="API key…"
                     className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
                   />
                 </div>
@@ -295,7 +375,7 @@ export function AiCueDeckModal({
                   type="url"
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder={provider === "ollama" ? "http://127.0.0.1:11434" : "https://api.openai.com/v1"}
+                  placeholder={provider === "ollama" ? "http://127.0.0.1:11434" : "https://api.mistral.ai/v1"}
                   className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
                 />
               </div>
@@ -319,7 +399,7 @@ export function AiCueDeckModal({
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || (provider !== "ollama" && !aiConsentGranted)}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-semibold"
               >
                 {loading ? (
@@ -335,10 +415,15 @@ export function AiCueDeckModal({
           {/* Generated Preview */}
           {preview && (
             <section className="space-y-3 pt-3 border-t border-slate-800">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  Preview: {preview.cards.length} cards &amp; {preview.rules.length} cue rules
-                </h3>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    Preview: {preview.cards.length} cards &amp; {preview.rules.length} cue rules
+                  </h3>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200 font-medium">
+                    AI-generated — review before presenting
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleInsert()}

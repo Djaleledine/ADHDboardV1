@@ -4,15 +4,23 @@ import {
   normalizeNode,
   validateCueRule,
   type BoardSnapshot,
+  type BoardVariable,
   type CallCueRule,
   type CanvasEdge,
   type CanvasNode,
   type CanvasStroke,
+  type ChartSeriesPoint,
   type ChecklistItem,
+  type DecisionOption,
+  type GanttTaskItem,
+  type ImageCommentMarker,
   type KanbanCard,
   type KanbanColumn,
+  type MindMapBranch,
   type NodeComment,
   type NodeType,
+  type TableColumn,
+  type TableRow,
   type VideoBookmark,
 } from "./schema.js";
 
@@ -25,6 +33,7 @@ export interface BoardDelta {
   edgesChanged: boolean;
   strokesChanged: boolean;
   cueRulesChanged: boolean;
+  variablesChanged: boolean;
   origin: unknown;
 }
 
@@ -52,6 +61,12 @@ const TEXT_FIELDS_BY_TYPE: Record<NodeType, readonly NodeTextField[]> = {
   code: ["title", "code"],
   kanban: ["title"],
   frame: ["title"],
+  image: ["title"],
+  gantt: ["title"],
+  table: ["title"],
+  chart: ["title"],
+  mindmap: ["title"],
+  decision: ["title"],
 };
 
 const ALL_TEXT_FIELDS: ReadonlySet<string> = new Set([
@@ -286,6 +301,23 @@ function ensureCommentsArray(
   }
 }
 
+function ensureKeyedYMapArray(
+  nodeMap: Y.Map<unknown>,
+  key: string,
+  items: readonly Record<string, unknown>[]
+): void {
+  const existing = nodeMap.get(key);
+  if (existing instanceof Y.Array) {
+    syncKeyedYMapArray(existing as Y.Array<Y.Map<unknown>>, items);
+  } else {
+    const arr = new Y.Array<Y.Map<unknown>>();
+    if (items.length > 0) {
+      arr.push(items.map((item) => recordToYMap(item)));
+    }
+    nodeMap.set(key, arr);
+  }
+}
+
 function populateNodeYMap(nodeMap: Y.Map<unknown>, node: CanvasNode): void {
   const normalized = normalizeNode(node);
 
@@ -320,24 +352,13 @@ function populateNodeYMap(nodeMap: Y.Map<unknown>, node: CanvasNode): void {
     case "markdown":
       ensureYText(nodeMap, "markdown", normalized.markdown);
       break;
-    case "checklist": {
-      const existing = nodeMap.get("items");
-      if (existing instanceof Y.Array) {
-        syncKeyedYMapArray(
-          existing as Y.Array<Y.Map<unknown>>,
-          normalized.items as unknown as Record<string, unknown>[]
-        );
-      } else {
-        const arr = new Y.Array<Y.Map<unknown>>();
-        if (normalized.items.length > 0) {
-          arr.push(
-            normalized.items.map((item) => recordToYMap(item as unknown as Record<string, unknown>))
-          );
-        }
-        nodeMap.set("items", arr);
-      }
+    case "checklist":
+      ensureKeyedYMapArray(
+        nodeMap,
+        "items",
+        normalized.items as unknown as Record<string, unknown>[]
+      );
       break;
-    }
     case "miniapp":
       nodeMap.set("appKind", normalized.appKind);
       nodeMap.set("state", cloneValue(normalized.state ?? {}));
@@ -349,27 +370,16 @@ function populateNodeYMap(nodeMap: Y.Map<unknown>, node: CanvasNode): void {
       nodeMap.set("currentPage", normalized.currentPage);
       nodeMap.set("extractedText", normalized.extractedText);
       break;
-    case "video": {
+    case "video":
       setScalarOrDelete(nodeMap, "blobHash", normalized.blobHash);
       setScalarOrDelete(nodeMap, "srcUrl", normalized.srcUrl);
       nodeMap.set("fileName", normalized.fileName);
-      const existing = nodeMap.get("bookmarks");
-      if (existing instanceof Y.Array) {
-        syncKeyedYMapArray(
-          existing as Y.Array<Y.Map<unknown>>,
-          normalized.bookmarks as unknown as Record<string, unknown>[]
-        );
-      } else {
-        const arr = new Y.Array<Y.Map<unknown>>();
-        if (normalized.bookmarks.length > 0) {
-          arr.push(
-            normalized.bookmarks.map((bm) => recordToYMap(bm as unknown as Record<string, unknown>))
-          );
-        }
-        nodeMap.set("bookmarks", arr);
-      }
+      ensureKeyedYMapArray(
+        nodeMap,
+        "bookmarks",
+        normalized.bookmarks as unknown as Record<string, unknown>[]
+      );
       break;
-    }
     case "code":
       nodeMap.set("language", normalized.language);
       ensureYText(nodeMap, "code", normalized.code);
@@ -391,6 +401,73 @@ function populateNodeYMap(nodeMap: Y.Map<unknown>, node: CanvasNode): void {
     case "frame":
       nodeMap.set("order", normalized.order);
       nodeMap.set("aspectRatio", normalized.aspectRatio);
+      break;
+    case "image": {
+      nodeMap.set("src", normalized.src);
+      setScalarOrDelete(nodeMap, "blobHash", normalized.blobHash);
+      setScalarOrDelete(nodeMap, "fileName", normalized.fileName);
+      setScalarOrDelete(nodeMap, "caption", normalized.caption);
+      setScalarOrDelete(nodeMap, "naturalWidth", normalized.naturalWidth);
+      setScalarOrDelete(nodeMap, "naturalHeight", normalized.naturalHeight);
+      const markers = Array.isArray(normalized.markers) ? normalized.markers : [];
+      ensureKeyedYMapArray(
+        nodeMap,
+        "markers",
+        markers as unknown as Record<string, unknown>[]
+      );
+      break;
+    }
+    case "gantt":
+      ensureKeyedYMapArray(
+        nodeMap,
+        "tasks",
+        normalized.tasks as unknown as Record<string, unknown>[]
+      );
+      nodeMap.set("zoomScale", normalized.zoomScale);
+      setScalarOrDelete(nodeMap, "showDependencies", normalized.showDependencies);
+      break;
+    case "table":
+      ensureKeyedYMapArray(
+        nodeMap,
+        "columns",
+        normalized.columns as unknown as Record<string, unknown>[]
+      );
+      ensureKeyedYMapArray(
+        nodeMap,
+        "rows",
+        normalized.rows as unknown as Record<string, unknown>[]
+      );
+      break;
+    case "chart":
+      nodeMap.set("chartKind", normalized.chartKind);
+      ensureKeyedYMapArray(
+        nodeMap,
+        "series",
+        normalized.series as unknown as Record<string, unknown>[]
+      );
+      setScalarOrDelete(nodeMap, "unit", normalized.unit);
+      setScalarOrDelete(nodeMap, "targetValue", normalized.targetValue);
+      setScalarOrDelete(nodeMap, "subtitle", normalized.subtitle);
+      break;
+    case "mindmap":
+      nodeMap.set("layout", normalized.layout);
+      ensureKeyedYMapArray(
+        nodeMap,
+        "branches",
+        normalized.branches as unknown as Record<string, unknown>[]
+      );
+      break;
+    case "decision":
+      nodeMap.set("status", normalized.status);
+      nodeMap.set("owner", normalized.owner);
+      nodeMap.set("summary", normalized.summary);
+      ensureKeyedYMapArray(
+        nodeMap,
+        "options",
+        normalized.options as unknown as Record<string, unknown>[]
+      );
+      setScalarOrDelete(nodeMap, "chosenOptionId", normalized.chosenOptionId);
+      setScalarOrDelete(nodeMap, "stamp", normalized.stamp);
       break;
   }
 }
@@ -505,6 +582,49 @@ function yMapToNode(raw: unknown): CanvasNode | undefined {
     case "frame":
       base.order = typeof raw.get("order") === "number" ? raw.get("order") : 0;
       base.aspectRatio = raw.get("aspectRatio") ?? "16:9";
+      break;
+    case "image":
+      base.src = typeof raw.get("src") === "string" ? raw.get("src") : "";
+      if (typeof raw.get("blobHash") === "string") base.blobHash = raw.get("blobHash");
+      if (typeof raw.get("fileName") === "string") base.fileName = raw.get("fileName");
+      if (typeof raw.get("caption") === "string") base.caption = raw.get("caption");
+      if (typeof raw.get("naturalWidth") === "number") base.naturalWidth = raw.get("naturalWidth");
+      if (typeof raw.get("naturalHeight") === "number") base.naturalHeight = raw.get("naturalHeight");
+      base.markers = readArrayField<ImageCommentMarker>(raw.get("markers"));
+      break;
+    case "gantt":
+      base.tasks = readArrayField<GanttTaskItem>(raw.get("tasks"));
+      base.zoomScale = raw.get("zoomScale") ?? "week";
+      if (typeof raw.get("showDependencies") === "boolean") {
+        base.showDependencies = raw.get("showDependencies");
+      }
+      break;
+    case "table":
+      base.columns = readArrayField<TableColumn>(raw.get("columns"));
+      base.rows = readArrayField<TableRow>(raw.get("rows"));
+      break;
+    case "chart":
+      base.chartKind = raw.get("chartKind") ?? "bar";
+      base.series = readArrayField<ChartSeriesPoint>(raw.get("series"));
+      if (typeof raw.get("unit") === "string") base.unit = raw.get("unit");
+      if (typeof raw.get("targetValue") === "number") base.targetValue = raw.get("targetValue");
+      if (typeof raw.get("subtitle") === "string") base.subtitle = raw.get("subtitle");
+      break;
+    case "mindmap":
+      base.layout = raw.get("layout") ?? "radial";
+      base.branches = readArrayField<MindMapBranch>(raw.get("branches"));
+      break;
+    case "decision":
+      base.status = raw.get("status") ?? "draft";
+      base.owner = typeof raw.get("owner") === "string" ? raw.get("owner") : "";
+      base.summary = typeof raw.get("summary") === "string" ? raw.get("summary") : "";
+      base.options = readArrayField<DecisionOption>(raw.get("options"));
+      if (typeof raw.get("chosenOptionId") === "string") {
+        base.chosenOptionId = raw.get("chosenOptionId");
+      }
+      if (raw.get("stamp") && typeof raw.get("stamp") === "object") {
+        base.stamp = yMapToPlainObject(raw.get("stamp"));
+      }
       break;
     default:
       return undefined;
@@ -622,6 +742,7 @@ export class VeloCanvasDoc {
   public readonly edgesMap: Y.Map<CanvasEdge>;
   public readonly strokesMap: Y.Map<CanvasStroke>;
   public readonly cueRulesArray: Y.Array<Y.Map<unknown>>;
+  public readonly variablesMap: Y.Map<BoardVariable>;
   public readonly undoManager: Y.UndoManager;
 
   private listeners = new Set<ChangeListener>();
@@ -634,11 +755,13 @@ export class VeloCanvasDoc {
   private pendingEdgesChanged = false;
   private pendingStrokesChanged = false;
   private pendingCueRulesChanged = false;
+  private pendingVariablesChanged = false;
 
   private readonly onNodesDeep: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
   private readonly onEdgesDeep: () => void;
   private readonly onStrokesDeep: () => void;
   private readonly onCueRulesDeep: () => void;
+  private readonly onVariablesDeep: () => void;
   private readonly onAfterTransaction: (tr: Y.Transaction) => void;
 
   constructor(roomId: string, existingDoc?: Y.Doc) {
@@ -649,6 +772,7 @@ export class VeloCanvasDoc {
     this.edgesMap = this.doc.getMap<CanvasEdge>("edges");
     this.strokesMap = this.doc.getMap<CanvasStroke>("strokes");
     this.cueRulesArray = this.doc.getArray<Y.Map<unknown>>("cueRules");
+    this.variablesMap = this.doc.getMap<BoardVariable>("variables");
 
     if (!this.metaMap.has("schemaVersion") && !isV1FlatDoc(this.doc)) {
       this.doc.transact(() => {
@@ -657,7 +781,7 @@ export class VeloCanvasDoc {
     }
 
     this.undoManager = new Y.UndoManager(
-      [this.nodesMap, this.edgesMap, this.strokesMap, this.cueRulesArray],
+      [this.nodesMap, this.edgesMap, this.strokesMap, this.cueRulesArray, this.variablesMap],
       {
         captureTimeout: 400,
         trackedOrigins: new Set(["local", "restore"]),
@@ -705,6 +829,10 @@ export class VeloCanvasDoc {
       this.pendingCueRulesChanged = true;
     };
 
+    this.onVariablesDeep = () => {
+      this.pendingVariablesChanged = true;
+    };
+
     this.onAfterTransaction = (tr: Y.Transaction) => {
       const hasChanges =
         this.pendingUpserted.size > 0 ||
@@ -712,7 +840,8 @@ export class VeloCanvasDoc {
         this.pendingGeometry.size > 0 ||
         this.pendingEdgesChanged ||
         this.pendingStrokesChanged ||
-        this.pendingCueRulesChanged;
+        this.pendingCueRulesChanged ||
+        this.pendingVariablesChanged;
 
       if (!hasChanges) return;
 
@@ -723,6 +852,7 @@ export class VeloCanvasDoc {
         edgesChanged: this.pendingEdgesChanged,
         strokesChanged: this.pendingStrokesChanged,
         cueRulesChanged: this.pendingCueRulesChanged,
+        variablesChanged: this.pendingVariablesChanged,
         origin: tr.origin,
       };
 
@@ -733,6 +863,7 @@ export class VeloCanvasDoc {
       this.pendingEdgesChanged = false;
       this.pendingStrokesChanged = false;
       this.pendingCueRulesChanged = false;
+      this.pendingVariablesChanged = false;
 
       if (this.deltaListeners.size > 0) {
         for (const listener of this.deltaListeners) {
@@ -760,6 +891,7 @@ export class VeloCanvasDoc {
     this.edgesMap.observeDeep(this.onEdgesDeep);
     this.strokesMap.observeDeep(this.onStrokesDeep);
     this.cueRulesArray.observeDeep(this.onCueRulesDeep);
+    this.variablesMap.observeDeep(this.onVariablesDeep);
     this.doc.on("afterTransaction", this.onAfterTransaction);
   }
 
@@ -803,7 +935,35 @@ export class VeloCanvasDoc {
     this.strokesMap.forEach((s) => strokes.push(cloneValue(s)));
     strokes.sort((a, b) => a.zIndex - b.zIndex || a.createdAt - b.createdAt);
 
-    return { roomId: this.roomId, nodes, edges, strokes };
+    const variables = this.getVariables();
+
+    return { roomId: this.roomId, nodes, edges, strokes, variables };
+  }
+
+  public getVariables(): Record<string, BoardVariable> {
+    const variables: Record<string, BoardVariable> = {};
+    this.variablesMap.forEach((value, key) => {
+      if (value && typeof value === "object") {
+        variables[key] = cloneValue(value);
+      }
+    });
+    return variables;
+  }
+
+  public setVariable(variable: BoardVariable, origin: string = "local"): void {
+    const name = typeof variable.name === "string" ? variable.name.trim() : "";
+    if (!name) return;
+    this.doc.transact(() => {
+      this.variablesMap.set(name, cloneValue({ ...variable, name }));
+    }, origin);
+  }
+
+  public deleteVariable(name: string, origin: string = "local"): void {
+    const key = name.trim();
+    if (!key) return;
+    this.doc.transact(() => {
+      this.variablesMap.delete(key);
+    }, origin);
   }
 
   public mutateNodeText(
@@ -825,6 +985,7 @@ export class VeloCanvasDoc {
     patch: Record<string, unknown>,
     updatedAt: number
   ): void {
+    const nodeType = nodeMap.get("type") as NodeType;
     for (const [key, value] of Object.entries(patch)) {
       if (key === "id" || key === "type") continue;
       if (key === "comments") {
@@ -835,48 +996,34 @@ export class VeloCanvasDoc {
         ensureYText(nodeMap, key as NodeTextField, value);
         continue;
       }
-      if (key === "items" && Array.isArray(value)) {
-        const existing = nodeMap.get("items");
-        if (existing instanceof Y.Array) {
-          syncKeyedYMapArray(
-            existing as Y.Array<Y.Map<unknown>>,
-            value as Record<string, unknown>[]
-          );
-        } else {
-          const arr = new Y.Array<Y.Map<unknown>>();
-          if (value.length > 0) {
-            arr.push(value.map((item) => recordToYMap(item as Record<string, unknown>)));
-          }
-          nodeMap.set("items", arr);
-        }
-        continue;
-      }
-      if (key === "bookmarks" && Array.isArray(value)) {
-        const existing = nodeMap.get("bookmarks");
-        if (existing instanceof Y.Array) {
-          syncKeyedYMapArray(
-            existing as Y.Array<Y.Map<unknown>>,
-            value as Record<string, unknown>[]
-          );
-        } else {
-          const arr = new Y.Array<Y.Map<unknown>>();
-          if (value.length > 0) {
-            arr.push(value.map((bm) => recordToYMap(bm as Record<string, unknown>)));
-          }
-          nodeMap.set("bookmarks", arr);
-        }
+      if (
+        (key === "items" ||
+          key === "bookmarks" ||
+          key === "markers" ||
+          key === "tasks" ||
+          key === "rows" ||
+          key === "series" ||
+          key === "branches" ||
+          key === "options") &&
+        Array.isArray(value)
+      ) {
+        ensureKeyedYMapArray(nodeMap, key, value as Record<string, unknown>[]);
         continue;
       }
       if (key === "columns" && Array.isArray(value)) {
-        const existing = nodeMap.get("columns");
-        if (existing instanceof Y.Array) {
-          syncKanbanColumnsArray(existing as Y.Array<Y.Map<unknown>>, value as KanbanColumn[]);
+        if (nodeType === "table") {
+          ensureKeyedYMapArray(nodeMap, "columns", value as Record<string, unknown>[]);
         } else {
-          const arr = new Y.Array<Y.Map<unknown>>();
-          if (value.length > 0) {
-            arr.push((value as KanbanColumn[]).map((col) => columnToYMap(col)));
+          const existing = nodeMap.get("columns");
+          if (existing instanceof Y.Array) {
+            syncKanbanColumnsArray(existing as Y.Array<Y.Map<unknown>>, value as KanbanColumn[]);
+          } else {
+            const arr = new Y.Array<Y.Map<unknown>>();
+            if (value.length > 0) {
+              arr.push((value as KanbanColumn[]).map((col) => columnToYMap(col)));
+            }
+            nodeMap.set("columns", arr);
           }
-          nodeMap.set("columns", arr);
         }
         continue;
       }
@@ -978,6 +1125,19 @@ export class VeloCanvasDoc {
     }, origin);
   }
 
+  public patchEdge(id: string, patch: Partial<CanvasEdge>, origin: string = "local"): void {
+    const existing = this.edgesMap.get(id);
+    if (!existing) return;
+    const next: CanvasEdge = {
+      ...cloneValue(existing),
+      ...cloneValue(patch),
+      id: existing.id,
+    };
+    this.doc.transact(() => {
+      this.edgesMap.set(id, next);
+    }, origin);
+  }
+
   public deleteEdge(id: string, origin: string = "local"): void {
     this.doc.transact(() => {
       this.edgesMap.delete(id);
@@ -1075,6 +1235,7 @@ export class VeloCanvasDoc {
       const srcEdges = tempDoc.getMap<CanvasEdge>("edges");
       const srcStrokes = tempDoc.getMap<CanvasStroke>("strokes");
       const srcCueRules = tempDoc.getArray<unknown>("cueRules");
+      const srcVariables = tempDoc.getMap<BoardVariable>("variables");
 
       const nextNodes: Array<[string, CanvasNode]> = [];
       srcNodes.forEach((raw, key) => {
@@ -1098,6 +1259,13 @@ export class VeloCanvasDoc {
         if (rule) nextRules.push(rule);
       }
 
+      const nextVariables: Array<[string, BoardVariable]> = [];
+      srcVariables.forEach((variable, key) => {
+        if (variable && typeof variable === "object") {
+          nextVariables.push([key, cloneValue(variable)]);
+        }
+      });
+
       // Isolate restore as its own discrete UndoManager entry
       this.undoManager.stopCapturing();
 
@@ -1114,6 +1282,9 @@ export class VeloCanvasDoc {
         if (this.cueRulesArray.length > 0) {
           this.cueRulesArray.delete(0, this.cueRulesArray.length);
         }
+        for (const key of Array.from(this.variablesMap.keys())) {
+          this.variablesMap.delete(key);
+        }
 
         for (const [key, node] of nextNodes) {
           const nodeMap = new Y.Map<unknown>();
@@ -1128,6 +1299,9 @@ export class VeloCanvasDoc {
         }
         if (nextRules.length > 0) {
           this.cueRulesArray.push(nextRules.map((rule) => cueRuleToYMap(rule)));
+        }
+        for (const [key, variable] of nextVariables) {
+          this.variablesMap.set(key, variable);
         }
         this.metaMap.set("schemaVersion", CRDT_SCHEMA_VERSION);
       }, origin);
@@ -1164,6 +1338,7 @@ export class VeloCanvasDoc {
     this.edgesMap.unobserveDeep(this.onEdgesDeep);
     this.strokesMap.unobserveDeep(this.onStrokesDeep);
     this.cueRulesArray.unobserveDeep(this.onCueRulesDeep);
+    this.variablesMap.unobserveDeep(this.onVariablesDeep);
     this.doc.off("afterTransaction", this.onAfterTransaction);
     this.undoManager.destroy();
     this.doc.destroy();

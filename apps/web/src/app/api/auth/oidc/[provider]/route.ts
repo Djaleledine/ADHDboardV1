@@ -5,6 +5,7 @@ import {
 } from "@/lib/auth/oidc";
 import { sanitizeRelativeRedirect } from "@/lib/auth/magic-link";
 import { isRequestSecure, OIDC_COOKIE_NAME } from "@/lib/auth/session";
+import { encryptSecret } from "@/lib/security/crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,21 +46,34 @@ export async function GET(
     );
   }
 
-  const txPayload = Buffer.from(
-    JSON.stringify({
-      provider,
-      state: pkce.state,
-      codeVerifier: pkce.codeVerifier,
-      nonce: pkce.nonce,
-      redirectTo,
-      redirectUri,
-      iat: Math.floor(Date.now() / 1000),
-    }),
-    "utf8"
-  ).toString("base64url");
+  let sealedPayload: string;
+  try {
+    sealedPayload = encryptSecret(
+      JSON.stringify({
+        provider,
+        state: pkce.state,
+        codeVerifier: pkce.codeVerifier,
+        nonce: pkce.nonce,
+        redirectTo,
+        redirectUri,
+        iat: Math.floor(Date.now() / 1000),
+      })
+    ).toString("base64url");
+  } catch (err) {
+    return Response.json(
+      {
+        error: "oidc_encryption_unconfigured",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Server encryption key is required for OIDC state protection",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   const cookieParts = [
-    `${OIDC_COOKIE_NAME}=${encodeURIComponent(txPayload)}`,
+    `${OIDC_COOKIE_NAME}=${encodeURIComponent(sealedPayload)}`,
     "Path=/api/auth/oidc",
     "HttpOnly",
     "SameSite=Lax",
