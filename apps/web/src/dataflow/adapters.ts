@@ -713,8 +713,9 @@ export function getNodePrimaryNumericValue(node: CanvasNode): number | null {
       if (node.appKind === "calculator") return extractFirstNumber(st.result ?? 0);
       if (node.appKind === "slider") {
         const params = Array.isArray(st.params) ? (st.params as SliderParam[]) : [];
-        if (params.length > 0 && typeof params[0]?.value === "number") {
-          return params[0].value;
+        const firstParam = params[0];
+        if (firstParam && typeof firstParam.value === "number") {
+          return firstParam.value;
         }
         return extractFirstNumber(st.value ?? 0);
       }
@@ -1105,6 +1106,7 @@ const NUMERIC_VARIABLE_TARGETS: ReadonlySet<NodeType> = new Set([
   "markdown",
   "sticky",
   "code",
+  "decision",
 ]);
 
 /**
@@ -1392,7 +1394,8 @@ function applyNumericToTarget(
   variableName: string | undefined,
   label: string,
   targetItemId?: string,
-  targetColumnId?: string
+  targetColumnId?: string,
+  variables: Record<string, BoardVariable> = {}
 ): { targetPatch?: Partial<CanvasNode>; peerItemId?: string } {
   const formatted = formatNumberCompact(numericValue);
 
@@ -1404,7 +1407,18 @@ function applyNumericToTarget(
         return { targetPatch: { state: st } as Partial<MiniAppNodeData> };
       }
       if (targetNode.appKind === "calculator") {
-        if (variableName) {
+        const existingExpr = typeof st.expr === "string" ? st.expr.trim() : "";
+        if (existingExpr && variableName && new RegExp(`\\b${variableName}\\b`).test(existingExpr)) {
+          const mergedVars = {
+            ...variablesToNumericMap(variables),
+            [variableName]: numericValue,
+          };
+          const outcome = evaluateFormulaLocal(existingExpr, mergedVars);
+          st.result = outcome.formatted;
+          st.lastError = outcome.ok ? undefined : outcome.diagnostic;
+          return { targetPatch: { state: st } as Partial<MiniAppNodeData> };
+        }
+        if (variableName && !existingExpr) {
           st.expr = variableName;
         }
         st.result = formatted;
@@ -1551,6 +1565,22 @@ function applyNumericToTarget(
           ? `${line}\n${targetNode.code}`
           : line;
       return { targetPatch: { code: nextCode } as Partial<CodeCellNodeData> };
+    }
+
+    case "decision": {
+      const metricLabel = label || variableName || "Metric";
+      const token = variableName ? `{{${variableName}}}` : formatted;
+      const suffix = /%|progress|readiness/i.test(metricLabel) && !token.endsWith("%") ? "%" : "";
+      const metricLine = `${metricLabel}: ${token}${suffix}`;
+      const escapedLabel = metricLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const linePattern = new RegExp(`^${escapedLabel}:.*$`, "m");
+      const baseSummary = targetNode.summary ?? "";
+      const nextSummary = linePattern.test(baseSummary)
+        ? baseSummary.replace(linePattern, metricLine)
+        : baseSummary.trim()
+          ? `${baseSummary.trimEnd()}\n${metricLine}`
+          : metricLine;
+      return { targetPatch: { summary: nextSummary } as Partial<DecisionNodeData> };
     }
 
     default:
@@ -2080,7 +2110,8 @@ export function applyTransferBetweenNodes(
       cleanVarName,
       selection.label,
       targetItemId,
-      targetColumnId
+      targetColumnId,
+      variables
     );
     const result: NodeTransferApplyResult = {
       targetPatch: applied.targetPatch,

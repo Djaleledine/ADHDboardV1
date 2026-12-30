@@ -94,13 +94,17 @@ function hasAnyIdentifier(expr: string, names: ReadonlySet<string>): boolean {
 function recomputeVariableDrivenNodes(
   doc: VeloCanvasDoc,
   nodes: CanvasNode[],
-  variables: Record<string, BoardVariable>
+  variables: Record<string, BoardVariable>,
+  edges: CanvasEdge[] = []
 ): number {
   const numVars = variablesToNumericMap(variables);
   const varNameSet = new Set(Object.keys(numVars));
   if (varNameSet.size === 0) return 0;
 
   let updated = 0;
+
+  // Pass 1: Re-evaluate calculator & table formula nodes first so any derived variables
+  // (e.g. ROI Calculator -> roi_total -> KPI Chart) cascade in a single pass.
   for (const node of nodes) {
     if (node.locked) continue;
 
@@ -163,8 +167,39 @@ function recomputeVariableDrivenNodes(
         );
         updated += 1;
       }
+      // Propagate derived calculator output to any outgoing named-variable bindings (e.g. roi_total)
+      if (outcome.ok && Number.isFinite(outcome.value) && edges.length > 0) {
+        for (const edge of edges) {
+          if (edge.fromNodeId !== node.id || !edge.bindings) continue;
+          for (const binding of edge.bindings) {
+            if (binding.paused || !binding.variableName) continue;
+            const outVarName = sanitizeVariableName(binding.variableName);
+            if (numVars[outVarName] !== outcome.value) {
+              numVars[outVarName] = outcome.value;
+              varNameSet.add(outVarName);
+              const existingOut = variables[outVarName];
+              doc.setVariable(
+                {
+                  name: outVarName,
+                  value: outcome.value,
+                  unit: existingOut?.unit,
+                  sourceNodeId: node.id,
+                  sourceSelector: binding.sourceSelector,
+                  updatedAt: Date.now(),
+                },
+                "dataflow"
+              );
+            }
+          }
+        }
+      }
       continue;
     }
+  }
+
+  // Pass 2: Sync chart series points and slider params to updated variables
+  for (const node of nodes) {
+    if (node.locked) continue;
 
     // 3. Chart series points bound to variableName
     if (node.type === "chart") {
@@ -406,7 +441,12 @@ export function useAutoDataFlow(
         // 3. Re-evaluate table formulas, variable-referencing calculators, charts, and sliders
         const latestSnap = doc.getSnapshot();
         const latestVars = latestSnap.variables ?? doc.getVariables();
-        updatedCount += recomputeVariableDrivenNodes(doc, latestSnap.nodes, latestVars);
+        updatedCount += recomputeVariableDrivenNodes(
+          doc,
+          latestSnap.nodes,
+          latestVars,
+          latestSnap.edges
+        );
 
         publishErrors(latestSnap.edges);
         return updatedCount;
@@ -527,7 +567,12 @@ export function useAutoDataFlow(
 
       // Immediately recompute variable-driven formula cards after transfer
       const refreshed = doc.getSnapshot();
-      recomputeVariableDrivenNodes(doc, refreshed.nodes, refreshed.variables ?? doc.getVariables());
+      recomputeVariableDrivenNodes(
+        doc,
+        refreshed.nodes,
+        refreshed.variables ?? doc.getVariables(),
+        refreshed.edges
+      );
       publishErrors(doc.getSnapshot().edges);
 
       return { appliedCount, createdBindings, errors };
@@ -583,8 +628,13 @@ export function useAutoDataFlow(
                 st.count = value;
                 doc.patchNode(peer.id, { state: st }, "dataflow");
               } else if (peer.appKind === "calculator") {
-                st.result = formatted;
-                doc.patchNode(peer.id, { state: st }, "dataflow");
+                // Only overwrite bare calculator result when it has no formula referencing variables;
+                // formula calculators are recomputed cleanly by recomputeVariableDrivenNodes below.
+                const hasFormula = typeof st.expr === "string" && st.expr.trim().length > 0;
+                if (!hasFormula) {
+                  st.result = formatted;
+                  doc.patchNode(peer.id, { state: st }, "dataflow");
+                }
               } else if (peer.appKind === "slider" && Array.isArray(st.params)) {
                 st.params = (st.params as SliderParam[]).map((p) =>
                   p.name === cleanName
@@ -603,7 +653,8 @@ export function useAutoDataFlow(
         }
       }
 
-      recomputeVariableDrivenNodes(doc, snap.nodes, nextVars);
+      const freshSnap = doc.getSnapshot();
+      recomputeVariableDrivenNodes(doc, freshSnap.nodes, nextVars, freshSnap.edges);
     },
     [doc, enabled]
   );

@@ -1,7 +1,14 @@
 "use client";
 
 import React from "react";
-import type { ArrowHeadStyle, CanvasEdge, CanvasNode, EdgeAnimationStyle } from "@velocanvas/sync";
+import type {
+  ArrowHeadStyle,
+  CanvasEdge,
+  CanvasNode,
+  ChartKind,
+  DecisionStatus,
+  EdgeAnimationStyle,
+} from "@velocanvas/sync";
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -19,7 +26,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import type { AlignMode, DistributeAxis } from "../canvas/organize";
+import { NODE_TYPE_LABELS, type AlignMode, type DistributeAxis } from "../canvas/organize";
 
 export interface InspectorProps {
   selectedNodes: CanvasNode[];
@@ -277,6 +284,15 @@ export function Inspector({
             ))}
           </div>
         </div>
+
+        {(selectedEdge.bindings?.length ?? 0) > 0 && (
+          <div className="pt-2 border-t border-[var(--vc-border)] flex items-center justify-between text-[11px]">
+            <span className="os-text-muted">Live bindings</span>
+            <span className="font-mono font-semibold text-[var(--vc-accent)]">
+              {selectedEdge.bindings!.length} active
+            </span>
+          </div>
+        )}
       </aside>
     );
   }
@@ -296,7 +312,7 @@ export function Inspector({
         <span className="inline-flex items-center gap-2 text-xs font-semibold os-text-primary">
           <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
           {selectedNodes.length === 1
-            ? `${primary.type.toUpperCase()} Inspector`
+            ? `${NODE_TYPE_LABELS[primary.type] ?? primary.type.toUpperCase()} Inspector`
             : `${selectedNodes.length} Selected`}
         </span>
         {!readOnly && (
@@ -526,6 +542,134 @@ export function Inspector({
                   />
                 ))}
               </div>
+            </div>
+          )}
+
+          {primary.type === "gantt" && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold uppercase tracking-wider os-text-muted">
+                Timeline Scale
+              </label>
+              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Gantt zoom scale">
+                {(["day", "week", "month"] as const).map((scale) => (
+                  <button
+                    key={scale}
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={primary.zoomScale === scale}
+                    onClick={() => onPatchNode(primary.id, { zoomScale: scale })}
+                    className={`py-1 rounded-lg text-[10px] font-semibold capitalize border disabled:opacity-50 ${
+                      primary.zoomScale === scale
+                        ? "bg-sky-500/20 border-[var(--vc-accent)] text-[var(--vc-accent)]"
+                        : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
+                    }`}
+                  >
+                    {scale}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] os-text-muted">
+                {primary.tasks.length} task{primary.tasks.length === 1 ? "" : "s"}
+              </p>
+            </div>
+          )}
+
+          {primary.type === "chart" && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold uppercase tracking-wider os-text-muted">
+                Chart Kind
+              </label>
+              <div className="grid grid-cols-5 gap-1" role="group" aria-label="Chart kind">
+                {(["bar", "line", "donut", "kpi", "progress"] as ChartKind[]).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={primary.chartKind === kind}
+                    onClick={() => onPatchNode(primary.id, { chartKind: kind })}
+                    className={`py-1 rounded-lg text-[10px] font-semibold uppercase border disabled:opacity-50 ${
+                      primary.chartKind === kind
+                        ? "bg-violet-500/20 border-violet-400 text-violet-400"
+                        : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
+                    }`}
+                  >
+                    {kind === "progress" ? "Prog" : kind}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {primary.type === "mindmap" && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold uppercase tracking-wider os-text-muted">
+                Mind-Map Layout
+              </label>
+              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Mind-map layout">
+                {(["right", "radial", "outline"] as const).map((layout) => (
+                  <button
+                    key={layout}
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={primary.layout === layout}
+                    onClick={() => onPatchNode(primary.id, { layout })}
+                    className={`py-1 rounded-lg text-[10px] font-semibold capitalize border disabled:opacity-50 ${
+                      primary.layout === layout
+                        ? "bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-400"
+                        : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
+                    }`}
+                  >
+                    {layout}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] os-text-muted">
+                {primary.branches.length} branch{primary.branches.length === 1 ? "" : "es"}
+              </p>
+            </div>
+          )}
+
+          {primary.type === "decision" && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold uppercase tracking-wider os-text-muted">
+                Decision Status
+              </label>
+              <div className="grid grid-cols-2 gap-1" role="group" aria-label="Decision status">
+                {(["draft", "review", "approved", "rejected"] as DecisionStatus[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={primary.status === st}
+                    onClick={() => onPatchNode(primary.id, { status: st })}
+                    className={`py-1 rounded-lg text-[10px] font-semibold capitalize border disabled:opacity-50 ${
+                      primary.status === st
+                        ? "bg-teal-500/20 border-teal-400 text-teal-400"
+                        : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {primary.type === "table" && (
+            <div className="text-[11px] os-text-muted flex items-center justify-between">
+              <span>Table schema</span>
+              <span className="font-mono os-text-primary">
+                {primary.columns.length} cols · {primary.rows.length} rows
+              </span>
+            </div>
+          )}
+
+          {primary.type === "miniapp" && primary.appKind === "slider" && (
+            <div className="text-[11px] os-text-muted flex items-center justify-between">
+              <span>Slider parameters</span>
+              <span className="font-mono os-text-primary">
+                {Array.isArray(primary.state?.params) ? primary.state.params.length : 3} active
+              </span>
             </div>
           )}
 

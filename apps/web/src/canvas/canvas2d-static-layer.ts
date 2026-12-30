@@ -16,6 +16,8 @@ export interface StaticNodeStyle {
   color?: string;
   selected?: boolean;
   dimmed?: boolean;
+  /** Optional summary hint shown as a compact pill on LOD cards (e.g. "65%", "4 rows", "APPROVED"). */
+  badge?: string;
 }
 
 export interface Canvas2dStaticLayerOptions {
@@ -40,6 +42,49 @@ export interface StaticLayerRenderStats {
   skippedActiveCount: number;
   culledCount: number;
 }
+
+interface NodeTypeVisual {
+  accent: string;
+  label: string;
+  darkBg: string;
+  lightBg: string;
+}
+
+const NODE_TYPE_VISUALS: Readonly<Record<string, NodeTypeVisual>> = {
+  sticky: { accent: "#facc15", label: "STICKY", darkBg: "#fef08a", lightBg: "#fef08a" },
+  markdown: { accent: "#60a5fa", label: "DOC", darkBg: "#0f172a", lightBg: "#ffffff" },
+  checklist: { accent: "#34d399", label: "TASKS", darkBg: "#0f172a", lightBg: "#ffffff" },
+  miniapp: { accent: "#a78bfa", label: "APP", darkBg: "#111827", lightBg: "#ffffff" },
+  pdf: { accent: "#f87171", label: "PDF", darkBg: "#111827", lightBg: "#ffffff" },
+  video: { accent: "#fb7185", label: "VIDEO", darkBg: "#111827", lightBg: "#ffffff" },
+  image: { accent: "#fb923c", label: "IMAGE", darkBg: "#111827", lightBg: "#ffffff" },
+  code: { accent: "#22c55e", label: "CODE", darkBg: "#0b1120", lightBg: "#f8fafc" },
+  kanban: { accent: "#06b6d4", label: "KANBAN", darkBg: "#0f172a", lightBg: "#ffffff" },
+  frame: { accent: "#94a3b8", label: "FRAME", darkBg: "#0f172a", lightBg: "#e2e8f0" },
+  gantt: { accent: "#38bdf8", label: "GANTT", darkBg: "#0f172a", lightBg: "#f8fafc" },
+  table: { accent: "#10b981", label: "TABLE", darkBg: "#0f172a", lightBg: "#ffffff" },
+  chart: { accent: "#8b5cf6", label: "CHART", darkBg: "#0f172a", lightBg: "#f8fafc" },
+  mindmap: { accent: "#ec4899", label: "MIND-MAP", darkBg: "#0f172a", lightBg: "#fdf2f8" },
+  decision: { accent: "#f59e0b", label: "DECISION", darkBg: "#0f172a", lightBg: "#fffbeb" },
+};
+
+const TYPE_CODE_TO_NAME: Readonly<Record<number, string>> = {
+  0: "sticky",
+  1: "sticky",
+  2: "markdown",
+  3: "checklist",
+  4: "miniapp",
+  5: "pdf",
+  6: "video",
+  7: "code",
+  8: "kanban",
+  9: "frame",
+  10: "gantt",
+  11: "table",
+  12: "chart",
+  13: "mindmap",
+  14: "decision",
+};
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -67,6 +112,115 @@ function isLightHex(hex: string): boolean {
   const b = parseInt(clean.slice(4, 6), 16);
   if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return false;
   return (r * 299 + g * 587 + b * 114) / 1000 > 155;
+}
+
+function drawStaticTypePreview(
+  ctx: CanvasRenderingContext2D,
+  nodeType: string,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  zoom: number,
+  accent: string,
+  lightFill: boolean
+): void {
+  const pad = 10 * zoom;
+  const innerX = sx + pad;
+  const innerY = sy + Math.min(sh * 0.42, 38 * zoom);
+  const innerW = sw - pad * 2;
+  const innerH = sy + sh - innerY - pad;
+  if (innerW < 24 || innerH < 14) return;
+
+  const trackColor = lightFill ? "rgba(15,23,42,0.1)" : "rgba(148,163,184,0.2)";
+
+  if (nodeType === "gantt") {
+    const barCount = Math.min(4, Math.max(2, Math.floor(innerH / (14 * zoom))));
+    const rowH = Math.min(10 * zoom, (innerH - (barCount - 1) * 4 * zoom) / barCount);
+    const spans = [
+      [0.05, 0.48],
+      [0.24, 0.46],
+      [0.42, 0.5],
+      [0.12, 0.35],
+    ];
+    for (let b = 0; b < barCount; b++) {
+      const y = innerY + b * (rowH + 4 * zoom);
+      const [startPct, widthPct] = spans[b % spans.length]!;
+      drawRoundedRect(ctx, innerX, y, innerW, rowH, Math.max(1.5, 3 * zoom));
+      ctx.fillStyle = trackColor;
+      ctx.fill();
+      drawRoundedRect(ctx, innerX + innerW * startPct, y, innerW * widthPct, rowH, Math.max(1.5, 3 * zoom));
+      ctx.fillStyle = b === 0 ? accent : b === 1 ? "#34d399" : "#a78bfa";
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (nodeType === "table") {
+    const rows = 3;
+    const cols = 3;
+    const cellGap = 3 * zoom;
+    const cw = (innerW - cellGap * (cols - 1)) / cols;
+    const ch = Math.min(12 * zoom, (innerH - cellGap * (rows - 1)) / rows);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        drawRoundedRect(ctx, innerX + c * (cw + cellGap), innerY + r * (ch + cellGap), cw, ch, Math.max(1, 2 * zoom));
+        ctx.fillStyle = r === 0 ? accent : trackColor;
+        ctx.globalAlpha = r === 0 ? 0.55 : 1;
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  if (nodeType === "chart") {
+    const heights = [0.35, 0.62, 0.48, 0.88, 0.72];
+    const gap = 4 * zoom;
+    const bw = (innerW - gap * (heights.length - 1)) / heights.length;
+    const maxH = Math.min(innerH, 52 * zoom);
+    for (let i = 0; i < heights.length; i++) {
+      const bh = Math.max(4 * zoom, maxH * heights[i]!);
+      drawRoundedRect(ctx, innerX + i * (bw + gap), innerY + maxH - bh, bw, bh, Math.max(1, 2 * zoom));
+      ctx.fillStyle = i === 3 ? accent : lightFill ? "rgba(139,92,246,0.45)" : "rgba(167,139,250,0.65)";
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (nodeType === "mindmap") {
+    const rootW = Math.min(innerW * 0.36, 48 * zoom);
+    const rootH = Math.min(innerH * 0.45, 16 * zoom);
+    const rootY = innerY + (innerH - rootH) * 0.5;
+    drawRoundedRect(ctx, innerX, rootY, rootW, rootH, rootH * 0.5);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    const bx = innerX + rootW + Math.min(12 * zoom, innerW * 0.12);
+    const bw = Math.max(12, innerX + innerW - bx);
+    const bh = Math.max(5 * zoom, Math.min(10 * zoom, innerH * 0.24));
+    for (let i = 0; i < 3; i++) {
+      const by = innerY + i * ((innerH - bh) / 2);
+      drawRoundedRect(ctx, bx, by, bw, bh, bh * 0.5);
+      ctx.fillStyle = trackColor;
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (nodeType === "decision") {
+    const pillW = Math.min(innerW * 0.5, 62 * zoom);
+    const pillH = Math.min(14 * zoom, innerH * 0.4);
+    drawRoundedRect(ctx, innerX, innerY, pillW, pillH, pillH * 0.5);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    const rowY = innerY + pillH + 6 * zoom;
+    const rowH = Math.max(4 * zoom, Math.min(8 * zoom, innerH * 0.22));
+    if (rowY + rowH <= innerY + innerH) {
+      drawRoundedRect(ctx, innerX, rowY, innerW * 0.82, rowH, Math.max(1, 2 * zoom));
+      ctx.fillStyle = trackColor;
+      ctx.fill();
+    }
+  }
 }
 
 /**
@@ -130,7 +284,9 @@ export function renderStaticNodesCanvas2d(
     const meta = nodeId ? nodeMetaById?.get(nodeId) : undefined;
     const isSelected = meta?.selected ?? (flags & 1) !== 0;
     const isDimmed = meta?.dimmed ?? (flags & 2) !== 0;
-    const isFrame = meta?.type === "frame" || typeCode === 8;
+    const resolvedType = meta?.type || TYPE_CODE_TO_NAME[typeCode] || "sticky";
+    const visual = NODE_TYPE_VISUALS[resolvedType] ?? NODE_TYPE_VISUALS.sticky!;
+    const isFrame = resolvedType === "frame" || typeCode === 9;
 
     const defaultBg = isFrame
       ? theme === "light"
@@ -138,11 +294,9 @@ export function renderStaticNodesCanvas2d(
         : "#0f172a"
       : colorInt > 0
         ? `#${Math.floor(colorInt).toString(16).padStart(6, "0").slice(-6)}`
-        : typeCode === 0
-          ? "#fef08a"
-          : theme === "light"
-            ? "#ffffff"
-            : "#1e293b";
+        : theme === "light"
+          ? visual.lightBg
+          : visual.darkBg;
 
     const fill = meta?.color && /^#[0-9a-f]{6}$/i.test(meta.color) ? meta.color : defaultBg;
     const lightFill = isLightHex(fill);
@@ -165,17 +319,23 @@ export function renderStaticNodesCanvas2d(
 
     ctx.shadowColor = "transparent";
     ctx.shadowBlur = 0;
-    ctx.lineWidth = isSelected ? 2.5 : isFrame ? 1.5 : 1;
+    ctx.lineWidth = isSelected ? 2.5 : isFrame ? 1.5 : 1.25;
     ctx.strokeStyle = isSelected
       ? "#38bdf8"
       : isFrame
         ? "rgba(148,163,184,0.4)"
-        : lightFill
-          ? "rgba(15,23,42,0.14)"
-          : "rgba(148,163,184,0.25)";
+        : resolvedType === "gantt" ||
+            resolvedType === "table" ||
+            resolvedType === "chart" ||
+            resolvedType === "mindmap" ||
+            resolvedType === "decision"
+          ? visual.accent
+          : lightFill
+            ? "rgba(15,23,42,0.14)"
+            : "rgba(148,163,184,0.25)";
     ctx.stroke();
 
-    // Render crisp title & first line only when legible (avoids subpixel blur overhead)
+    // Render crisp title & preview details only when legible (avoids subpixel blur overhead)
     if (!lowPower && safeZoom >= 0.4 && sw >= 64 && sh >= 36 && meta) {
       const pad = 10 * safeZoom;
       const titleSize = Math.max(9, Math.min(15, 13 * safeZoom));
@@ -187,12 +347,28 @@ export function renderStaticNodesCanvas2d(
           ? "#0f172a"
           : "#f1f5f9";
       ctx.font = `600 ${titleSize.toFixed(1)}px system-ui, -apple-system, sans-serif`;
-      const heading = (meta.title || meta.text?.split("\n")[0] || "").slice(0, 40);
+      const heading = (meta.title || meta.text?.split("\n")[0] || visual.label).slice(0, 40);
       if (heading) {
         ctx.fillText(heading, sx + pad, sy + pad + titleSize, Math.max(10, sw - pad * 2));
       }
 
-      if (!isFrame && sh >= 72 && meta.text && meta.text !== heading) {
+      if (
+        !isFrame &&
+        sh >= 68 &&
+        (resolvedType === "gantt" ||
+          resolvedType === "table" ||
+          resolvedType === "chart" ||
+          resolvedType === "mindmap" ||
+          resolvedType === "decision")
+      ) {
+        drawStaticTypePreview(ctx, resolvedType, sx, sy, sw, sh, safeZoom, visual.accent, lightFill);
+        if (meta.badge) {
+          const badgeSize = Math.max(8, Math.min(10, 9.5 * safeZoom));
+          ctx.font = `600 ${badgeSize.toFixed(1)}px system-ui, -apple-system, sans-serif`;
+          ctx.fillStyle = visual.accent;
+          ctx.fillText(meta.badge.slice(0, 18), sx + pad, sy + sh - pad * 0.65, Math.max(10, sw - pad * 2));
+        }
+      } else if (!isFrame && sh >= 72 && meta.text && meta.text !== heading) {
         const bodySize = Math.max(8, Math.min(13, 11.5 * safeZoom));
         ctx.font = `400 ${bodySize.toFixed(1)}px system-ui, -apple-system, sans-serif`;
         ctx.fillStyle = lightFill ? "rgba(15,23,42,0.78)" : "rgba(226,232,240,0.82)";

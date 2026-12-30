@@ -17,7 +17,20 @@ import type {
   NodeType,
   TaskPriority,
 } from "@velocanvas/sync";
-import { Cpu, FileUp, Gauge, Pause, Play, Presentation, RotateCcw, Timer, Users, Vote, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Cpu,
+  FileUp,
+  Gauge,
+  Pause,
+  Play,
+  Presentation,
+  RotateCcw,
+  Timer,
+  Users,
+  Vote,
+  X,
+} from "lucide-react";
 import {
   computeFitCamera,
   followPeerCameraLocal,
@@ -36,6 +49,7 @@ import {
   computeSnapGuides,
   computeWrapFrameBounds,
   distributeNodes,
+  getEdgeMidpoint,
   hitTestEdge,
   snapToGrid,
   type AlignMode,
@@ -93,6 +107,11 @@ import { QuestHudModal } from "../components/QuestHudModal";
 import { ShareDialog } from "../components/ShareDialog";
 import { SandboxBanner } from "../components/SandboxBanner";
 import { CallDock, CueStage, PrivateCuePopout } from "../components/meeting";
+import { TransferProvider } from "../components/dataflow/TransferContext";
+import { SendViaArrowPopover } from "../components/dataflow/SendViaArrowPopover";
+import { EdgeFlowInspector } from "../components/dataflow/EdgeFlowInspector";
+import { VariableDrawer } from "../components/dataflow/VariableDrawer";
+import { formatNumberCompact } from "../dataflow/errors";
 import { useCameraStore } from "../stores/useCameraStore";
 import { useSelectionStore } from "../stores/useSelectionStore";
 import { useModeStore } from "../stores/useModeStore";
@@ -374,13 +393,14 @@ export function CanvasViewport({
     },
   });
 
-  // 150ms debounced automatic Rust Data-Flow propagation with cycle guard
-  const { runNow: runAutoDataFlow } = useAutoDataFlow(
+  // 150ms debounced automatic Rust Data-Flow propagation with cycle guard & reactive arrow transfers
+  const dataFlow = useAutoDataFlow(
     crdtDoc.current,
     spatialWorker.current,
     ready && !readOnly,
     (cycleIds) => showToast(`Data-flow cycle detected (${cycleIds.length} nodes skipped)`, "info")
   );
+  const runAutoDataFlow = dataFlow.runNow;
 
   // Refs & UI modal state
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -439,6 +459,8 @@ export function CanvasViewport({
   const [boardAnalytics, setBoardAnalytics] = useState<BoardAnalytics | null>(null);
   const [boardTopo, setBoardTopo] = useState<BoardTopoResult | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [variableDrawerOpen, setVariableDrawerOpen] = useState(false);
+  const [edgeFlowOpenForId, setEdgeFlowOpenForId] = useState<string | null>(null);
   const [timeTravelOpen, setTimeTravelOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [checkpoints, setCheckpoints] = useState<CheckpointMeta[]>([]);
@@ -586,6 +608,20 @@ export function CanvasViewport({
     () => (selectedEdgeId ? snapshot.edges.find((e) => e.id === selectedEdgeId) ?? null : null),
     [selectedEdgeId, snapshot.edges]
   );
+
+  const boardVariables = useMemo(() => snapshot.variables ?? {}, [snapshot.variables]);
+  const variableCount = useMemo(() => Object.keys(boardVariables).length, [boardVariables]);
+
+  const boundEdges = useMemo(
+    () => snapshot.edges.filter((e) => e.bindings && e.bindings.length > 0),
+    [snapshot.edges]
+  );
+
+  const activeFlowEdge = useMemo(() => {
+    if (!selectedEdge) return null;
+    if ((selectedEdge.bindings?.length ?? 0) > 0) return selectedEdge;
+    return edgeFlowOpenForId === selectedEdge.id ? selectedEdge : null;
+  }, [selectedEdge, edgeFlowOpenForId]);
 
   const hasAnimatedEdges = useMemo(
     () =>
@@ -1551,6 +1587,11 @@ export function CanvasViewport({
       "code",
       "kanban",
       "frame",
+      "gantt",
+      "table",
+      "chart",
+      "mindmap",
+      "decision",
     ];
     if (creationTools.includes(activeTool as NodeType)) {
       if (readOnly) {
@@ -1859,19 +1900,67 @@ export function CanvasViewport({
         camera
       );
       const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
-      const { nodes, edges } = buildTemplatePayload(
+      const { nodes, edges, variables } = buildTemplatePayload(
         tplId,
-        center.x - 420,
-        center.y - 220,
+        center.x - 520,
+        center.y - 320,
         maxZ + 1,
         frames.length
       );
       upsertNodesBatch(nodes);
       for (const edge of edges) upsertEdge(edge);
+      if (variables && crdtDoc.current) {
+        for (const v of variables) crdtDoc.current.setVariable(v, "local");
+      }
       selectMultiple(nodes.map((n) => n.id));
       showToast(`Inserted template (${nodes.length} cards)`, "success");
     },
-    [readOnly, viewportSize, camera, snapshot.nodes, frames.length, upsertNodesBatch, upsertEdge, selectMultiple, showToast]
+    [
+      readOnly,
+      viewportSize,
+      camera,
+      snapshot.nodes,
+      frames.length,
+      upsertNodesBatch,
+      upsertEdge,
+      crdtDoc,
+      selectMultiple,
+      showToast,
+    ]
+  );
+
+  const handleDeleteVariable = useCallback(
+    (name: string) => {
+      if (readOnly) return;
+      crdtDoc.current?.deleteVariable(name, "local");
+    },
+    [readOnly, crdtDoc]
+  );
+
+  const handleRequestDrawArrow = useCallback(
+    (fromNodeId: string) => {
+      setActiveTool("arrow");
+      setArrowSourceNodeId(fromNodeId);
+      showToast("Click a target card to draw an arrow (Esc to cancel)", "accent");
+    },
+    [setActiveTool, showToast]
+  );
+
+  const handleCreateSuiteCard = useCallback(
+    (type: NodeType, miniAppKind?: MiniAppKind) => {
+      if (readOnly) return;
+      const center = screenToWorld(
+        { x: viewportSize.width * 0.5, y: viewportSize.height * 0.5 },
+        camera
+      );
+      const offset = (snapshot.nodes.length % 5) * 24;
+      const created = createNode(type, center.x - 200 + offset, center.y - 150 + offset, miniAppKind);
+      if (created) {
+        selectNode(created.id, false);
+        showToast(`Added ${created.title}`, "success");
+      }
+    },
+    [readOnly, viewportSize, camera, snapshot.nodes.length, createNode, selectNode, showToast]
   );
 
   const handleQuickAddTask = useCallback(
@@ -2461,6 +2550,54 @@ export function CanvasViewport({
         run: () => handleSpawnMiniApp("timer"),
       },
       {
+        id: "spawn-slider",
+        label: "Add Parameter Slider",
+        hint: "Two-way named numeric inputs for formulas & charts",
+        run: () => handleCreateSuiteCard("miniapp", "slider"),
+      },
+      {
+        id: "spawn-gantt",
+        label: "Add Gantt Timeline",
+        hint: "Schedule bars, progress & dependencies",
+        run: () => handleCreateSuiteCard("gantt"),
+      },
+      {
+        id: "spawn-table",
+        label: "Add Live Table",
+        hint: "Spreadsheet rows, summaries & formula columns",
+        run: () => handleCreateSuiteCard("table"),
+      },
+      {
+        id: "spawn-chart",
+        label: "Add Live Chart / KPI",
+        hint: "Bar, line, donut, progress & KPI widgets",
+        run: () => handleCreateSuiteCard("chart"),
+      },
+      {
+        id: "spawn-mindmap",
+        label: "Add Mind-Map",
+        hint: "Branching brainstorm tree & outline",
+        run: () => handleCreateSuiteCard("mindmap"),
+      },
+      {
+        id: "spawn-decision",
+        label: "Add Decision Gate",
+        hint: "Options matrix, pros/cons & approval stamp",
+        run: () => handleCreateSuiteCard("decision"),
+      },
+      {
+        id: "open-variables",
+        label: "Open Variables Drawer (fx)",
+        hint: "Inspect and live-edit named board variables",
+        run: () => setVariableDrawerOpen(true),
+      },
+      {
+        id: "insert-live-workflow",
+        label: "Insert Template: Connected Live Workflow",
+        hint: "Slider ↔ ROI Calc → KPI Chart, Checklist ↔ Gantt & Decision Gate",
+        run: () => handleInsertTemplateHere("connected-live-workflow"),
+      },
+      {
         id: "zoom-fit",
         label: "Zoom to Fit Board",
         shortcut: "Shift+1",
@@ -2532,6 +2669,8 @@ export function CanvasViewport({
       handlePropagateDataFlow,
       handleOpenNewWindow,
       handleSpawnMiniApp,
+      handleCreateSuiteCard,
+      handleInsertTemplateHere,
       zoomToFit,
       handleExportJson,
       handleExportSlides,
@@ -2661,7 +2800,19 @@ export function CanvasViewport({
 
   if (showMobileMode) {
     return (
-      <>
+      <TransferProvider
+        nodes={snapshot.nodes}
+        edges={snapshot.edges}
+        variables={boardVariables}
+        bindingErrors={dataFlow.bindingErrors}
+        executeTransfer={dataFlow.executeTransfer}
+        updateVariable={dataFlow.updateVariable}
+        deleteVariable={handleDeleteVariable}
+        unlinkBinding={dataFlow.unlinkBinding}
+        toggleBindingMode={dataFlow.toggleBindingMode}
+        onRequestDrawArrow={handleRequestDrawArrow}
+        readOnly={readOnly}
+      >
         <MobileWorkspace
           roomId={roomId}
           localUser={localUser}
@@ -2707,7 +2858,8 @@ export function CanvasViewport({
           readOnly={readOnly}
           onClose={() => setShareOpen(false)}
         />
-      </>
+        <SendViaArrowPopover />
+      </TransferProvider>
     );
   }
 
@@ -2765,6 +2917,7 @@ export function CanvasViewport({
         taskFocusMode={taskModeOpen && taskFocusMode}
         focusTargetNodeId={mode === "focus" ? focusTargetNodeId : null}
         readOnly={readOnly}
+        boardId={roomId}
         maxMountedDomNodes={getMaxMountedDomNodes()}
         evaluateExpression={handleEvaluateExpression}
         arrowSourceNodeId={arrowSourceNodeId}
@@ -2844,6 +2997,78 @@ export function CanvasViewport({
           setInspectingTask({ kind: "kanban", nodeId, colId, cardId })
         }
       />
+
+      {/* World-space SVG overlay for clickable reactive arrow flow & error pills */}
+      {camera.zoom >= 0.25 && boundEdges.length > 0 && (
+        <svg
+          aria-label="Reactive arrow binding badges"
+          className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
+          style={{ zIndex: 2 }}
+        >
+          <g transform={`scale(${camera.zoom}) translate(${-camera.x}, ${-camera.y})`}>
+            {boundEdges.map((edge) => {
+              const from = nodesById.get(edge.fromNodeId);
+              const to = nodesById.get(edge.toNodeId);
+              if (!from || !to) return null;
+              const bindings = edge.bindings ?? [];
+              if (bindings.length === 0) return null;
+              const mid = getEdgeMidpoint(edge, from, to, routedEdges.get(edge.id));
+              const hasError = bindings.some((b) => Boolean(b.error));
+              const hasTwoWay = bindings.some((b) => b.mode === "two-way");
+              const single = bindings.length === 1 ? bindings[0]! : null;
+              const linkedVar = single?.variableName ? boardVariables[single.variableName] : undefined;
+              const pillText = hasError
+                ? "Error"
+                : single?.variableName && linkedVar
+                  ? `${single.variableName} = ${formatNumberCompact(linkedVar.value)} ${single.mode === "two-way" ? "↔" : "→"}`
+                  : single?.variableName
+                    ? `${single.variableName} ${single.mode === "two-way" ? "↔" : "→"}`
+                    : `${bindings.length} link${bindings.length === 1 ? "" : "s"} ${hasTwoWay ? "↔" : "→"}`;
+              const invScale = 1 / Math.max(0.4, camera.zoom);
+              return (
+                <foreignObject
+                  key={edge.id}
+                  x={mid.x - 100 * invScale}
+                  y={mid.y - 18 * invScale}
+                  width={200 * invScale}
+                  height={36 * invScale}
+                  className="overflow-visible pointer-events-none"
+                >
+                  <div className="w-full h-full flex items-center justify-center pointer-events-none">
+                    <button
+                      type="button"
+                      data-edge-flow-pill={edge.id}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedEdgeId(edge.id);
+                        setEdgeFlowOpenForId(edge.id);
+                        setVariableDrawerOpen(false);
+                      }}
+                      style={{ transform: `scale(${invScale})` }}
+                      title={
+                        hasError
+                          ? "Click to inspect binding error & tip"
+                          : "Click to inspect live arrow bindings"
+                      }
+                      className={`pointer-events-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold shadow-md backdrop-blur-md transition-transform hover:scale-105 ${
+                        hasError
+                          ? "border-rose-500/70 bg-rose-950/90 text-rose-200"
+                          : selectedEdgeId === edge.id
+                            ? "border-[var(--vc-accent)] bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
+                            : "border-[var(--vc-border-strong)] bg-[var(--vc-surface-popover)] text-[var(--vc-text)]"
+                      }`}
+                    >
+                      {hasError && <AlertTriangle className="w-2.5 h-2.5 text-amber-300 shrink-0" aria-hidden="true" />}
+                      <span>{pillText}</span>
+                    </button>
+                  </div>
+                </foreignObject>
+              );
+            })}
+          </g>
+        </svg>
+      )}
 
       {wasmError && (
         <div
@@ -2964,6 +3189,12 @@ export function CanvasViewport({
             }}
             openCommentCount={openCommentCount}
             onToggleComments={handleToggleComments}
+            variableCount={variableCount}
+            variableDrawerOpen={variableDrawerOpen}
+            onToggleVariablesDrawer={() => {
+              setVariableDrawerOpen((o) => !o);
+              setEdgeFlowOpenForId(null);
+            }}
             onOpenTimeTravel={() => setTimeTravelOpen(true)}
             onPropagateDataFlow={() => void handlePropagateDataFlow()}
             autoShapeInk={autoShapeInk}
@@ -2988,6 +3219,7 @@ export function CanvasViewport({
             snapToGridEnabled={snapEnabled}
             onToggleSnapToGrid={() => setSnapEnabled((s) => !s)}
             onInsertCloudStencil={handleInsertCloudStencil}
+            onCreateCard={handleCreateSuiteCard}
             readOnly={readOnly}
             primaryTools={companyProfile.primaryTools}
           />
@@ -3037,39 +3269,56 @@ export function CanvasViewport({
             }
           />
 
-          <Inspector
-            selectedNodes={selectedNodes}
-            selectedEdge={selectedEdge}
-            readOnly={readOnly}
-            onPatchNode={patchNode}
-            onDeleteNodes={(ids) => {
-              deleteNodes(ids);
-              clearSelection();
-            }}
-            onDuplicateNodes={(ids) => {
-              const cloned = duplicateNodes(ids);
-              if (cloned.length > 0) selectMultiple(cloned);
-            }}
-            onAlign={handleAlign}
-            onDistribute={handleDistribute}
-            onAutoArrange={() => void handleAutoArrange()}
-            onWrapInFrame={handleWrapInFrame}
-            onBringToFront={(id) => {
-              const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
-              patchNode(id, { zIndex: maxZ + 1 });
-            }}
-            onSendToBack={(id) => {
-              const minZ = snapshot.nodes
-                .filter((n) => n.type !== "frame")
-                .reduce((m, n) => Math.min(m, n.zIndex), 2);
-              patchNode(id, { zIndex: Math.max(1, minZ - 1) });
-            }}
-            onUpdateEdge={upsertEdge}
-            onDeleteEdge={(id) => {
-              deleteEdge(id);
-              setSelectedEdgeId(null);
-            }}
-          />
+          {!variableDrawerOpen && (
+            <Inspector
+              selectedNodes={selectedNodes}
+              selectedEdge={selectedEdge}
+              readOnly={readOnly}
+              onPatchNode={patchNode}
+              onDeleteNodes={(ids) => {
+                deleteNodes(ids);
+                clearSelection();
+              }}
+              onDuplicateNodes={(ids) => {
+                const cloned = duplicateNodes(ids);
+                if (cloned.length > 0) selectMultiple(cloned);
+              }}
+              onAlign={handleAlign}
+              onDistribute={handleDistribute}
+              onAutoArrange={() => void handleAutoArrange()}
+              onWrapInFrame={handleWrapInFrame}
+              onBringToFront={(id) => {
+                const maxZ = snapshot.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+                patchNode(id, { zIndex: maxZ + 1 });
+              }}
+              onSendToBack={(id) => {
+                const minZ = snapshot.nodes
+                  .filter((n) => n.type !== "frame")
+                  .reduce((m, n) => Math.min(m, n.zIndex), 2);
+                patchNode(id, { zIndex: Math.max(1, minZ - 1) });
+              }}
+              onUpdateEdge={upsertEdge}
+              onDeleteEdge={(id) => {
+                deleteEdge(id);
+                setSelectedEdgeId(null);
+              }}
+            />
+          )}
+
+          {!variableDrawerOpen && activeFlowEdge && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="fixed right-3 bottom-16 z-[var(--vc-z-drawer)] w-72 vc-animate-slide-right"
+            >
+              <EdgeFlowInspector
+                edge={activeFlowEdge}
+                onClose={() => {
+                  setEdgeFlowOpenForId(null);
+                  setSelectedEdgeId(null);
+                }}
+              />
+            </div>
+          )}
 
           <div
             onPointerDown={(e) => e.stopPropagation()}
@@ -3568,7 +3817,31 @@ export function CanvasViewport({
           </div>
         </div>
       </CanvasModalsHost>
+      <VariableDrawer
+        open={variableDrawerOpen}
+        onClose={() => setVariableDrawerOpen(false)}
+      />
+
+      <SendViaArrowPopover />
     </div>
+  );
+
+  const transferWrappedSurface = (
+    <TransferProvider
+      nodes={snapshot.nodes}
+      edges={snapshot.edges}
+      variables={boardVariables}
+      bindingErrors={dataFlow.bindingErrors}
+      executeTransfer={dataFlow.executeTransfer}
+      updateVariable={dataFlow.updateVariable}
+      deleteVariable={handleDeleteVariable}
+      unlinkBinding={dataFlow.unlinkBinding}
+      toggleBindingMode={dataFlow.toggleBindingMode}
+      onRequestDrawArrow={handleRequestDrawArrow}
+      readOnly={readOnly}
+    >
+      {workspaceSurface}
+    </TransferProvider>
   );
 
   if (showTabletShell) {
@@ -3626,10 +3899,10 @@ export function CanvasViewport({
           ) : undefined
         }
       >
-        {workspaceSurface}
+        {transferWrappedSurface}
       </TabletSplitShell>
     );
   }
 
-  return <main className="w-screen h-screen overflow-hidden">{workspaceSurface}</main>;
+  return <main className="w-screen h-screen overflow-hidden">{transferWrappedSurface}</main>;
 }

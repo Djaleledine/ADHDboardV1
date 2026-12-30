@@ -1,8 +1,15 @@
-import type { CallCueRule, CanvasEdge, CanvasNode, CompanySegment } from "@velocanvas/sync";
+import type {
+  BoardVariable,
+  CallCueRule,
+  CanvasEdge,
+  CanvasNode,
+  CompanySegment,
+} from "@velocanvas/sync";
 import type { ToolMode } from "../components/Toolbar";
 import type { WorkspaceMode } from "../stores/useModeStore";
 
 export type TemplateId =
+  | "connected-live-workflow"
   | "sales-discovery"
   | "sales-objection-calc"
   | "sales-map"
@@ -45,6 +52,14 @@ export interface CompanyProfile {
 }
 
 export const BOARD_TEMPLATES: BoardTemplate[] = [
+  // Flagship Reactive Suite Workflow
+  {
+    id: "connected-live-workflow",
+    name: "Connected Live Workflow",
+    description:
+      "Pre-wired Slider ↔ ROI Calculator → KPI Chart, plus Checklist ↔ Gantt Timeline & Decision Gate",
+    segment: "product_ops",
+  },
   // Sales & Client Calls
   {
     id: "sales-discovery",
@@ -251,7 +266,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       "Align cross-functional roadmaps, live KPI data-flow counters, and time-boxed operational reviews in one fast canvas.",
     recommendedMode: "corporate",
     primaryTools: ["select", "kanban", "checklist", "markdown", "miniapp", "frame"],
-    templateIds: ["ops-roadmap", "ops-review", "weekly-planner"],
+    templateIds: ["connected-live-workflow", "ops-roadmap", "ops-review", "weekly-planner"],
     starterCuePack: [
       {
         label: "KPI & Metrics Checkpoint",
@@ -387,13 +402,355 @@ export function buildTemplatePayload(
   originY: number,
   baseZ: number,
   nextFrameOrder: number
-): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+): { nodes: CanvasNode[]; edges: CanvasEdge[]; variables?: BoardVariable[] } {
   const now = Date.now();
   const uid = makeUid;
   const ox = Math.round(originX);
   const oy = Math.round(originY);
 
   switch (templateId) {
+    case "connected-live-workflow": {
+      const f = `tpl-clw-frame-${uid()}`;
+      const sliderId = `tpl-clw-slider-${uid()}`;
+      const calcId = `tpl-clw-calc-${uid()}`;
+      const chartId = `tpl-clw-chart-${uid()}`;
+      const chkId = `tpl-clw-chk-${uid()}`;
+      const ganttId = `tpl-clw-gantt-${uid()}`;
+      const decisionId = `tpl-clw-dec-${uid()}`;
+
+      const t1 = `clw-t-${uid()}`;
+      const t2 = `clw-t-${uid()}`;
+      const t3 = `clw-t-${uid()}`;
+      const g1 = `clw-g-${uid()}`;
+      const g2 = `clw-g-${uid()}`;
+      const g3 = `clw-g-${uid()}`;
+      const pSeats = `param-${uid()}`;
+      const pRate = `param-${uid()}`;
+      const pDisc = `param-${uid()}`;
+      const bSliderCalc = `bnd-${uid()}`;
+      const bSliderRate = `bnd-${uid()}`;
+      const bSliderDisc = `bnd-${uid()}`;
+      const bCalcChart = `bnd-${uid()}`;
+      const bChkGantt = `bnd-${uid()}`;
+      const bGanttDec = `bnd-${uid()}`;
+      const today = new Date().toISOString().slice(0, 10);
+      const plusDays = (d: number) => new Date(now + d * 86_400_000).toISOString().slice(0, 10);
+
+      const nodes: CanvasNode[] = [
+        {
+          id: f,
+          type: "frame",
+          x: ox - 40,
+          y: oy - 48,
+          width: 1240,
+          height: 760,
+          zIndex: 0,
+          title: `Connected Live Workflow #${nextFrameOrder + 1}`,
+          color: "#1e293b",
+          tags: ["workflow", "live", "flagship"],
+          order: nextFrameOrder,
+          aspectRatio: "16:9",
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: sliderId,
+          type: "miniapp",
+          x: ox,
+          y: oy + 12,
+          width: 320,
+          height: 330,
+          zIndex: baseZ + 1,
+          title: "Parameter Slider",
+          color: "#111827",
+          tags: ["slider", "variables", "live"],
+          appKind: "slider",
+          state: {
+            params: [
+              { id: pSeats, name: "seats", label: "Seats", value: 50, min: 1, max: 500, step: 1, unit: "seats", kind: "slider" },
+              { id: pRate, name: "hourly_rate", label: "Hourly Rate", value: 120, min: 10, max: 500, step: 5, unit: "€/h", kind: "slider" },
+              { id: pDisc, name: "discount", label: "Discount", value: 0.15, min: 0, max: 0.6, step: 0.01, unit: "ratio", kind: "slider" },
+            ],
+          },
+          createdAt: now + 1,
+          updatedAt: now + 1,
+        },
+        {
+          id: calcId,
+          type: "miniapp",
+          x: ox + 400,
+          y: oy + 12,
+          width: 320,
+          height: 330,
+          zIndex: baseZ + 2,
+          title: "ROI Calculator",
+          color: "#111827",
+          tags: ["calculator", "roi", "formula"],
+          appKind: "calculator",
+          state: {
+            expr: "seats * hourly_rate * (1 - discount)",
+            result: "5100",
+            history: ["50 * 120 * (1 - 0.15) = 5100"],
+          },
+          createdAt: now + 2,
+          updatedAt: now + 2,
+        },
+        {
+          id: chartId,
+          type: "chart",
+          x: ox + 800,
+          y: oy + 12,
+          width: 360,
+          height: 330,
+          zIndex: baseZ + 3,
+          title: "Live KPI Chart",
+          color: "#111827",
+          tags: ["chart", "kpi", "live"],
+          chartKind: "kpi",
+          unit: "€",
+          targetValue: 10000,
+          subtitle: "Auto-synced from ROI & seat parameters",
+          series: [
+            { id: `pt-${uid()}`, label: "Projected ROI", value: 5100, color: "#34d399", variableName: "roi_total" },
+            { id: `pt-${uid()}`, label: "Seats", value: 50, color: "#38bdf8", variableName: "seats" },
+            { id: `pt-${uid()}`, label: "Rate (€/h)", value: 120, color: "#a78bfa", variableName: "hourly_rate" },
+          ],
+          createdAt: now + 3,
+          updatedAt: now + 3,
+        },
+        {
+          id: chkId,
+          type: "checklist",
+          x: ox,
+          y: oy + 380,
+          width: 320,
+          height: 290,
+          zIndex: baseZ + 4,
+          title: "Rollout Checklist",
+          color: "#111827",
+          tags: ["checklist", "tasks", "live"],
+          items: [
+            { id: t1, text: "Finalize pricing model", done: true, priority: "high" },
+            { id: t2, text: "Run pilot cohort", done: false, priority: "high" },
+            { id: t3, text: "Executive launch sign-off", done: false, priority: "med" },
+          ],
+          createdAt: now + 4,
+          updatedAt: now + 4,
+        },
+        {
+          id: ganttId,
+          type: "gantt",
+          x: ox + 370,
+          y: oy + 380,
+          width: 450,
+          height: 290,
+          zIndex: baseZ + 5,
+          title: "Gantt Timeline",
+          color: "#111827",
+          tags: ["gantt", "timeline", "live"],
+          zoomScale: "week",
+          showDependencies: true,
+          tasks: [
+            { id: g1, title: "Finalize pricing model", startDate: today, endDate: plusDays(4), progress: 100, color: "#34d399" },
+            { id: g2, title: "Run pilot cohort", startDate: plusDays(3), endDate: plusDays(10), progress: 40, color: "#38bdf8", dependsOn: [g1] },
+            { id: g3, title: "Executive launch sign-off", startDate: plusDays(11), endDate: plusDays(11), progress: 0, color: "#fbbf24", milestone: true, dependsOn: [g2] },
+          ],
+          createdAt: now + 5,
+          updatedAt: now + 5,
+        },
+        {
+          id: decisionId,
+          type: "decision",
+          x: ox + 860,
+          y: oy + 380,
+          width: 300,
+          height: 290,
+          zIndex: baseZ + 6,
+          title: "Decision Gate",
+          color: "#111827",
+          tags: ["decision", "approval"],
+          status: "review",
+          owner: "Product Lead",
+          summary: "Approve Q1 rollout once ROI & pilot readiness meet threshold.",
+          options: [
+            { id: `opt-${uid()}`, title: "Approve Rollout", pros: ["Strong ROI", "Pilot ready"], cons: ["Support ramp"], score: 9 },
+            { id: `opt-${uid()}`, title: "Extend Pilot", pros: ["More data"], cons: ["Delayed launch"], score: 6 },
+          ],
+          createdAt: now + 6,
+          updatedAt: now + 6,
+        },
+      ];
+
+      const edges: CanvasEdge[] = [
+        {
+          id: `edge-${uid()}`,
+          fromNodeId: sliderId,
+          toNodeId: calcId,
+          fromSide: "right",
+          toSide: "left",
+          label: "seats, rate, discount",
+          color: "#f59e0b",
+          dashed: false,
+          animated: true,
+          animationStyle: "flow",
+          style: "curved",
+          arrowHead: "both",
+          strokeWidth: 2,
+          bindings: [
+            {
+              id: bSliderCalc,
+              sourceSelector: { kind: "variable", itemId: pSeats, variableName: "seats", label: "Seats" },
+              targetSelector: { kind: "number", variableName: "seats", label: "seats" },
+              payloadKind: "variable",
+              mode: "two-way",
+              variableName: "seats",
+              lastSyncedAt: now,
+            },
+            {
+              id: bSliderRate,
+              sourceSelector: { kind: "variable", itemId: pRate, variableName: "hourly_rate", label: "Hourly Rate" },
+              targetSelector: { kind: "number", variableName: "hourly_rate", label: "hourly_rate" },
+              payloadKind: "variable",
+              mode: "two-way",
+              variableName: "hourly_rate",
+              lastSyncedAt: now,
+            },
+            {
+              id: bSliderDisc,
+              sourceSelector: { kind: "variable", itemId: pDisc, variableName: "discount", label: "Discount" },
+              targetSelector: { kind: "number", variableName: "discount", label: "discount" },
+              payloadKind: "variable",
+              mode: "two-way",
+              variableName: "discount",
+              lastSyncedAt: now,
+            },
+          ],
+        },
+        {
+          id: `edge-${uid()}`,
+          fromNodeId: calcId,
+          toNodeId: chartId,
+          fromSide: "right",
+          toSide: "left",
+          label: "roi_total",
+          color: "#34d399",
+          dashed: false,
+          animated: true,
+          animationStyle: "pulse",
+          style: "curved",
+          arrowHead: "end",
+          strokeWidth: 2,
+          bindings: [
+            {
+              id: bCalcChart,
+              sourceSelector: { kind: "number", field: "result", variableName: "roi_total", label: "ROI Total" },
+              targetSelector: { kind: "number", variableName: "roi_total", label: "Projected ROI" },
+              payloadKind: "number",
+              mode: "one-way",
+              variableName: "roi_total",
+              lastSyncedAt: now,
+            },
+          ],
+        },
+        {
+          id: `edge-${uid()}`,
+          fromNodeId: chkId,
+          toNodeId: ganttId,
+          fromSide: "right",
+          toSide: "left",
+          label: "tasks ↔ timeline",
+          color: "#38bdf8",
+          dashed: false,
+          animated: true,
+          animationStyle: "flow",
+          style: "orthogonal",
+          arrowHead: "both",
+          strokeWidth: 2,
+          bindings: [
+            {
+              id: bChkGantt,
+              sourceSelector: { kind: "task-list", label: "Rollout Checklist" },
+              targetSelector: { kind: "task-list", label: "Gantt Timeline" },
+              payloadKind: "task-list",
+              mode: "two-way",
+              lastSyncedAt: now,
+            },
+          ],
+        },
+        {
+          id: `edge-${uid()}`,
+          fromNodeId: ganttId,
+          toNodeId: decisionId,
+          fromSide: "right",
+          toSide: "left",
+          label: "readiness",
+          color: "#a78bfa",
+          dashed: false,
+          animated: true,
+          animationStyle: "spark",
+          style: "orthogonal",
+          arrowHead: "end",
+          strokeWidth: 2,
+          bindings: [
+            {
+              id: bGanttDec,
+              sourceSelector: { kind: "number", field: "progress", variableName: "rollout_readiness", label: "Avg Progress %" },
+              targetSelector: { kind: "number", variableName: "rollout_readiness", label: "Readiness %" },
+              payloadKind: "number",
+              mode: "one-way",
+              variableName: "rollout_readiness",
+              lastSyncedAt: now,
+            },
+          ],
+        },
+      ];
+
+      const variables: BoardVariable[] = [
+        {
+          name: "seats",
+          value: 50,
+          unit: "seats",
+          sourceNodeId: sliderId,
+          sourceSelector: { kind: "variable", itemId: pSeats, variableName: "seats", label: "Seats" },
+          updatedAt: now,
+        },
+        {
+          name: "hourly_rate",
+          value: 120,
+          unit: "€/h",
+          sourceNodeId: sliderId,
+          sourceSelector: { kind: "variable", itemId: pRate, variableName: "hourly_rate", label: "Hourly Rate" },
+          updatedAt: now,
+        },
+        {
+          name: "discount",
+          value: 0.15,
+          unit: "ratio",
+          sourceNodeId: sliderId,
+          sourceSelector: { kind: "variable", itemId: pDisc, variableName: "discount", label: "Discount" },
+          updatedAt: now,
+        },
+        {
+          name: "roi_total",
+          value: 5100,
+          unit: "€",
+          sourceNodeId: calcId,
+          sourceSelector: { kind: "number", field: "result", variableName: "roi_total", label: "ROI Total" },
+          updatedAt: now,
+        },
+        {
+          name: "rollout_readiness",
+          value: 47,
+          unit: "%",
+          sourceNodeId: ganttId,
+          sourceSelector: { kind: "number", field: "progress", variableName: "rollout_readiness", label: "Avg Progress %" },
+          updatedAt: now,
+        },
+      ];
+
+      return { nodes, edges, variables };
+    }
+
     case "sales-discovery": {
       const f = `tpl-frame-${uid()}`;
       const q = `tpl-qual-${uid()}`;

@@ -103,6 +103,9 @@ export interface TopBarProps {
   onToggleHyperfocus?: () => void;
   openCommentCount?: number;
   onToggleComments?: () => void;
+  variableCount?: number;
+  variableDrawerOpen?: boolean;
+  onToggleVariablesDrawer?: () => void;
   onOpenTimeTravel?: () => void;
   onPropagateDataFlow?: () => void;
   autoShapeInk?: boolean;
@@ -172,6 +175,9 @@ export function TopBar({
   onToggleHyperfocus,
   openCommentCount = 0,
   onToggleComments,
+  variableCount = 0,
+  variableDrawerOpen = false,
+  onToggleVariablesDrawer,
   onOpenTimeTravel,
   onPropagateDataFlow,
   autoShapeInk,
@@ -375,6 +381,36 @@ export function TopBar({
               ⌘K
             </kbd>
           </button>
+
+          {onToggleVariablesDrawer && (
+            <button
+              type="button"
+              onClick={onToggleVariablesDrawer}
+              aria-pressed={variableDrawerOpen}
+              aria-label={`Board variables (${variableCount})`}
+              title="Board Variables (fx)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors shrink-0 ${
+                variableDrawerOpen
+                  ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] shadow-sm"
+                  : "os-surface-btn os-text-primary hover:bg-[var(--vc-surface-hover)]"
+              }`}
+            >
+              <span className="font-mono italic text-[11px] leading-none" aria-hidden="true">
+                fx
+              </span>
+              {variableCount > 0 && (
+                <span
+                  className={`text-[10px] font-mono px-1.5 rounded-full leading-tight ${
+                    variableDrawerOpen
+                      ? "bg-slate-950/20 text-[var(--vc-accent-contrast)]"
+                      : "bg-[var(--vc-accent)]/20 text-[var(--vc-accent)]"
+                  }`}
+                >
+                  {variableCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Templates & Company-Type Tab Selector Popover */}
           <div className="relative">

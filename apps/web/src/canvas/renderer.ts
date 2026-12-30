@@ -55,6 +55,78 @@ export interface RenderFrameParams {
 const FRAME_TYPE_ID = NODE_TYPE_IDS.frame ?? 9;
 const CHECKLIST_TYPE_ID = NODE_TYPE_IDS.checklist ?? 3;
 const MINIAPP_TYPE_ID = NODE_TYPE_IDS.miniapp ?? 4;
+const GANTT_TYPE_ID = NODE_TYPE_IDS.gantt ?? 10;
+const TABLE_TYPE_ID = NODE_TYPE_IDS.table ?? 11;
+const CHART_TYPE_ID = NODE_TYPE_IDS.chart ?? 12;
+const MINDMAP_TYPE_ID = NODE_TYPE_IDS.mindmap ?? 13;
+const DECISION_TYPE_ID = NODE_TYPE_IDS.decision ?? 14;
+
+function getTypeAccentBorder(typeId: number): string {
+  switch (typeId) {
+    case CHECKLIST_TYPE_ID:
+      return "rgba(52,211,153,0.55)";
+    case MINIAPP_TYPE_ID:
+      return "rgba(167,139,250,0.6)";
+    case GANTT_TYPE_ID:
+      return "rgba(56,189,248,0.6)";
+    case TABLE_TYPE_ID:
+      return "rgba(16,185,129,0.55)";
+    case CHART_TYPE_ID:
+      return "rgba(139,92,246,0.6)";
+    case MINDMAP_TYPE_ID:
+      return "rgba(236,72,153,0.55)";
+    case DECISION_TYPE_ID:
+      return "rgba(245,158,11,0.6)";
+    default:
+      return "rgba(255,255,255,0.16)";
+  }
+}
+
+function getNodeTypeAccent(nodeType: CanvasNode["type"]): string {
+  switch (nodeType) {
+    case "checklist":
+      return "#34d399";
+    case "miniapp":
+      return "#a78bfa";
+    case "gantt":
+      return "#38bdf8";
+    case "table":
+      return "#10b981";
+    case "chart":
+      return "#8b5cf6";
+    case "mindmap":
+      return "#ec4899";
+    case "decision":
+      return "#f59e0b";
+    case "kanban":
+      return "#06b6d4";
+    case "code":
+      return "#22c55e";
+    case "markdown":
+      return "#60a5fa";
+    default:
+      return "#94a3b8";
+  }
+}
+
+function getNodeTypeLabel(node: CanvasNode): string {
+  switch (node.type) {
+    case "gantt":
+      return "GANTT";
+    case "table":
+      return "TABLE";
+    case "chart":
+      return `CHART · ${node.chartKind.toUpperCase()}`;
+    case "mindmap":
+      return "MIND-MAP";
+    case "decision":
+      return "DECISION";
+    case "miniapp":
+      return node.appKind.toUpperCase();
+    default:
+      return node.type.toUpperCase();
+  }
+}
 
 /**
  * High-DPI 60 FPS HTML5 Canvas2D renderer.
@@ -361,15 +433,20 @@ function drawLodCard(
 ): void {
   ctx.save();
   if (alpha < 1) ctx.globalAlpha = alpha;
+  const accent = getNodeTypeAccent(node.type);
   ctx.fillStyle = node.color || "#1e293b";
   ctx.strokeStyle = selected
     ? "#38bdf8"
-    : node.type === "checklist"
-      ? "rgba(52,211,153,0.5)"
-      : node.type === "miniapp"
-        ? "rgba(167,139,250,0.6)"
-        : "rgba(255,255,255,0.16)";
-  ctx.lineWidth = (selected ? 3 : 1.2) / zoom;
+    : node.type === "checklist" ||
+        node.type === "miniapp" ||
+        node.type === "gantt" ||
+        node.type === "table" ||
+        node.type === "chart" ||
+        node.type === "mindmap" ||
+        node.type === "decision"
+      ? accent
+      : "rgba(255,255,255,0.16)";
+  ctx.lineWidth = (selected ? 3 : 1.4) / zoom;
 
   const r = Math.min(10, node.width * 0.1, node.height * 0.1);
   ctx.beginPath();
@@ -382,19 +459,139 @@ function drawLodCard(
     ctx.font = `600 ${Math.min(18, Math.max(10, 14 / zoom))}px Inter, system-ui, sans-serif`;
     ctx.fillText(node.title.slice(0, 26), node.x + 12, node.y + 28, node.width - 24);
 
+    const innerX = node.x + 12;
+    const innerY = node.y + 42;
+    const innerW = Math.max(24, node.width - 24);
+    const innerH = Math.max(20, node.height - 54);
+
     if (node.type === "checklist" && node.items.length > 0) {
       const done = node.items.filter((i) => i.done).length;
       const pct = done / node.items.length;
       ctx.fillStyle = "rgba(30,41,59,0.9)";
-      ctx.fillRect(node.x + 12, node.y + 42, node.width - 24, 6);
+      ctx.fillRect(innerX, innerY, innerW, 6);
       ctx.fillStyle = "#34d399";
-      ctx.fillRect(node.x + 12, node.y + 42, (node.width - 24) * pct, 6);
+      ctx.fillRect(innerX, innerY, innerW * pct, 6);
     } else if (node.type === "miniapp") {
       ctx.fillStyle = "rgba(167,139,250,0.22)";
-      ctx.fillRect(node.x + 12, node.y + 42, Math.min(90, node.width - 24), 16);
+      ctx.fillRect(innerX, innerY, Math.min(96, innerW), 16);
       ctx.fillStyle = "#c4b5fd";
       ctx.font = `600 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
-      ctx.fillText(node.appKind.toUpperCase(), node.x + 16, node.y + 53);
+      ctx.fillText(getNodeTypeLabel(node), innerX + 5, innerY + 11, Math.min(86, innerW));
+      if (node.appKind === "slider" && Array.isArray(node.state?.params)) {
+        const params = node.state.params as Array<{ name?: string; value?: number }>;
+        ctx.fillStyle = "rgba(226,232,240,0.85)";
+        ctx.font = `500 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
+        const summary = params
+          .slice(0, 3)
+          .map((p) => `${p.name ?? "p"}=${p.value ?? 0}`)
+          .join(" · ");
+        if (summary) ctx.fillText(summary, innerX, innerY + 34, innerW);
+      }
+    } else if (node.type === "gantt") {
+      const tasks = node.tasks;
+      const avg =
+        tasks.length > 0
+          ? Math.round(tasks.reduce((sum, t) => sum + t.progress, 0) / tasks.length)
+          : 0;
+      const shown = Math.min(4, Math.max(1, tasks.length));
+      const rowH = Math.min(12, Math.max(6, (innerH - 22) / shown - 4));
+      for (let i = 0; i < shown; i++) {
+        const t = tasks[i];
+        const y = innerY + i * (rowH + 6);
+        ctx.fillStyle = "rgba(148,163,184,0.2)";
+        ctx.fillRect(innerX, y, innerW, rowH);
+        const barStart = (i * 0.14) % 0.45;
+        const barW = innerW * Math.max(0.22, Math.min(0.65, 0.35 + (t ? (t.progress / 100) * 0.25 : 0.2)));
+        ctx.fillStyle = t?.color || accent;
+        ctx.fillRect(innerX + innerW * barStart, y, Math.min(innerW * (1 - barStart), barW), rowH);
+      }
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = `600 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
+      ctx.fillText(`GANTT · ${avg}% avg · ${tasks.length} tasks`, innerX, node.y + node.height - 12, innerW);
+    } else if (node.type === "table") {
+      const cols = Math.min(4, Math.max(2, node.columns.length));
+      const rows = Math.min(4, Math.max(2, node.rows.length + 1));
+      const cw = (innerW - (cols - 1) * 3) / cols;
+      const ch = Math.min(16, (innerH - 22 - (rows - 1) * 3) / rows);
+      for (let rIdx = 0; rIdx < rows; rIdx++) {
+        for (let cIdx = 0; cIdx < cols; cIdx++) {
+          ctx.fillStyle = rIdx === 0 ? "rgba(16,185,129,0.4)" : "rgba(148,163,184,0.18)";
+          ctx.fillRect(innerX + cIdx * (cw + 3), innerY + rIdx * (ch + 3), cw, ch);
+        }
+      }
+      ctx.fillStyle = "#34d399";
+      ctx.font = `600 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
+      ctx.fillText(`TABLE · ${node.rows.length} rows`, innerX, node.y + node.height - 12, innerW);
+    } else if (node.type === "chart") {
+      const pts = node.series;
+      const maxVal = Math.max(1, ...pts.map((p) => Math.abs(p.value)));
+      const barAreaH = Math.min(64, Math.max(20, innerH - 24));
+      if (node.chartKind === "donut") {
+        const cx = innerX + Math.min(innerW * 0.5, 36);
+        const cy = innerY + barAreaH * 0.5;
+        const rad = Math.min(24, barAreaH * 0.45);
+        ctx.strokeStyle = "rgba(148,163,184,0.22)";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = accent;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, -Math.PI * 0.5, Math.PI * 0.9);
+        ctx.stroke();
+      } else {
+        const count = Math.max(1, Math.min(6, pts.length));
+        const bw = (innerW - (count - 1) * 4) / count;
+        for (let i = 0; i < count; i++) {
+          const val = pts[i]?.value ?? 0;
+          const bh = Math.max(4, (Math.abs(val) / maxVal) * barAreaH);
+          ctx.fillStyle = pts[i]?.color || accent;
+          ctx.fillRect(innerX + i * (bw + 4), innerY + barAreaH - bh, bw, bh);
+        }
+      }
+      const primary = pts[pts.length - 1]?.value ?? pts[0]?.value ?? 0;
+      ctx.fillStyle = "#c4b5fd";
+      ctx.font = `600 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
+      ctx.fillText(`${getNodeTypeLabel(node)} · ${primary}${node.unit ?? ""}`, innerX, node.y + node.height - 12, innerW);
+    } else if (node.type === "mindmap") {
+      const rootW = Math.min(72, innerW * 0.36);
+      const rootY = innerY + Math.min(26, innerH * 0.35);
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.roundRect(innerX, rootY, rootW, 18, 9);
+      ctx.fill();
+      const branches = node.branches.slice(0, 4);
+      const bx = innerX + rootW + 16;
+      const bw = Math.max(20, innerW - rootW - 16);
+      branches.forEach((b, idx) => {
+        const by = innerY + idx * 18;
+        ctx.fillStyle = b.color || "rgba(236,72,153,0.3)";
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, 12, 6);
+        ctx.fill();
+      });
+      ctx.fillStyle = "#f9a8d4";
+      ctx.font = `600 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
+      ctx.fillText(`MIND-MAP · ${node.branches.length} nodes`, innerX, node.y + node.height - 12, innerW);
+    } else if (node.type === "decision") {
+      const statusColor =
+        node.status === "approved"
+          ? "#10b981"
+          : node.status === "rejected"
+            ? "#f43f5e"
+            : node.status === "review"
+              ? "#38bdf8"
+              : "#f59e0b";
+      ctx.fillStyle = statusColor;
+      ctx.beginPath();
+      ctx.roundRect(innerX, innerY, Math.min(92, innerW), 18, 9);
+      ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `700 ${Math.min(10, Math.max(8, 9 / zoom))}px Inter, system-ui, sans-serif`;
+      ctx.fillText(node.status.toUpperCase(), innerX + 8, innerY + 12, 76);
+      ctx.fillStyle = "#fcd34d";
+      ctx.font = `600 ${Math.min(11, Math.max(8, 10 / zoom))}px Inter, system-ui, sans-serif`;
+      ctx.fillText(`DECISION · ${node.options.length} options`, innerX, node.y + node.height - 12, innerW);
     }
   }
   ctx.restore();
@@ -526,10 +723,10 @@ function drawConnector(
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  if (selected) {
+  if (selected || hasBindingError) {
     tracePath();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
-    ctx.lineWidth = (baseWidth + 6) / zoom;
+    ctx.strokeStyle = selected ? "rgba(56, 189, 248, 0.35)" : "rgba(244, 63, 94, 0.25)";
+    ctx.lineWidth = (baseWidth + (selected ? 6 : 5)) / zoom;
     ctx.setLineDash([]);
     ctx.stroke();
   }

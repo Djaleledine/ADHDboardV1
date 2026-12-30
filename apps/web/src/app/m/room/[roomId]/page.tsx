@@ -16,8 +16,11 @@ import {
   type MobileRichAddPayload,
 } from "../../../../components/mobile/MobileBoardCanvas";
 import { MobileBottomSheet } from "../../../../components/mobile/MobileBottomSheet";
+import { SendViaArrowPopover } from "../../../../components/dataflow/SendViaArrowPopover";
+import { TransferProvider } from "../../../../components/dataflow/TransferContext";
 import { autoArrangeGrid } from "../../../../canvas/organize";
 import { BOARD_TEMPLATES, type TemplateId } from "../../../../canvas/templates";
+import { useAutoDataFlow } from "../../../../hooks/useAutoDataFlow";
 import { useWorkspace } from "../../../../hooks/useWorkspace";
 
 const RECENT_ROOMS_KEY = "velocanvas_recent_rooms";
@@ -167,6 +170,8 @@ function MobileRoomPageInner({ roomId }: { roomId: string }) {
     isSandboxMode,
     readOnly,
     blobStore,
+    crdtDoc,
+    spatialWorker,
     provider,
     createNode,
     upsertNodesBatch,
@@ -179,6 +184,12 @@ function MobileRoomPageInner({ roomId }: { roomId: string }) {
     ticket,
     onAuthExpired: handleAuthExpired,
   });
+
+  const dataFlow = useAutoDataFlow(
+    crdtDoc.current,
+    spatialWorker.current,
+    ready && !readOnly,
+  );
 
   // Record visited room in localStorage so /m and /m/boards list cached boards
   useEffect(() => {
@@ -388,8 +399,22 @@ function MobileRoomPageInner({ roomId }: { roomId: string }) {
         createNode("miniapp", worldX, worldY, "calculator");
         return;
       }
+      if (kind === "slider") {
+        createNode("miniapp", worldX, worldY, "slider");
+        return;
+      }
       if (kind === "kanban") {
         createNode("kanban", worldX, worldY);
+        return;
+      }
+      if (
+        kind === "gantt" ||
+        kind === "table" ||
+        kind === "chart" ||
+        kind === "mindmap" ||
+        kind === "decision"
+      ) {
+        createNode(kind, worldX, worldY);
         return;
       }
       if (kind === "frame") {
@@ -474,42 +499,55 @@ function MobileRoomPageInner({ roomId }: { roomId: string }) {
         />
       )}
 
-      <MobileAppShell
-        title={roomId === "sandbox-local" ? "Local Board" : roomId}
-        syncStatus={mapSyncTone(status, isSandboxMode, ready)}
-        roomId={roomId}
-        desktopHref={`/room/${encodeURIComponent(roomId)}`}
-        hideInstallBanner
-        headerRight={
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            aria-label="Share live room URL"
-            title="Share room"
-            className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)] shrink-0"
-          >
-            <Share2 className="w-4 h-4" />
-          </button>
-        }
+      <TransferProvider
+        nodes={snapshot.nodes}
+        edges={snapshot.edges}
+        variables={snapshot.variables ?? {}}
+        bindingErrors={dataFlow.bindingErrors}
+        executeTransfer={dataFlow.executeTransfer}
+        updateVariable={dataFlow.updateVariable}
+        unlinkBinding={dataFlow.unlinkBinding}
+        toggleBindingMode={dataFlow.toggleBindingMode}
+        readOnly={readOnly}
       >
-        <MobileBoardCanvas
-          nodes={snapshot.nodes}
-          edges={snapshot.edges}
-          strokes={snapshot.strokes}
-          blobStore={blobStore}
+        <MobileAppShell
+          title={roomId === "sandbox-local" ? "Local Board" : roomId}
+          syncStatus={mapSyncTone(status, isSandboxMode, ready)}
           roomId={roomId}
-          readOnly={readOnly}
-          onPatchNode={handlePatchNode}
-          onQuickAdd={handleQuickAdd}
-          onAddRichNode={handleAddRichNode}
-          onDeleteNode={handleDeleteNode}
-          onDuplicateNode={handleDuplicateNode}
-          onUndo={readOnly ? undefined : undo}
-          onRedo={readOnly ? undefined : redo}
-          onAutoArrange={readOnly ? undefined : handleAutoArrange}
-          onAutoOrganize={readOnly ? undefined : handleAutoArrange}
-        />
-      </MobileAppShell>
+          desktopHref={`/room/${encodeURIComponent(roomId)}`}
+          hideInstallBanner
+          headerRight={
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              aria-label="Share live room URL"
+              title="Share room"
+              className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)] shrink-0"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          }
+        >
+          <MobileBoardCanvas
+            nodes={snapshot.nodes}
+            edges={snapshot.edges}
+            strokes={snapshot.strokes}
+            blobStore={blobStore}
+            roomId={roomId}
+            readOnly={readOnly}
+            onPatchNode={handlePatchNode}
+            onQuickAdd={handleQuickAdd}
+            onAddRichNode={handleAddRichNode}
+            onDeleteNode={handleDeleteNode}
+            onDuplicateNode={handleDuplicateNode}
+            onUndo={readOnly ? undefined : undo}
+            onRedo={readOnly ? undefined : redo}
+            onAutoArrange={readOnly ? undefined : handleAutoArrange}
+            onAutoOrganize={readOnly ? undefined : handleAutoArrange}
+          />
+        </MobileAppShell>
+        <SendViaArrowPopover />
+      </TransferProvider>
 
       <MobileBottomSheet
         open={shareOpen}

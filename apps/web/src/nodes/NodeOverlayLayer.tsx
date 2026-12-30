@@ -14,6 +14,11 @@ import { KanbanNode } from "./KanbanNode";
 import { FrameNode } from "./FrameNode";
 import { ImageNode } from "./ImageNode";
 import { MiniAppNode, type ExpressionEvaluator } from "./MiniAppNode";
+import { GanttNode } from "./GanttNode";
+import { TableNode } from "./TableNode";
+import { ChartNode } from "./ChartNode";
+import { MindMapNode } from "./MindMapNode";
+import { DecisionNode } from "./DecisionNode";
 
 export interface NodeOverlayLayerProps {
   camera: CameraState;
@@ -24,6 +29,7 @@ export interface NodeOverlayLayerProps {
   taskFocusMode: boolean;
   focusTargetNodeId?: string | null;
   readOnly?: boolean;
+  boardId?: string;
   maxMountedDomNodes?: number;
   allowCodeExecution?: boolean;
   evaluateExpression?: ExpressionEvaluator;
@@ -44,7 +50,14 @@ export interface NodeOverlayLayerProps {
 }
 
 function isTaskBearingNode(node: CanvasNode): boolean {
-  if (node.type === "checklist" || node.type === "kanban") return true;
+  if (
+    node.type === "checklist" ||
+    node.type === "kanban" ||
+    node.type === "gantt" ||
+    node.type === "decision"
+  ) {
+    return true;
+  }
   if (node.type === "markdown") {
     return /- \[[ xX]\] /.test(node.markdown);
   }
@@ -120,6 +133,7 @@ function NodeOverlayLayerInner({
   taskFocusMode,
   focusTargetNodeId = null,
   readOnly = false,
+  boardId,
   maxMountedDomNodes = MAX_MOUNTED_DOM_NODES,
   allowCodeExecution = false,
   evaluateExpression,
@@ -260,6 +274,52 @@ function NodeOverlayLayerInner({
                 blobStore={blobStore}
                 readOnly={readOnly}
                 onPatch={onPatch}
+              />
+            );
+            break;
+          case "gantt":
+            body = (
+              <GanttNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "table":
+            body = (
+              <TableNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "chart":
+            body = (
+              <ChartNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "mindmap":
+            body = (
+              <MindMapNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+              />
+            );
+            break;
+          case "decision":
+            body = (
+              <DecisionNode
+                node={node}
+                onPatch={(patch) => onPatch(node.id, patch)}
+                readOnly={readOnly}
+                boardId={boardId}
               />
             );
             break;

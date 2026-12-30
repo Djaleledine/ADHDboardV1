@@ -145,9 +145,10 @@ export function extractFirstNumber(val: unknown): number | null {
 
   // Match optional sign, digits with optional thousands separators or decimal part
   const match = trimmed.match(/[-+]?\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d+)?|[-+]?\d+(?:[.,]\d+)?/);
-  if (!match) return null;
+  const rawMatch = match?.[0];
+  if (!rawMatch) return null;
 
-  let token = match[0].replace(/\s+/g, "");
+  let token = rawMatch.replace(/\s+/g, "");
   const lastComma = token.lastIndexOf(",");
   const lastDot = token.lastIndexOf(".");
 

@@ -90,7 +90,7 @@ export function CommandPalette({
           a.label.toLowerCase().includes(term) ||
           (a.hint ?? "").toLowerCase().includes(term)
       )
-      .slice(0, commandOnly ? 10 : term ? 4 : 5)
+      .slice(0, commandOnly ? 24 : term ? 8 : 6)
       .map((action): PaletteEntry => ({ kind: "action", action }));
 
     if (commandOnly) return matchedActions;

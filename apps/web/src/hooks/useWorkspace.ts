@@ -670,9 +670,12 @@ export function useWorkspace(
 
       if (crdtDoc.nodesMap.size === 0) {
         if (initialTemplate) {
-          const { nodes, edges } = buildTemplatePayload(initialTemplate, 40, 40, 2, 0);
+          const { nodes, edges, variables } = buildTemplatePayload(initialTemplate, 40, 40, 2, 0);
           crdtDoc.upsertNodesBatch(nodes, "seed");
           for (const edge of edges) crdtDoc.upsertEdge(edge, "seed");
+          if (variables) {
+            for (const v of variables) crdtDoc.setVariable(v, "seed");
+          }
         } else if (!roomId.startsWith("e2e-") && !roomId.startsWith("blank-")) {
           createStarterBoard(crdtDoc);
         }
@@ -842,22 +845,63 @@ export function useWorkspace(
         case "miniapp": {
           const safeKind: MiniAppKind = miniAppKind === "workflow" ? "calculator" : miniAppKind;
           node = {
-            id, type: "miniapp", x, y, width: 310, height: 350, zIndex: maxZ + 1,
+            id, type: "miniapp", x, y, width: 310, height: safeKind === "slider" ? 360 : 350, zIndex: maxZ + 1,
             title:
               safeKind === "calculator"
                 ? "Calculator"
-                : safeKind === "timer"
-                  ? "Focus Timer"
-                  : safeKind === "converter"
-                    ? "Unit Converter"
-                    : "Goal Counter",
+                : safeKind === "slider"
+                  ? "Parameter Slider"
+                  : safeKind === "timer"
+                    ? "Focus Timer"
+                    : safeKind === "converter"
+                      ? "Unit Converter"
+                      : "Goal Counter",
             color: "#111827", tags: ["miniapp", safeKind], appKind: safeKind,
-            state: {
-              expr: "", result: "0", history: [],
-              durationSec: 1500, sessions: 0,
-              count: 0, target: 10,
-              category: "length", value: "1",
-            },
+            state:
+              safeKind === "slider"
+                ? {
+                    params: [
+                      {
+                        id: `param-${crypto.randomUUID().slice(0, 8)}`,
+                        name: "seats",
+                        label: "Seats",
+                        value: 50,
+                        min: 1,
+                        max: 500,
+                        step: 1,
+                        unit: "seats",
+                        kind: "slider",
+                      },
+                      {
+                        id: `param-${crypto.randomUUID().slice(0, 8)}`,
+                        name: "hourly_rate",
+                        label: "Hourly Rate",
+                        value: 120,
+                        min: 10,
+                        max: 500,
+                        step: 5,
+                        unit: "€/h",
+                        kind: "slider",
+                      },
+                      {
+                        id: `param-${crypto.randomUUID().slice(0, 8)}`,
+                        name: "discount",
+                        label: "Discount",
+                        value: 0.15,
+                        min: 0,
+                        max: 0.6,
+                        step: 0.01,
+                        unit: "ratio",
+                        kind: "slider",
+                      },
+                    ],
+                  }
+                : {
+                    expr: "", result: "0", history: [],
+                    durationSec: 1500, sessions: 0,
+                    count: 0, target: 10,
+                    category: "length", value: "1",
+                  },
             createdAt: now, updatedAt: now,
           };
           break;
@@ -912,6 +956,102 @@ export function useWorkspace(
             id, type: "image", x, y, width: 360, height: 280, zIndex: maxZ + 1,
             title: "Image", color: "#111827", tags: ["image"],
             src: "", caption: "", markers: [],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        case "gantt": {
+          const today = new Date().toISOString().slice(0, 10);
+          const plusDays = (d: number) => new Date(now + d * 86_400_000).toISOString().slice(0, 10);
+          node = {
+            id, type: "gantt", x, y, width: 520, height: 300, zIndex: maxZ + 1,
+            title: "Gantt Timeline", color: "#111827", tags: ["gantt", "timeline"],
+            zoomScale: "week",
+            showDependencies: true,
+            tasks: [
+              { id: `gt-${crypto.randomUUID().slice(0, 8)}`, title: "Discovery & Scope", startDate: today, endDate: plusDays(5), progress: 100, color: "#34d399" },
+              { id: `gt-${crypto.randomUUID().slice(0, 8)}`, title: "Core Build", startDate: plusDays(4), endDate: plusDays(12), progress: 45, color: "#38bdf8" },
+              { id: `gt-${crypto.randomUUID().slice(0, 8)}`, title: "Launch Gate", startDate: plusDays(13), endDate: plusDays(13), progress: 0, color: "#fbbf24", milestone: true },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        }
+        case "table": {
+          const cItem = `col-${crypto.randomUUID().slice(0, 6)}`;
+          const cQty = `col-${crypto.randomUUID().slice(0, 6)}`;
+          const cPrice = `col-${crypto.randomUUID().slice(0, 6)}`;
+          const cTotal = `col-${crypto.randomUUID().slice(0, 6)}`;
+          node = {
+            id, type: "table", x, y, width: 500, height: 300, zIndex: maxZ + 1,
+            title: "Live Table", color: "#111827", tags: ["table", "data"],
+            columns: [
+              { id: cItem, name: "Item", kind: "text" },
+              { id: cQty, name: "Qty", kind: "number", summary: "sum" },
+              { id: cPrice, name: "Price", kind: "currency", currencySymbol: "€", summary: "avg" },
+              { id: cTotal, name: "Total", kind: "formula", formula: "qty * price", summary: "sum" },
+            ],
+            rows: [
+              { id: `row-${crypto.randomUUID().slice(0, 8)}`, cells: { [cItem]: "Seats License", [cQty]: 50, [cPrice]: 120, [cTotal]: 6000 } },
+              { id: `row-${crypto.randomUUID().slice(0, 8)}`, cells: { [cItem]: "Onboarding", [cQty]: 1, [cPrice]: 1500, [cTotal]: 1500 } },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        }
+        case "chart":
+          node = {
+            id, type: "chart", x, y, width: 380, height: 290, zIndex: maxZ + 1,
+            title: "Live Chart / KPI", color: "#111827", tags: ["chart", "kpi"],
+            chartKind: "bar",
+            unit: "€",
+            subtitle: "Live bound metrics",
+            targetValue: 10000,
+            series: [
+              { id: `pt-${crypto.randomUUID().slice(0, 8)}`, label: "Q1", value: 4200, color: "#38bdf8" },
+              { id: `pt-${crypto.randomUUID().slice(0, 8)}`, label: "Q2", value: 6800, color: "#34d399" },
+              { id: `pt-${crypto.randomUUID().slice(0, 8)}`, label: "Q3", value: 5400, color: "#a78bfa" },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        case "mindmap": {
+          const rootId = `mm-root-${crypto.randomUUID().slice(0, 6)}`;
+          node = {
+            id, type: "mindmap", x, y, width: 440, height: 320, zIndex: maxZ + 1,
+            title: "Mind-Map", color: "#111827", tags: ["mindmap", "ideas"],
+            layout: "right",
+            branches: [
+              { id: rootId, parentId: null, text: "Central Goal", color: "#38bdf8" },
+              { id: `mm-${crypto.randomUUID().slice(0, 6)}`, parentId: rootId, text: "Core Pillar", color: "#a78bfa" },
+              { id: `mm-${crypto.randomUUID().slice(0, 6)}`, parentId: rootId, text: "Quick Win", color: "#34d399" },
+            ],
+            createdAt: now, updatedAt: now,
+          };
+          break;
+        }
+        case "decision":
+          node = {
+            id, type: "decision", x, y, width: 400, height: 340, zIndex: maxZ + 1,
+            title: "Decision Gate", color: "#111827", tags: ["decision", "approval"],
+            status: "review",
+            owner: localUserRef.current.name,
+            summary: "Select the best rollout option before greenlighting execution.",
+            options: [
+              {
+                id: `opt-${crypto.randomUUID().slice(0, 6)}`,
+                title: "Phased Rollout",
+                pros: ["Lower risk", "Fast feedback loop"],
+                cons: ["Two-week overlap"],
+                score: 8,
+              },
+              {
+                id: `opt-${crypto.randomUUID().slice(0, 6)}`,
+                title: "Big-Bang Cutover",
+                pros: ["Single launch date"],
+                cons: ["Higher blast radius"],
+                score: 5,
+              },
+            ],
             createdAt: now, updatedAt: now,
           };
           break;
