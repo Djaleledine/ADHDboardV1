@@ -4271,7 +4271,7 @@ export function MobileBoardCanvas({
                                 type="button"
                                 aria-label={`Remove ${p.name}`}
                                 onClick={() =>
-                                  onPatchNode(ma.id, {
+                                  onPatchNode?.(ma.id, {
                                     state: { ...ma.state, params: params.filter((x) => x.id !== p.id) },
                                     updatedAt: Date.now(),
                                   } as Partial<CanvasNode>)
@@ -4296,7 +4296,7 @@ export function MobileBoardCanvas({
                             const nextParams = params.map((item) =>
                               item.id === p.id ? { ...item, value: nextVal } : item,
                             );
-                            onPatchNode(ma.id, {
+                            onPatchNode?.(ma.id, {
                               state: { ...ma.state, params: nextParams },
                               updatedAt: Date.now(),
                             } as Partial<CanvasNode>);
@@ -4317,7 +4317,7 @@ export function MobileBoardCanvas({
                               const nextParams = params.map((item) =>
                                 item.id === p.id ? { ...item, value: nextVal } : item,
                               );
-                              onPatchNode(ma.id, {
+                              onPatchNode?.(ma.id, {
                                 state: { ...ma.state, params: nextParams },
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>);
@@ -4350,7 +4350,7 @@ export function MobileBoardCanvas({
                             step: 1,
                             kind: "slider",
                           };
-                          onPatchNode(ma.id, {
+                          onPatchNode?.(ma.id, {
                             state: { ...ma.state, params: [...params, next] },
                             updatedAt: Date.now(),
                           } as Partial<CanvasNode>);
@@ -4422,7 +4422,7 @@ export function MobileBoardCanvas({
                             type="button"
                             aria-label="Delete marker"
                             onClick={() =>
-                              onPatchNode(imgNode.id, {
+                              onPatchNode?.(imgNode.id, {
                                 markers: markers.filter((x) => x.id !== m.id),
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>)
@@ -4440,7 +4440,7 @@ export function MobileBoardCanvas({
                           e.preventDefault();
                           const txt = newMarkerText.trim();
                           if (!txt) return;
-                          onPatchNode(imgNode.id, {
+                          onPatchNode?.(imgNode.id, {
                             markers: [...markers, { id: crypto.randomUUID(), xPct: 0.5, yPct: 0.5, text: txt }],
                             updatedAt: Date.now(),
                           } as Partial<CanvasNode>);
@@ -4549,7 +4549,7 @@ export function MobileBoardCanvas({
                             type="button"
                             aria-label="Delete bookmark"
                             onClick={() =>
-                              onPatchNode(vid.id, {
+                              onPatchNode?.(vid.id, {
                                 bookmarks: vid.bookmarks.filter((x) => x.id !== bm.id),
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>)
@@ -4567,7 +4567,7 @@ export function MobileBoardCanvas({
                           e.preventDefault();
                           const label = newBookmarkText.trim();
                           if (!label) return;
-                          onPatchNode(vid.id, {
+                          onPatchNode?.(vid.id, {
                             bookmarks: [
                               ...vid.bookmarks,
                               { id: crypto.randomUUID(), timeSeconds: 0, label },
@@ -4613,7 +4613,7 @@ export function MobileBoardCanvas({
                             type="button"
                             aria-label={`Select frame color ${swatch}`}
                             onClick={() =>
-                              onPatchNode(frame.id, { color: swatch, updatedAt: Date.now() })
+                              onPatchNode?.(frame.id, { color: swatch, updatedAt: Date.now() })
                             }
                             className={`h-8 w-8 rounded-full border-2 ${
                               frame.color === swatch ? "border-[var(--vc-text)] scale-110" : "border-transparent"
@@ -4632,7 +4632,7 @@ export function MobileBoardCanvas({
                           key={ar}
                           type="button"
                           onClick={() =>
-                            onPatchNode(frame.id, {
+                            onPatchNode?.(frame.id, {
                               aspectRatio: ar,
                               updatedAt: Date.now(),
                             } as Partial<CanvasNode>)
@@ -4677,7 +4677,7 @@ export function MobileBoardCanvas({
                         type="button"
                         aria-label={`Remove tag ${tag}`}
                         onClick={() =>
-                          onPatchNode(editingNode.id, {
+                          onPatchNode?.(editingNode.id, {
                             tags: editingNode.tags.filter((t) => t !== tag),
                             updatedAt: Date.now(),
                           })
@@ -4694,7 +4694,7 @@ export function MobileBoardCanvas({
                     e.preventDefault();
                     const cleaned = newTagText.trim().replace(/^#+/, "");
                     if (!cleaned || editingNode.tags.includes(cleaned)) return;
-                    onPatchNode(editingNode.id, {
+                    onPatchNode?.(editingNode.id, {
                       tags: [...editingNode.tags, cleaned],
                       updatedAt: Date.now(),
                     });
@@ -4731,7 +4731,7 @@ export function MobileBoardCanvas({
                       value={gNode.zoomScale}
                       disabled={readOnly}
                       onChange={(e) =>
-                        onPatchNode(gNode.id, {
+                        onPatchNode?.(gNode.id, {
                           zoomScale: e.target.value as GanttNodeData["zoomScale"],
                           updatedAt: Date.now(),
                         } as Partial<CanvasNode>)
@@ -4755,7 +4755,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label="Task title"
                           onChange={(e) =>
-                            onPatchNode(gNode.id, {
+                            onPatchNode?.(gNode.id, {
                               tasks: gNode.tasks.map((t) =>
                                 t.id === task.id ? { ...t, title: e.target.value } : t,
                               ),
@@ -4789,7 +4789,7 @@ export function MobileBoardCanvas({
                             type="button"
                             aria-label={`Delete ${task.title}`}
                             onClick={() =>
-                              onPatchNode(gNode.id, {
+                              onPatchNode?.(gNode.id, {
                                 tasks: gNode.tasks.filter((t) => t.id !== task.id),
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>)
@@ -4807,7 +4807,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label={`${task.title} start date`}
                           onChange={(e) =>
-                            onPatchNode(gNode.id, {
+                            onPatchNode?.(gNode.id, {
                               tasks: gNode.tasks.map((t) =>
                                 t.id === task.id ? { ...t, startDate: e.target.value } : t,
                               ),
@@ -4822,7 +4822,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label={`${task.title} end date`}
                           onChange={(e) =>
-                            onPatchNode(gNode.id, {
+                            onPatchNode?.(gNode.id, {
                               tasks: gNode.tasks.map((t) =>
                                 t.id === task.id ? { ...t, endDate: e.target.value } : t,
                               ),
@@ -4841,7 +4841,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label={`${task.title} progress`}
                           onChange={(e) =>
-                            onPatchNode(gNode.id, {
+                            onPatchNode?.(gNode.id, {
                               tasks: gNode.tasks.map((t) =>
                                 t.id === task.id ? { ...t, progress: Number(e.target.value) } : t,
                               ),
@@ -4862,7 +4862,7 @@ export function MobileBoardCanvas({
                         if (!title) return;
                         const today = new Date().toISOString().slice(0, 10);
                         const end = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
-                        onPatchNode(gNode.id, {
+                        onPatchNode?.(gNode.id, {
                           tasks: [
                             ...gNode.tasks,
                             {
@@ -4930,7 +4930,7 @@ export function MobileBoardCanvas({
                                       disabled={readOnly}
                                       aria-label={col.name}
                                       onChange={(e) =>
-                                        onPatchNode(tNode.id, {
+                                        onPatchNode?.(tNode.id, {
                                           rows: tNode.rows.map((r) =>
                                             r.id === row.id
                                               ? { ...r, cells: { ...r.cells, [col.id]: e.target.checked } }
@@ -4952,7 +4952,7 @@ export function MobileBoardCanvas({
                                           col.kind === "number" || col.kind === "currency"
                                             ? Number(e.target.value)
                                             : e.target.value;
-                                        onPatchNode(tNode.id, {
+                                        onPatchNode?.(tNode.id, {
                                           rows: tNode.rows.map((r) =>
                                             r.id === row.id
                                               ? { ...r, cells: { ...r.cells, [col.id]: nextVal } }
@@ -4973,7 +4973,7 @@ export function MobileBoardCanvas({
                                   type="button"
                                   aria-label="Delete row"
                                   onClick={() =>
-                                    onPatchNode(tNode.id, {
+                                    onPatchNode?.(tNode.id, {
                                       rows: tNode.rows.filter((r) => r.id !== row.id),
                                       updatedAt: Date.now(),
                                     } as Partial<CanvasNode>)
@@ -4998,7 +4998,7 @@ export function MobileBoardCanvas({
                           cells[col.id] =
                             col.kind === "checkbox" ? false : col.kind === "number" || col.kind === "currency" ? 0 : "";
                         }
-                        onPatchNode(tNode.id, {
+                        onPatchNode?.(tNode.id, {
                           rows: [...tNode.rows, { id: `row-${Date.now().toString(36)}`, cells }],
                           updatedAt: Date.now(),
                         } as Partial<CanvasNode>);
@@ -5025,7 +5025,7 @@ export function MobileBoardCanvas({
                         type="button"
                         disabled={readOnly}
                         onClick={() =>
-                          onPatchNode(cNode.id, {
+                          onPatchNode?.(cNode.id, {
                             chartKind: kind,
                             updatedAt: Date.now(),
                           } as Partial<CanvasNode>)
@@ -5049,7 +5049,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label="Data point label"
                           onChange={(e) =>
-                            onPatchNode(cNode.id, {
+                            onPatchNode?.(cNode.id, {
                               series: cNode.series.map((p) =>
                                 p.id === pt.id ? { ...p, label: e.target.value } : p,
                               ),
@@ -5064,7 +5064,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label={`${pt.label} value`}
                           onChange={(e) =>
-                            onPatchNode(cNode.id, {
+                            onPatchNode?.(cNode.id, {
                               series: cNode.series.map((p) =>
                                 p.id === pt.id ? { ...p, value: Number(e.target.value) || 0 } : p,
                               ),
@@ -5078,7 +5078,7 @@ export function MobileBoardCanvas({
                             type="button"
                             aria-label={`Delete ${pt.label}`}
                             onClick={() =>
-                              onPatchNode(cNode.id, {
+                              onPatchNode?.(cNode.id, {
                                 series: cNode.series.filter((p) => p.id !== pt.id),
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>)
@@ -5098,7 +5098,7 @@ export function MobileBoardCanvas({
                         const label = newChartLabel.trim();
                         if (!label) return;
                         const val = Number(newChartValue) || 0;
-                        onPatchNode(cNode.id, {
+                        onPatchNode?.(cNode.id, {
                           series: [
                             ...cNode.series,
                             { id: `pt-${Date.now().toString(36)}`, label, value: val, color: "#8b5cf6" },
@@ -5151,7 +5151,7 @@ export function MobileBoardCanvas({
                           disabled={readOnly}
                           aria-label="Branch text"
                           onChange={(e) =>
-                            onPatchNode(mNode.id, {
+                            onPatchNode?.(mNode.id, {
                               branches: mNode.branches.map((b) =>
                                 b.id === branch.id ? { ...b, text: e.target.value } : b,
                               ),
@@ -5184,7 +5184,7 @@ export function MobileBoardCanvas({
                             type="button"
                             aria-label={`Delete branch ${branch.text}`}
                             onClick={() =>
-                              onPatchNode(mNode.id, {
+                              onPatchNode?.(mNode.id, {
                                 branches: mNode.branches.filter((b) => b.id !== branch.id && b.parentId !== branch.id),
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>)
@@ -5203,7 +5203,7 @@ export function MobileBoardCanvas({
                         e.preventDefault();
                         const text = newBranchText.trim();
                         if (!text) return;
-                        onPatchNode(mNode.id, {
+                        onPatchNode?.(mNode.id, {
                           branches: [
                             ...mNode.branches,
                             {
@@ -5251,7 +5251,7 @@ export function MobileBoardCanvas({
                         type="button"
                         disabled={readOnly}
                         onClick={() =>
-                          onPatchNode(dNode.id, {
+                          onPatchNode?.(dNode.id, {
                             status: st,
                             updatedAt: Date.now(),
                           } as Partial<CanvasNode>)
@@ -5273,7 +5273,7 @@ export function MobileBoardCanvas({
                     aria-label="Decision summary"
                     placeholder="Proposal summary…"
                     onChange={(e) =>
-                      onPatchNode(dNode.id, {
+                      onPatchNode?.(dNode.id, {
                         summary: e.target.value,
                         updatedAt: Date.now(),
                       } as Partial<CanvasNode>)
@@ -5290,7 +5290,7 @@ export function MobileBoardCanvas({
                             disabled={readOnly}
                             aria-label={`Choose ${opt.title}`}
                             onClick={() =>
-                              onPatchNode(dNode.id, {
+                              onPatchNode?.(dNode.id, {
                                 chosenOptionId: opt.id,
                                 updatedAt: Date.now(),
                               } as Partial<CanvasNode>)
@@ -5309,7 +5309,7 @@ export function MobileBoardCanvas({
                             disabled={readOnly}
                             aria-label="Option title"
                             onChange={(e) =>
-                              onPatchNode(dNode.id, {
+                              onPatchNode?.(dNode.id, {
                                 options: dNode.options.map((o) =>
                                   o.id === opt.id ? { ...o, title: e.target.value } : o,
                                 ),
@@ -5349,7 +5349,7 @@ export function MobileBoardCanvas({
                           e.preventDefault();
                           const title = newOptionTitle.trim();
                           if (!title) return;
-                          onPatchNode(dNode.id, {
+                          onPatchNode?.(dNode.id, {
                             options: [
                               ...dNode.options,
                               { id: `opt-${Date.now().toString(36)}`, title, pros: [], cons: [], score: 7 },
@@ -5378,7 +5378,7 @@ export function MobileBoardCanvas({
                         type="button"
                         onClick={() => {
                           const approvedAt = Date.now();
-                          onPatchNode(dNode.id, {
+                          onPatchNode?.(dNode.id, {
                             status: "approved",
                             stamp: {
                               approvedBy: dNode.owner || "Mobile Reviewer",
