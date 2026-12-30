@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
         />
       </head>
-      <body className="antialiased bg-[var(--vc-bg)] text-[var(--vc-text)] overscroll-none">
+      <body className="antialiased bg-[var(--vc-bg)] text-[var(--vc-text)]">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[999] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-sky-500 focus:text-slate-950 focus:font-semibold focus:text-sm"

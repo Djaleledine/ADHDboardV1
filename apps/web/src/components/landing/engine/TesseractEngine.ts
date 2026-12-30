@@ -10,7 +10,6 @@ import {
   type ThemeVariant,
 } from "./formations";
 import { createFlowArrowsRig, type FlowArrowsRig } from "./flowArrows3d";
-import { projectTesseract, TESSERACT_EDGES, type ProjectedVertex } from "./math4d";
 import {
   createFpsWatchdog,
   getTierConfig,
@@ -27,7 +26,7 @@ export interface TesseractEngineOptions {
   onReady?: () => void;
 }
 
-const UP_AXIS = new THREE.Vector3(0, 1, 0);
+
 
 function detectDomTheme(): ThemeVariant {
   if (typeof document === "undefined") return "dark";
@@ -76,18 +75,11 @@ export class TesseractEngine {
   private readonly fillLight: THREE.HemisphereLight;
 
   private readonly dummy = new THREE.Object3D();
-  private readonly tmpVecA = new THREE.Vector3();
-  private readonly tmpVecB = new THREE.Vector3();
-  private readonly tmpDir = new THREE.Vector3();
-  private readonly tmpMid = new THREE.Vector3();
   private readonly tmpColorA = new THREE.Color();
   private readonly tmpColorB = new THREE.Color();
   private readonly tmpColorOut = new THREE.Color();
   private readonly tmpBgA = new THREE.Color();
   private readonly tmpBgB = new THREE.Color();
-  private readonly tmpStrutColor = new THREE.Color();
-  private readonly tmpVertexColor = new THREE.Color();
-  private readonly projectedVerts: ProjectedVertex[] = [];
 
   private cubeCount: number;
   private waveDelays: number[];
@@ -444,22 +436,29 @@ export class TesseractEngine {
     this.smoothPtrY += (this.pointerY - this.smoothPtrY) * ptrDamp;
 
     // Position the stage group responsively per viewport class
+    const transBurst = Math.sin(frac * Math.PI); // 0 at chapter center, 1 mid-morph
     if (this.width < 768) {
-      // Mobile: upper 38svh theater zone
-      this.stageGroup.position.set(0, 1.55, -0.4);
-      this.stageGroup.scale.setScalar(0.68);
+      // Mobile: crisp unobstructed top 42svh showcase zone
+      this.stageGroup.position.set(0, 1.42, 0.2);
+      this.stageGroup.scale.setScalar(0.76 - transBurst * 0.08);
     } else if (this.width < 1024) {
-      this.stageGroup.position.set(0.95, 0.05, -0.2);
-      this.stageGroup.scale.setScalar(0.84);
+      this.stageGroup.position.set(1.05, 0.05, -0.1);
+      this.stageGroup.scale.setScalar(0.92 - transBurst * 0.08);
     } else {
-      // Desktop: right 54% focal zone so left editorial copy stays unobstructed
-      const haloShift = chA >= 5 ? lerpNum(0, -1.35, Math.max(0, p - 5)) : 0;
-      this.stageGroup.position.set(1.75 + haloShift, 0.02, 0);
-      this.stageGroup.scale.setScalar(chA >= 6 ? 1.15 : 1.0);
+      // Desktop: bold right-side sculpture so left copy stays crisp
+      const haloShift = chA >= 5 ? lerpNum(0, -1.25, Math.max(0, p - 5)) : 0;
+      this.stageGroup.position.set(1.85 + haloShift, 0.04, 0.2);
+      this.stageGroup.scale.setScalar((chA >= 6 ? 1.12 : 1.06) - transBurst * 0.09);
     }
 
-    this.stageGroup.rotation.y = this.smoothPtrX * 0.14 + (this.reducedMotion ? 0 : Math.sin(this.elapsedTime * 0.25) * 0.06);
-    this.stageGroup.rotation.x = this.smoothPtrY * 0.08;
+    // Dynamic sculptural orbit & isometric hero angle across chapters
+    const chapterYaw = p * 0.72 + this.smoothPtrX * 0.22 + (this.reducedMotion ? 0 : Math.sin(this.elapsedTime * 0.35) * 0.08);
+    const chapterPitch = 0.28 + Math.sin(p * 1.15) * 0.14 + this.smoothPtrY * 0.1;
+    this.stageGroup.rotation.set(chapterPitch, chapterYaw, 0);
+
+    // Subtle zoom/dezoom camera rhythm as you morph between chapters
+    const baseZ = this.width < 768 ? 7.6 : this.width < 1024 ? 7.2 : 6.7;
+    this.camera.position.z = baseZ + transBurst * 0.95;
 
     // Background subtly tinted toward chapter accent while staying strictly theme-faithful
     this.tmpBgA.set(palA.bgHex);
@@ -474,20 +473,28 @@ export class TesseractEngine {
       time: this.reducedMotion ? 0 : this.elapsedTime,
     };
 
-    // 1. Update morphing cube InstancedMesh
+    // 1. Update morphing cube InstancedMesh with tactile shatter/swirl burst between chapters
     for (let i = 0; i < this.cubeCount; i++) {
       const t = staggeredMorphFactor(frac, this.waveDelays[i]!);
       const a = computeFormationCube(chA, i, this.cubeCount, this.theme, ctx);
       const b = computeFormationCube(chB, i, this.cubeCount, this.theme, ctx);
 
+      // Per-cube radial swirl arc peak at mid-transition so shapes visibly morph & reassemble
+      const localBurst = this.reducedMotion ? 0 : Math.sin(t * Math.PI);
+      const angle = (i / Math.max(1, this.cubeCount)) * Math.PI * 2;
+      const spread = localBurst * 0.58;
+      const bx = Math.cos(angle + t * 1.4) * spread;
+      const by = Math.sin(angle * 1.7 + t) * spread * 0.55;
+      const bz = Math.sin(angle - t * 1.2) * spread;
+
       this.dummy.position.set(
-        lerpNum(a.px, b.px, t),
-        lerpNum(a.py, b.py, t),
-        lerpNum(a.pz, b.pz, t)
+        lerpNum(a.px, b.px, t) + bx,
+        lerpNum(a.py, b.py, t) + by,
+        lerpNum(a.pz, b.pz, t) + bz
       );
       this.dummy.rotation.set(
-        lerpNum(a.rx, b.rx, t),
-        lerpNum(a.ry, b.ry, t),
+        lerpNum(a.rx, b.rx, t) + localBurst * 0.85,
+        lerpNum(a.ry, b.ry, t) + localBurst * 1.1,
         lerpNum(a.rz, b.rz, t)
       );
       this.dummy.scale.set(
@@ -506,69 +513,11 @@ export class TesseractEngine {
     this.cubeMesh.instanceMatrix.needsUpdate = true;
     if (this.cubeMesh.instanceColor) this.cubeMesh.instanceColor.needsUpdate = true;
 
-    // 2. Update real 4D Tesseract wireframe (strongest in Ch 0 Hero & Ch 6 Halo, subtle elsewhere)
-    const tesseractScale =
-      p < 1.2
-        ? lerpNum(1.75, 1.35, Math.min(1, p / 1.2))
-        : p > 5.0
-          ? lerpNum(1.25, 2.15, Math.min(1, p - 5.0))
-          : 1.45;
-    const tesseractOpacity =
-      p < 1.0
-        ? lerpNum(0.92, 0.28, p)
-        : p > 5.2
-          ? lerpNum(0.28, 0.65, (p - 5.2) / 0.8)
-          : 0.22;
+    // 2. Keep background 4D wireframe hidden so the sculptural morphing cubes own the stage
+    this.strutMesh.visible = false;
+    this.vertexMesh.visible = false;
 
-    const axw = p * 0.62 + ctx.time * 0.28;
-    const ayw = p * 0.44 + ctx.time * 0.19;
-    const azw = p * 0.28 + ctx.time * 0.11;
-
-    projectTesseract(axw, ayw, azw, 3.2, tesseractScale, this.projectedVerts);
-
-    this.tmpStrutColor.set(palA.strutHex).lerp(this.tmpColorB.set(palB.strutHex), frac);
-    this.strutMat.color.copy(this.tmpStrutColor);
-    this.strutMat.emissive.copy(this.tmpStrutColor);
-    this.strutMat.opacity = this.theme === "light" ? tesseractOpacity * 0.72 : tesseractOpacity;
-
-    for (let e = 0; e < 32; e++) {
-      const [i0, i1] = TESSERACT_EDGES[e]!;
-      const p0 = this.projectedVerts[i0]!;
-      const p1 = this.projectedVerts[i1]!;
-      this.tmpVecA.set(p0.x, p0.y, p0.z);
-      this.tmpVecB.set(p1.x, p1.y, p1.z);
-      this.tmpDir.subVectors(this.tmpVecB, this.tmpVecA);
-      const len = Math.max(0.001, this.tmpDir.length());
-      this.tmpDir.divideScalar(len);
-
-      this.tmpMid.addVectors(this.tmpVecA, this.tmpVecB).multiplyScalar(0.5);
-      this.dummy.position.copy(this.tmpMid);
-      this.dummy.quaternion.setFromUnitVectors(UP_AXIS, this.tmpDir);
-
-      const avgW = (p0.wNorm + p1.wNorm) * 0.5;
-      const thickness = (0.65 + avgW * 0.85) * (tesseractOpacity > 0.4 ? 1.0 : 0.68);
-      this.dummy.scale.set(thickness, len, thickness);
-      this.dummy.updateMatrix();
-      this.strutMesh.setMatrixAt(e, this.dummy.matrix);
-    }
-    this.strutMesh.instanceMatrix.needsUpdate = true;
-
-    this.tmpVertexColor.set(palA.vertexHex).lerp(this.tmpColorB.set(palB.vertexHex), frac);
-    this.vertexMat.color.copy(this.tmpVertexColor);
-    this.vertexMat.emissive.copy(this.tmpStrutColor);
-
-    for (let v = 0; v < 16; v++) {
-      const pv = this.projectedVerts[v]!;
-      this.dummy.position.set(pv.x, pv.y, pv.z);
-      this.dummy.rotation.set(axw * 0.5, ayw * 0.5, 0);
-      const nodeScale = (0.65 + pv.wNorm * 0.85) * (tesseractOpacity > 0.4 ? 1.0 : 0.62);
-      this.dummy.scale.setScalar(nodeScale);
-      this.dummy.updateMatrix();
-      this.vertexMesh.setMatrixAt(v, this.dummy.matrix);
-    }
-    this.vertexMesh.instanceMatrix.needsUpdate = true;
-
-    // 3. Update glowing 3D Bézier flow arrows
+    // 3. Update glowing 3D Bézier flow arrows (visible in Ch 2 & Ch 5)
     this.flowArrows.update(ctx.time, p, palA.arrowA, palA.arrowB);
 
     // 4. Subtle ground shadow plane alpha fades when unfolded

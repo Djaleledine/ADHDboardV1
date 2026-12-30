@@ -137,32 +137,42 @@ export function computeFormationCube(
   const gridDim = count >= 64 ? 4 : count >= 48 ? 4 : 3;
 
   switch (chapter) {
-    // Ch 0: 4D Breathing Tesseract — nested micro-cube lattice inside the hypercube core
+    // Ch 0: Hero — Bold 3D Architectural Cube Monolith (stacked rounded cubes)
     case 0: {
       const lx = i % gridDim;
       const ly = Math.floor(i / gridDim) % gridDim;
       const lz = Math.floor(i / (gridDim * gridDim));
       const layers = Math.ceil(count / (gridDim * gridDim));
-      const cx = (lx - (gridDim - 1) / 2) * 0.42;
-      const cy = (ly - (gridDim - 1) / 2) * 0.42;
-      const cz = (lz - (layers - 1) / 2) * 0.42;
+      const step = count >= 48 ? 0.56 : 0.68;
+      const cx = (lx - (gridDim - 1) / 2) * step;
+      const cy = (ly - (gridDim - 1) / 2) * step;
+      const cz = (lz - (layers - 1) / 2) * step;
       const dist = Math.hypot(cx, cy, cz);
-      const breath = 1 + Math.sin(ctx.time * 1.15 - dist * 1.4) * 0.08;
-      const s = (0.2 - dist * 0.03) * (count <= 27 ? 1.18 : 1);
-      const col =
-        i % 5 === 0 ? pal.secondary : i % 3 === 0 ? pal.primary : i % 2 === 0 ? pal.tertiary : pal.neutral;
+      const pulse = 1 + Math.sin(ctx.time * 1.4 - dist * 1.2) * 0.045;
+      const isCorner =
+        (lx === 0 || lx === gridDim - 1) &&
+        (ly === 0 || ly === gridDim - 1) &&
+        (lz === 0 || lz === layers - 1);
+      const size = step * 0.84;
+      const col = isCorner
+        ? pal.secondary
+        : (lx + ly + lz) % 3 === 0
+          ? pal.primary
+          : (lx + ly) % 2 === 0
+            ? pal.tertiary
+            : pal.neutral;
       return makeTransform(
-        cx * breath,
-        cy * breath,
-        cz * breath,
-        dist * 0.15,
-        ctx.time * 0.12 + dist * 0.1,
+        cx * pulse,
+        cy * pulse,
+        cz * pulse,
         0,
-        Math.max(0.11, s),
-        Math.max(0.11, s),
-        Math.max(0.11, s),
+        0,
+        0,
+        size,
+        size,
+        size,
         col,
-        i % 5 === 0 ? 0.42 : 0.12
+        isCorner ? 0.55 : 0.16
       );
     }
 

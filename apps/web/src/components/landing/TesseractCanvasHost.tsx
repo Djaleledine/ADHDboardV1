@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { projectTesseract, TESSERACT_EDGES } from "./engine/math4d";
+import React, { useEffect, useRef, useState } from "react";
 import type { FocusPreviewMode, SuiteSubMode } from "./engine/formations";
 import { detectInitialQualityTier, type QualityTier } from "./engine/qualityTier";
 import type { TesseractEngine } from "./engine/TesseractEngine";
@@ -17,14 +16,13 @@ export interface TesseractCanvasHostProps {
 }
 
 /**
- * SSR-first 4D Tesseract crest rendered immediately on Frame 1 (LCP < 0.8s, CLS = 0).
+ * SSR-first 3D Cube Stack crest rendered immediately on Frame 1 (LCP < 0.8s, CLS = 0).
  * Asynchronously mounts the Three.js WebGL2 TesseractEngine and fades it in cleanly.
  * Also serves as the crisp zero-GPU fallback when WebGL is unavailable, context is lost,
  * reduced motion is active, or Low-Power Mode is enabled.
  */
 export function TesseractCanvasHost({
   scrollProgress,
-  activeChapter,
   liveSeats,
   suiteMode,
   focusMode,
@@ -36,20 +34,6 @@ export function TesseractCanvasHost({
   const [webglReady, setWebglReady] = useState(false);
   const [fallbackActive, setFallbackActive] = useState(false);
   const [tier, setTier] = useState<QualityTier>(3);
-
-  // Compute deterministic static SVG 4D projection per chapter for Frame 1 & Tier-0 fallback
-  const svgLines = useMemo(() => {
-    const ch = Math.max(0, Math.min(6, activeChapter));
-    const verts = projectTesseract(0.45 + ch * 0.42, 0.3 + ch * 0.28, ch * 0.18, 3.2, 118);
-    return {
-      verts,
-      edges: TESSERACT_EDGES.map(([a, b]) => ({
-        a: verts[a]!,
-        b: verts[b]!,
-        w: (verts[a]!.wNorm + verts[b]!.wNorm) * 0.5,
-      })),
-    };
-  }, [activeChapter]);
 
   // Mount Three.js engine asynchronously after initial paint
   useEffect(() => {
@@ -171,40 +155,41 @@ export function TesseractCanvasHost({
       {/* Subtle architectural vignette lighting backdrop */}
       <div className="vc-4d-ambient-glow" />
 
-      {/* SSR-first Inline SVG 4D Tesseract Blueprint Crest (instant LCP + Tier 0 fallback) */}
+      {/* SSR-first Isometric 3D Cube Stack Crest (instant LCP + Tier 0 fallback) */}
       <div
-        className={`vc-4d-svg-fallback transition-opacity duration-700 ${
+        className={`vc-4d-svg-fallback transition-opacity duration-500 ${
           webglReady && !fallbackActive ? "opacity-0" : "opacity-100"
         }`}
       >
         <svg
-          viewBox="-160 -160 320 320"
-          className="h-full w-full max-h-[380px] max-w-[380px] lg:max-h-[480px] lg:max-w-[480px]"
+          viewBox="0 0 240 240"
+          className="h-full w-full max-h-[260px] max-w-[260px] sm:max-h-[340px] sm:max-w-[340px]"
           fill="none"
         >
-          {svgLines.edges.map((edge, idx) => (
-            <line
-              key={idx}
-              x1={edge.a.x}
-              y1={edge.a.y}
-              x2={edge.b.x}
-              y2={edge.b.y}
-              stroke="var(--vc-accent)"
-              strokeWidth={1 + edge.w * 1.4}
-              strokeOpacity={0.22 + edge.w * 0.58}
-              strokeLinecap="round"
-            />
-          ))}
-          {svgLines.verts.map((v, idx) => (
-            <circle
-              key={idx}
-              cx={v.x}
-              cy={v.y}
-              r={2.5 + v.wNorm * 2.5}
-              fill="var(--vc-accent)"
-              fillOpacity={0.45 + v.wNorm * 0.5}
-            />
-          ))}
+          {/* Back-left cube */}
+          <g transform="translate(82 96)">
+            <polygon points="0,-24 22,-12 0,0 -22,-12" fill="var(--vc-accent)" fillOpacity="0.45" />
+            <polygon points="-22,-12 0,0 0,24 -22,12" fill="var(--vc-accent)" fillOpacity="0.22" />
+            <polygon points="22,-12 0,0 0,24 22,12" fill="var(--vc-accent)" fillOpacity="0.34" />
+          </g>
+          {/* Back-right cube */}
+          <g transform="translate(158 96)">
+            <polygon points="0,-24 22,-12 0,0 -22,-12" fill="#10b981" fillOpacity="0.5" />
+            <polygon points="-22,-12 0,0 0,24 -22,12" fill="#10b981" fillOpacity="0.25" />
+            <polygon points="22,-12 0,0 0,24 22,12" fill="#10b981" fillOpacity="0.38" />
+          </g>
+          {/* Center hero cube */}
+          <g transform="translate(120 124)">
+            <polygon points="0,-32 30,-16 0,0 -30,-16" fill="var(--vc-accent)" fillOpacity="0.88" />
+            <polygon points="-30,-16 0,0 0,34 -30,18" fill="#0284c7" fillOpacity="0.72" />
+            <polygon points="30,-16 0,0 0,34 30,18" fill="#0369a1" fillOpacity="0.85" />
+          </g>
+          {/* Top capstone cube */}
+          <g transform="translate(120 74)">
+            <polygon points="0,-26 24,-13 0,0 -24,-13" fill="#e0f2fe" fillOpacity="0.92" />
+            <polygon points="-24,-13 0,0 0,24 -24,11" fill="#38bdf8" fillOpacity="0.78" />
+            <polygon points="24,-13 0,0 0,24 24,11" fill="#2563eb" fillOpacity="0.82" />
+          </g>
         </svg>
       </div>
 
