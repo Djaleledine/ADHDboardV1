@@ -56,6 +56,20 @@ function getNodePreviewText(node: CanvasNode | undefined): string {
       return `Presentation Frame ${node.order + 1}`;
     case "image":
       return node.caption || node.fileName || node.title || "Image card";
+    case "gantt":
+      return node.tasks.length > 0
+        ? node.tasks.slice(0, 5).map((t) => `${t.title} (${t.progress}%)`).join("\n")
+        : "Empty Gantt timeline.";
+    case "table":
+      return `${node.columns.length} cols · ${node.rows.length} rows`;
+    case "chart":
+      return `${node.chartKind.toUpperCase()} chart (${node.series.length} points)`;
+    case "mindmap":
+      return node.branches.length > 0
+        ? node.branches.slice(0, 6).map((b) => b.text).join(" · ")
+        : "Empty mind-map.";
+    case "decision":
+      return `[${node.status.toUpperCase()}] ${node.summary || node.title || "Decision gate"}`;
   }
 }
 
