@@ -96,7 +96,7 @@ describe("3D/4D morphing cube formations", () => {
       for (let ch = 0; ch <= 6; ch++) {
         const pal = getPaletteForTheme(theme, ch);
         expect(pal.primary).toMatch(/^#[0-9a-f]{6}$/i);
-        for (const count of [27, 48, 64]) {
+        for (const count of [120, 168, 240]) {
           const sample = computeFormationCube(ch, Math.floor(count / 2), count, theme, ctx);
           expect(Number.isFinite(sample.px)).toBe(true);
           expect(Number.isFinite(sample.py)).toBe(true);
@@ -110,9 +110,9 @@ describe("3D/4D morphing cube formations", () => {
   });
 
   it("scales Chapter 2 chart bars up when live seatsNorm increases from 0 -> 1", () => {
-    // Cluster 2 cubes (i % 3 === 2) are the right-side ROI bars
-    const barAt50 = computeFormationCube(2, 14, 64, "dark", { ...ctx, seatsNorm: 0 });
-    const barAt100 = computeFormationCube(2, 14, 64, "dark", { ...ctx, seatsNorm: 1 });
-    expect(barAt100.sy).toBeGreaterThan(barAt50.sy);
+    // Particles with (i % 10) >= 5 form the right-side rising ROI bar chart
+    const barAt50 = computeFormationCube(2, 117, 240, "dark", { ...ctx, seatsNorm: 0 });
+    const barAt100 = computeFormationCube(2, 117, 240, "dark", { ...ctx, seatsNorm: 1 });
+    expect(barAt100.py).toBeGreaterThan(barAt50.py);
   });
 });

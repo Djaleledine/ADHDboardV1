@@ -24,8 +24,8 @@ export default function HomePage() {
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [activeSegment, setActiveSegment] = useState<CompanySegment>(storedSegment ?? "sales");
-  const [scrollProgress, setScrollProgress] = useState(0); // 0..6 continuous
-  const [activeChapter, setActiveChapter] = useState(0); // 0..6 discrete
+  const [activeChapter, setActiveChapter] = useState(0);
+  const [progress01, setProgress01] = useState(0);
   const [paused, setPaused] = useState(false);
 
   // Interactive 3D-coupled controls
@@ -55,72 +55,49 @@ export default function HomePage() {
     [setCompanySegment]
   );
 
-  // Dual-Track Zero-Jump Scroll Engine:
-  // Async-loads GSAP + ScrollTrigger with ignoreMobileResize & limitCallbacks,
-  // with a pure passive native scroll fallback so navigation always stays at 0ms lag.
-  useEffect(() => {
+  // Pure DOM scroll fraction reader sampled directly by the WebGL engine every rAF frame.
+  // Works reliably across window, document.scrollingElement, iOS Safari, and pinch-zoom!
+  const getScrollTarget = useCallback((): number => {
+    if (typeof window === "undefined") return 0;
     const stageEl = stageRef.current;
-    if (!stageEl || typeof window === "undefined") return;
+    if (stageEl) {
+      const rect = stageEl.getBoundingClientRect();
+      const maxScroll = Math.max(1, stageEl.scrollHeight - window.innerHeight);
+      const passed = Math.max(0, -rect.top);
+      return Math.max(0, Math.min(1, passed / maxScroll)) * TOTAL_CHAPTER_STEPS;
+    }
+    const scroller = document.scrollingElement ?? document.documentElement;
+    const maxDoc = Math.max(1, scroller.scrollHeight - window.innerHeight);
+    return Math.max(0, Math.min(1, (window.scrollY || scroller.scrollTop) / maxDoc)) * TOTAL_CHAPTER_STEPS;
+  }, []);
 
-    let cleanupGsap: (() => void) | null = null;
-    let disposed = false;
+  // Update active chapter indicator & top progress bar cleanly on scroll
+  useEffect(() => {
+    if (typeof window === "undefined") return;
 
-    const updateFromFraction = (frac01: number) => {
-      const clamped01 = Math.max(0, Math.min(1, frac01));
-      const chapterFloat = clamped01 * TOTAL_CHAPTER_STEPS;
-      setScrollProgress(chapterFloat);
+    const handleScroll = () => {
+      const chFloat = getScrollTarget();
+      const frac01 = chFloat / TOTAL_CHAPTER_STEPS;
+      setProgress01(frac01);
       setActiveChapter((prev) => {
-        const next = Math.max(0, Math.min(TOTAL_CHAPTER_STEPS, Math.round(chapterFloat)));
+        const next = Math.max(0, Math.min(TOTAL_CHAPTER_STEPS, Math.round(chFloat)));
         return prev === next ? prev : next;
       });
     };
 
-    const handleNativeScroll = () => {
-      const rect = stageEl.getBoundingClientRect();
-      const maxScroll = Math.max(1, stageEl.scrollHeight - window.innerHeight);
-      const passed = Math.max(0, -rect.top);
-      updateFromFraction(passed / maxScroll);
-    };
-
-    // Always attach passive native listener immediately for instant 0ms DOM response
-    handleNativeScroll();
-    window.addEventListener("scroll", handleNativeScroll, { passive: true });
-    window.addEventListener("resize", handleNativeScroll, { passive: true });
-
-    const initGsap = async () => {
-      try {
-        const [{ default: gsap }, { ScrollTrigger }] = await Promise.all([
-          import("gsap"),
-          import("gsap/ScrollTrigger"),
-        ]);
-        if (disposed || !stageRef.current) return;
-        gsap.registerPlugin(ScrollTrigger);
-        ScrollTrigger.config({ ignoreMobileResize: true, limitCallbacks: true });
-
-        const st = ScrollTrigger.create({
-          trigger: stageRef.current,
-          start: "top top",
-          end: "bottom bottom",
-          scrub: false,
-          fastScrollEnd: true,
-          onUpdate: (self) => updateFromFraction(self.progress),
-        });
-
-        cleanupGsap = () => st.kill();
-      } catch {
-        // Native passive scroll listener remains active cleanly.
-      }
-    };
-
-    void initGsap();
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    document.addEventListener("scroll", handleScroll, { passive: true, capture: true });
+    window.addEventListener("resize", handleScroll, { passive: true });
+    window.visualViewport?.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
-      disposed = true;
-      window.removeEventListener("scroll", handleNativeScroll);
-      window.removeEventListener("resize", handleNativeScroll);
-      cleanupGsap?.();
+      window.removeEventListener("scroll", handleScroll);
+      document.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleScroll);
+      window.visualViewport?.removeEventListener("scroll", handleScroll);
     };
-  }, []);
+  }, [getScrollTarget]);
 
   const handleJumpToChapter = useCallback((index: number) => {
     const el = document.getElementById(`chapter-${index}`);
@@ -141,28 +118,26 @@ export default function HomePage() {
         onJumpToChapter={handleJumpToChapter}
       />
 
-      {/* Native CSS Scroll-Driven Top Bar + Desktop 7-Dot Chapter Rail */}
+      {/* Top Scroll Progress Bar + Desktop 7-Dot Chapter Rail */}
       <ScrollProgressRail
-        progress01={scrollProgress / TOTAL_CHAPTER_STEPS}
+        progress01={progress01}
         activeChapter={activeChapter}
         onJumpToChapter={handleJumpToChapter}
       />
 
-      {/* Single Sticky 3D/4D Stage + Native Document-Flow Scrollytelling Chapters */}
-      <div ref={stageRef} className="vc-stage-wrapper relative w-full">
-        {/* Sticky Full-Viewport 4D WebGL/SVG Stage (svh prevents mobile URL-bar jump) */}
-        <TesseractCanvasHost
-          scrollProgress={scrollProgress}
-          activeChapter={activeChapter}
-          liveSeats={liveSeats}
-          suiteMode={suiteMode}
-          focusMode={focusMode}
-          paused={paused}
-          lowPower={lowPower}
-        />
+      {/* Fixed Full-Viewport Morphing Micro-Cube Particle Stage */}
+      <TesseractCanvasHost
+        getScrollTarget={getScrollTarget}
+        liveSeats={liveSeats}
+        suiteMode={suiteMode}
+        focusMode={focusMode}
+        paused={paused}
+        lowPower={lowPower}
+      />
 
-        {/* Native Flow Chapters (0..5) gliding cleanly over / beside the sticky 4D stage */}
-        <div className="vc-chapters-flow relative z-10 w-full">
+      {/* Native Document-Flow Scrollytelling Chapters */}
+      <div ref={stageRef} className="vc-stage-wrapper relative z-10 w-full">
+        <div className="vc-chapters-flow w-full">
           <HeroChapter activeSegment={activeSegment} />
           <EngineChapter />
           <ReactiveArrowsChapter

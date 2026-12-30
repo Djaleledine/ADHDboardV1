@@ -17,9 +17,9 @@ export interface TierConfig {
 }
 
 const TIER_CONFIGS: Record<QualityTier, TierConfig> = {
-  3: { tier: 3, cubeCount: 64, dprCap: 2, usePhysicalMaterial: true, showGroundPlane: true },
-  2: { tier: 2, cubeCount: 48, dprCap: 1.5, usePhysicalMaterial: false, showGroundPlane: true },
-  1: { tier: 1, cubeCount: 36, dprCap: 1.5, usePhysicalMaterial: false, showGroundPlane: false },
+  3: { tier: 3, cubeCount: 240, dprCap: 2, usePhysicalMaterial: true, showGroundPlane: false },
+  2: { tier: 2, cubeCount: 168, dprCap: 1.5, usePhysicalMaterial: false, showGroundPlane: false },
+  1: { tier: 1, cubeCount: 120, dprCap: 1.5, usePhysicalMaterial: false, showGroundPlane: false },
   0: { tier: 0, cubeCount: 0, dprCap: 1, usePhysicalMaterial: false, showGroundPlane: false },
 };
 

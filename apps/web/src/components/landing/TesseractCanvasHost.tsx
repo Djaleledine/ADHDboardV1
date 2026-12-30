@@ -6,8 +6,8 @@ import { detectInitialQualityTier, type QualityTier } from "./engine/qualityTier
 import type { TesseractEngine } from "./engine/TesseractEngine";
 
 export interface TesseractCanvasHostProps {
-  scrollProgress: number;
-  activeChapter: number;
+  /** Direct DOM scroll reader called inside rAF (0 React re-renders during scroll) */
+  getScrollTarget: () => number;
   liveSeats: number;
   suiteMode: SuiteSubMode;
   focusMode: FocusPreviewMode;
@@ -16,13 +16,12 @@ export interface TesseractCanvasHostProps {
 }
 
 /**
- * SSR-first 3D Cube Stack crest rendered immediately on Frame 1 (LCP < 0.8s, CLS = 0).
- * Asynchronously mounts the Three.js WebGL2 TesseractEngine and fades it in cleanly.
- * Also serves as the crisp zero-GPU fallback when WebGL is unavailable, context is lost,
- * reduced motion is active, or Low-Power Mode is enabled.
+ * Fixed full-viewport WebGL2 micro-cube particle stage.
+ * Always locked to the viewport across iOS Safari, Android Chrome, and Desktop,
+ * including native pinch-zoom and momentum scrolling.
  */
 export function TesseractCanvasHost({
-  scrollProgress,
+  getScrollTarget,
   liveSeats,
   suiteMode,
   focusMode,
@@ -31,11 +30,13 @@ export function TesseractCanvasHost({
 }: TesseractCanvasHostProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<TesseractEngine | null>(null);
+  const getScrollTargetRef = useRef(getScrollTarget);
+  getScrollTargetRef.current = getScrollTarget;
+
   const [webglReady, setWebglReady] = useState(false);
   const [fallbackActive, setFallbackActive] = useState(false);
   const [tier, setTier] = useState<QualityTier>(3);
 
-  // Mount Three.js engine asynchronously after initial paint
   useEffect(() => {
     if (lowPower) {
       engineRef.current?.dispose();
@@ -65,7 +66,6 @@ export function TesseractCanvasHost({
 
     const boot = async () => {
       try {
-        // Yield once so SSR hero text & SVG crest paint with zero main-thread blocking
         const sched = globalThis as typeof globalThis & {
           scheduler?: { yield?: () => Promise<void> };
         };
@@ -82,6 +82,7 @@ export function TesseractCanvasHost({
         const engine = new EngineClass({
           canvas: canvasRef.current,
           initialTier: detectedTier,
+          getScrollTarget: () => getScrollTargetRef.current(),
           onTierChange: (next) => setTier(next),
           onContextLost: () => {
             setWebglReady(false);
@@ -95,7 +96,6 @@ export function TesseractCanvasHost({
           },
         });
         engineRef.current = engine;
-        engine.setScrollTarget(scrollProgress);
         engine.setLiveSeatsValue(liveSeats);
         engine.setSuiteSubMode(suiteMode);
         engine.setFocusModePreview(focusMode);
@@ -113,21 +113,22 @@ export function TesseractCanvasHost({
     const handleResize = () => {
       engineRef.current?.resize(window.innerWidth, window.innerHeight);
     };
+    const handleScrollWake = () => {
+      if (paused || reducedMotion) {
+        engineRef.current?.setScrollTarget(getScrollTargetRef.current());
+      }
+    };
     window.addEventListener("resize", handleResize, { passive: true });
+    window.addEventListener("scroll", handleScrollWake, { passive: true });
 
     return () => {
       cancelled = true;
       window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScrollWake);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-    // Intentionally mount/unmount only when lowPower toggles
   }, [lowPower]);
-
-  // Imperatively sync dynamic props into engine without recreating WebGL context
-  useEffect(() => {
-    engineRef.current?.setScrollTarget(scrollProgress);
-  }, [scrollProgress]);
 
   useEffect(() => {
     engineRef.current?.setLiveSeatsValue(liveSeats);
@@ -152,10 +153,9 @@ export function TesseractCanvasHost({
       data-quality-tier={tier}
       data-webgl-ready={webglReady ? "true" : "false"}
     >
-      {/* Subtle architectural vignette lighting backdrop */}
       <div className="vc-4d-ambient-glow" />
 
-      {/* SSR-first Isometric 3D Cube Stack Crest (instant LCP + Tier 0 fallback) */}
+      {/* Crisp SSR-first Isometric Cube Particle Crest (Frame 1 LCP + Tier 0 fallback) */}
       <div
         className={`vc-4d-svg-fallback transition-opacity duration-500 ${
           webglReady && !fallbackActive ? "opacity-0" : "opacity-100"
@@ -163,44 +163,40 @@ export function TesseractCanvasHost({
       >
         <svg
           viewBox="0 0 240 240"
-          className="h-full w-full max-h-[260px] max-w-[260px] sm:max-h-[340px] sm:max-w-[340px]"
+          className="h-full w-full max-h-[240px] max-w-[240px] sm:max-h-[320px] sm:max-w-[320px]"
           fill="none"
         >
-          {/* Back-left cube */}
-          <g transform="translate(82 96)">
-            <polygon points="0,-24 22,-12 0,0 -22,-12" fill="var(--vc-accent)" fillOpacity="0.45" />
-            <polygon points="-22,-12 0,0 0,24 -22,12" fill="var(--vc-accent)" fillOpacity="0.22" />
-            <polygon points="22,-12 0,0 0,24 22,12" fill="var(--vc-accent)" fillOpacity="0.34" />
+          <circle cx="120" cy="120" r="76" stroke="var(--vc-accent)" strokeOpacity="0.18" strokeDasharray="4 6" />
+          <g transform="translate(86 102)">
+            <polygon points="0,-16 14,-8 0,0 -14,-8" fill="var(--vc-accent)" fillOpacity="0.65" />
+            <polygon points="-14,-8 0,0 0,16 -14,8" fill="#0284c7" fillOpacity="0.45" />
+            <polygon points="14,-8 0,0 0,16 14,8" fill="#0369a1" fillOpacity="0.6" />
           </g>
-          {/* Back-right cube */}
-          <g transform="translate(158 96)">
-            <polygon points="0,-24 22,-12 0,0 -22,-12" fill="#10b981" fillOpacity="0.5" />
-            <polygon points="-22,-12 0,0 0,24 -22,12" fill="#10b981" fillOpacity="0.25" />
-            <polygon points="22,-12 0,0 0,24 22,12" fill="#10b981" fillOpacity="0.38" />
+          <g transform="translate(154 102)">
+            <polygon points="0,-16 14,-8 0,0 -14,-8" fill="#34d399" fillOpacity="0.7" />
+            <polygon points="-14,-8 0,0 0,16 -14,8" fill="#10b981" fillOpacity="0.45" />
+            <polygon points="14,-8 0,0 0,16 14,8" fill="#047857" fillOpacity="0.6" />
           </g>
-          {/* Center hero cube */}
-          <g transform="translate(120 124)">
-            <polygon points="0,-32 30,-16 0,0 -30,-16" fill="var(--vc-accent)" fillOpacity="0.88" />
-            <polygon points="-30,-16 0,0 0,34 -30,18" fill="#0284c7" fillOpacity="0.72" />
-            <polygon points="30,-16 0,0 0,34 30,18" fill="#0369a1" fillOpacity="0.85" />
+          <g transform="translate(120 128)">
+            <polygon points="0,-20 18,-10 0,0 -18,-10" fill="#7dd3fc" fillOpacity="0.9" />
+            <polygon points="-18,-10 0,0 0,20 -18,10" fill="#0284c7" fillOpacity="0.78" />
+            <polygon points="18,-10 0,0 0,20 18,10" fill="#0369a1" fillOpacity="0.88" />
           </g>
-          {/* Top capstone cube */}
-          <g transform="translate(120 74)">
-            <polygon points="0,-26 24,-13 0,0 -24,-13" fill="#e0f2fe" fillOpacity="0.92" />
-            <polygon points="-24,-13 0,0 0,24 -24,11" fill="#38bdf8" fillOpacity="0.78" />
-            <polygon points="24,-13 0,0 0,24 24,11" fill="#2563eb" fillOpacity="0.82" />
+          <g transform="translate(120 76)">
+            <polygon points="0,-15 14,-7 0,0 -14,-7" fill="#e0f2fe" fillOpacity="0.95" />
+            <polygon points="-14,-7 0,0 0,15 -14,7" fill="#38bdf8" fillOpacity="0.8" />
+            <polygon points="14,-7 0,0 0,15 14,7" fill="#2563eb" fillOpacity="0.85" />
           </g>
         </svg>
       </div>
 
-      {/* Persistent Three.js WebGL2 Canvas */}
       {!lowPower && (
         <canvas
           id="vc-4d-canvas"
           ref={canvasRef}
           aria-hidden="true"
           tabIndex={-1}
-          className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${
+          className={`absolute inset-0 h-full w-full transition-opacity duration-500 ${
             webglReady && !fallbackActive ? "opacity-100" : "opacity-0"
           }`}
         />
