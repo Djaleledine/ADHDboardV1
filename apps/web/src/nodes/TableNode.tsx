@@ -114,7 +114,12 @@ function computeRowNumericVars(columns: TableColumn[], row: TableRow): Record<st
       num = extractFirstNumber(raw);
     }
     if (num !== null && Number.isFinite(num)) {
-      vars[sanitizeVariableName(col.name)] = num;
+      const varKey = sanitizeVariableName(col.name);
+      vars[varKey] = num;
+      const lowerKey = varKey.toLowerCase();
+      if (!(lowerKey in vars)) {
+        vars[lowerKey] = num;
+      }
     }
   }
   return vars;
@@ -150,7 +155,7 @@ export function TableNode({ node, onPatch, readOnly = false }: TableNodeProps) {
     if (formulaCols.length === 0) return out;
     for (const row of rows) {
       const rowNumericVars = computeRowNumericVars(columns, row);
-      const evalVars = { ...rowNumericVars, ...boardNumericVars };
+      const evalVars = { ...boardNumericVars, ...rowNumericVars };
       const rowMap: Record<string, FormulaEvalOutcome> = {};
       for (const fCol of formulaCols) {
         const expr = fCol.formula?.trim() ?? "";
