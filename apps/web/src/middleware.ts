@@ -137,7 +137,6 @@ function isExcludedPath(pathname: string): boolean {
 export function resolveMobileRedirectPath(pathname: string): string | null {
   if (isExcludedPath(pathname)) return null;
 
-  if (pathname === "/") return "/m";
   if (pathname === "/demo" || pathname === "/demo/") return "/m/demo";
   if (pathname === "/dashboard" || pathname === "/dashboard/") return "/m/boards";
 

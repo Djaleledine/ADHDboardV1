@@ -19,13 +19,14 @@ const DESKTOP_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 describe("Automatic mobile redirect middleware & auth route guards", () => {
-  it("redirects phone UAs from /, /room/:id, /demo, and /dashboard preserving query strings", () => {
+  it("keeps / accessible on phone UAs for the responsive landing page while redirecting /room/:id, /demo, and /dashboard", () => {
+    const landingReq = new NextRequest("https://app.velocanvas.eu/?utm=launch", {
+      headers: { "user-agent": IPHONE_UA },
+    });
+    expect(shouldRedirectToMobile(landingReq)).toBe(false);
+    expect(middleware(landingReq).headers.get("location")).toBeNull();
+
     const cases: Array<{ from: string; expectedLocation: string; ua: string }> = [
-      {
-        from: "https://app.velocanvas.eu/?utm=launch",
-        expectedLocation: "https://app.velocanvas.eu/m?utm=launch",
-        ua: IPHONE_UA,
-      },
       {
         from: "https://app.velocanvas.eu/room/board-1?share=abc",
         expectedLocation: "https://app.velocanvas.eu/m/room/board-1?share=abc",
