@@ -138,7 +138,6 @@ export function TesseractCanvasHost({
       engineRef.current = null;
     };
     // Intentionally mount/unmount only when lowPower toggles
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lowPower]);
 
   // Imperatively sync dynamic props into engine without recreating WebGL context
