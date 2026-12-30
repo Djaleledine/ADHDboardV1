@@ -572,7 +572,6 @@ export function MindMapNode({ node, onPatch, readOnly = false }: MindMapNodeProp
               {radial.nodes.map((item) => {
                 if (!item.parentPos) return null;
                 const mx = (item.parentPos.x + item.x) / 2;
-                const my = (item.parentPos.y + item.y) / 2;
                 const d = `M ${item.parentPos.x} ${item.parentPos.y} Q ${mx} ${item.parentPos.y}, ${item.x} ${item.y}`;
                 return (
                   <path

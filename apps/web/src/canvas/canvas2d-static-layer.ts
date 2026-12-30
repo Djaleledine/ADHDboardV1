@@ -137,7 +137,7 @@ function drawStaticTypePreview(
   if (nodeType === "gantt") {
     const barCount = Math.min(4, Math.max(2, Math.floor(innerH / (14 * zoom))));
     const rowH = Math.min(10 * zoom, (innerH - (barCount - 1) * 4 * zoom) / barCount);
-    const spans = [
+    const spans: readonly (readonly [number, number])[] = [
       [0.05, 0.48],
       [0.24, 0.46],
       [0.42, 0.5],
@@ -145,7 +145,9 @@ function drawStaticTypePreview(
     ];
     for (let b = 0; b < barCount; b++) {
       const y = innerY + b * (rowH + 4 * zoom);
-      const [startPct, widthPct] = spans[b % spans.length]!;
+      const span = spans[b % spans.length] ?? [0.05, 0.48];
+      const startPct = span[0];
+      const widthPct = span[1];
       drawRoundedRect(ctx, innerX, y, innerW, rowH, Math.max(1.5, 3 * zoom));
       ctx.fillStyle = trackColor;
       ctx.fill();
