@@ -669,7 +669,8 @@ function drawConnector(
 ): void {
   ctx.save();
   const baseWidth = edge.strokeWidth ?? 2;
-  const color = edge.color || "#94a3b8";
+  const hasBindingError = Boolean(edge.bindings?.some((b) => Boolean(b.error)));
+  const color = hasBindingError ? "#f43f5e" : edge.color || "#94a3b8";
   const arrowHead = edge.arrowHead ?? "end";
   const animStyle: EdgeAnimationStyle =
     edge.animationStyle ?? (edge.animated ? "flow" : "none");
