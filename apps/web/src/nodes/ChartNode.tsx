@@ -18,7 +18,12 @@ import {
   Variable,
   X,
 } from "lucide-react";
-import { formatNumberCompact, sanitizeVariableName } from "../dataflow/errors";
+import {
+  formatCurrencyEUR,
+  formatNumberCompact,
+  formatNumberDisplay,
+  sanitizeVariableName,
+} from "../dataflow/errors";
 import { useTransfer } from "../components/dataflow/TransferContext";
 
 export interface ChartNodeProps {
@@ -56,13 +61,16 @@ function makePointId(): string {
 }
 
 function formatMetric(value: number, unit?: string): string {
-  const num = formatNumberCompact(value);
-  if (!unit?.trim()) return num;
-  const trimmed = unit.trim();
+  const trimmed = unit?.trim() ?? "";
+  if (trimmed === "€" || trimmed.toUpperCase() === "EUR") {
+    return formatCurrencyEUR(value);
+  }
+  const num = formatNumberDisplay(value);
+  if (!trimmed) return num;
   if (trimmed === "%" || trimmed === "px" || trimmed === "ms" || trimmed === "h" || trimmed === "m") {
     return `${num}${trimmed}`;
   }
-  if (trimmed.length === 1 && "€$£¥".includes(trimmed)) {
+  if (trimmed.length === 1 && "$£¥".includes(trimmed)) {
     return `${trimmed}${num}`;
   }
   return `${num} ${trimmed}`;
@@ -1134,13 +1142,33 @@ function KpiChartView({
 
       <div
         aria-live="polite"
-        className="text-3xl sm:text-4xl font-mono font-bold tabular-nums tracking-tight"
+        className="text-4xl sm:text-[48px] leading-none font-bold tabular-nums tracking-tight"
         style={{ color: "var(--vc-text)" }}
       >
         {formatMetric(primaryValue, unit)}
       </div>
 
       {delta && <DeltaPill delta={delta} />}
+
+      {(() => {
+        const goal = lead && Number.isFinite(lead.value) && lead.value > 0 ? Math.max(lead.value, primaryValue) : 0;
+        const pct = goal > 0 ? Math.max(0, Math.min(100, (primaryValue / goal) * 100)) : 0;
+        if (goal <= 0) return null;
+        return (
+          <div className="w-full max-w-[240px] mt-1">
+            <div className="w-full h-2.5 rounded-full overflow-hidden bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)]">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: pct >= 100 ? "var(--vc-success)" : "var(--vc-accent)",
+                  transition: "width 350ms ease",
+                }}
+              />
+            </div>
+          </div>
+        );
+      })()}
 
       {sparkPath && (
         <svg

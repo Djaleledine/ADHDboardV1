@@ -623,8 +623,8 @@ export function GanttNode({ node, onPatch, readOnly = false }: GanttNodeProps) {
           </div>
         ) : (
           <div
-            className="grid min-w-max"
-            style={{ gridTemplateColumns: `252px ${timelineWidth}px` }}
+            className="grid w-full"
+            style={{ gridTemplateColumns: "minmax(120px, 34%) 1fr" }}
           >
             {/* Sticky Left Task Column */}
             <div className="sticky left-0 z-20 bg-[var(--vc-surface)] border-r border-[var(--vc-border)]">

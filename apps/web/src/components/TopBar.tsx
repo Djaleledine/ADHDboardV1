@@ -42,6 +42,7 @@ import { BrandHeader } from "./topbar/BrandHeader";
 import { ExportShareMenu } from "./topbar/ExportShareMenu";
 import { ModeSwitcherBar } from "./topbar/ModeSwitcherBar";
 import { PeerPresenceBar } from "./topbar/PeerPresenceBar";
+import { useShortcutLabel } from "../lib/shortcuts";
 
 const COMPANY_SEGMENT_OPTIONS: { id: CompanySegment; label: string }[] = [
   { id: "sales", label: "Sales" },
@@ -214,6 +215,7 @@ export function TopBar({
   const [nameDraft, setNameDraft] = useState(localUser.name);
   const [openMenu, setOpenMenu] = useState<"none" | "templates" | "control">("none");
   const [pairModalOpen, setPairModalOpen] = useState(false);
+  const searchShortcut = useShortcutLabel("CmdOrCtrl+K");
 
   const closeMenus = () => setOpenMenu("none");
 
@@ -222,11 +224,6 @@ export function TopBar({
       onSelectMode(next);
     } else {
       setStoreMode(next);
-    }
-    if (next === "focus" && onToggleHyperfocus && !hyperfocusActive) {
-      onToggleHyperfocus();
-    } else if (next !== "focus" && onToggleHyperfocus && hyperfocusActive) {
-      onToggleHyperfocus();
     }
     if (next === "meeting" && onOpenMeeting) {
       onOpenMeeting();
@@ -377,8 +374,8 @@ export function TopBar({
           >
             <Search className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
             <span className="hidden xl:inline">Search</span>
-            <kbd className="hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] os-text-muted">
-              ⌘K
+            <kbd className="hidden sm:inline text-[13px] font-mono px-1.5 py-0.5 rounded bg-[var(--vc-surface)] border border-[var(--vc-border)] os-text-muted">
+              {searchShortcut}
             </kbd>
           </button>
 
@@ -548,38 +545,17 @@ export function TopBar({
 
           <button
             type="button"
-            onClick={() => {
-              if (onOpenMeeting) {
-                onOpenMeeting();
-              } else {
-                handleModeChange("meeting");
-              }
-            }}
-            aria-label="Open Meeting Co-Pilot"
-            title="Start or open Meeting Co-Pilot"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors border ${
-              activeMode === "meeting"
-                ? "bg-emerald-500 text-slate-950 border-emerald-400"
-                : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-500 dark:text-emerald-300 border-emerald-500/30"
-            }`}
-          >
-            <Video className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Meeting</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => void handleShare()}
             aria-label="Share workspace"
-            title="Share workspace or manage read-only links"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-semibold transition-colors ${
+            title="Share"
+            className={`inline-flex items-center gap-1.5 px-3.5 min-h-[36px] rounded-xl text-[13px] font-semibold transition-opacity hover:opacity-90 ${
               copied
-                ? "bg-emerald-500 text-slate-950"
-                : "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-500 dark:text-indigo-400 border border-indigo-500/30"
+                ? "bg-[var(--vc-success)] text-white"
+                : "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
             }`}
           >
-            {copied ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span className="hidden xl:inline">{copied ? "Copied" : "Share"}</span>
+            {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+            <span>{copied ? "Copied" : "Share"}</span>
           </button>
 
           <ThemeToggle variant="icon" />
@@ -770,10 +746,10 @@ export function TopBar({
                   </button>
                 </div>
 
-                {/* Rust/WASM Engine & Collaboration */}
+                {/* Board actions */}
                 <div className="space-y-0.5">
-                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider os-text-muted">
-                    WASM Engine &amp; Collaboration
+                  <div className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider os-text-muted">
+                    Board
                   </div>
                   <button
                     type="button"
@@ -782,42 +758,13 @@ export function TopBar({
                     onClick={() => {
                       closeMenus();
                       onAutoOrganizeBoard();
+                      onResolveOverlaps?.();
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
+                    className="w-full flex items-center gap-2 px-2.5 py-2 min-h-[36px] rounded-lg text-[13px] os-text-primary hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Auto-Organize DAG (WASM)
+                    <Sparkles className="w-4 h-4 text-[var(--vc-accent)]" />
+                    Tidy up
                   </button>
-                  {onResolveOverlaps && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={readOnly}
-                      onClick={() => {
-                        closeMenus();
-                        onResolveOverlaps();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      Resolve Overlaps (WASM)
-                    </button>
-                  )}
-                  {onPropagateDataFlow && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={readOnly}
-                      onClick={() => {
-                        closeMenus();
-                        onPropagateDataFlow();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-emerald-400 hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
-                    >
-                      <GitCommitHorizontal className="w-3.5 h-3.5" />
-                      Run Live Data-Flow (WASM)
-                    </button>
-                  )}
                   {onOpenInsights && (
                     <button
                       type="button"
@@ -826,10 +773,10 @@ export function TopBar({
                         closeMenus();
                         onOpenInsights();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-sky-400 hover:bg-[var(--vc-surface-hover)]"
+                      className="w-full flex items-center gap-2 px-2.5 py-2 min-h-[36px] rounded-lg text-[13px] os-text-primary hover:bg-[var(--vc-surface-hover)]"
                     >
-                      <Activity className="w-3.5 h-3.5" />
-                      Board Insights &amp; Bottlenecks
+                      <Activity className="w-4 h-4 text-[var(--vc-accent)]" />
+                      Board summary
                     </button>
                   )}
                   {onOpenTimeTravel && (
@@ -840,10 +787,10 @@ export function TopBar({
                         closeMenus();
                         onOpenTimeTravel();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-violet-400 hover:bg-[var(--vc-surface-hover)]"
+                      className="w-full flex items-center gap-2 px-2.5 py-2 min-h-[36px] rounded-lg text-[13px] os-text-primary hover:bg-[var(--vc-surface-hover)]"
                     >
-                      <History className="w-3.5 h-3.5" />
-                      Time-Travel Checkpoints
+                      <History className="w-4 h-4 text-[var(--vc-accent)]" />
+                      Version history
                     </button>
                   )}
                   {onToggleComments && (

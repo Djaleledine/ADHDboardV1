@@ -303,7 +303,7 @@ export function renderStaticNodesCanvas2d(
     const fill = meta?.color && /^#[0-9a-f]{6}$/i.test(meta.color) ? meta.color : defaultBg;
     const lightFill = isLightHex(fill);
 
-    ctx.globalAlpha = isDimmed ? 0.12 : 1;
+    ctx.globalAlpha = isDimmed ? 0.1 : 1;
 
     if (!lowPower && !isFrame && safeZoom > 0.35) {
       ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
@@ -316,7 +316,7 @@ export function renderStaticNodesCanvas2d(
     }
 
     drawRoundedRect(ctx, sx, sy, sw, sh, Math.max(2, (isFrame ? 14 : 10) * safeZoom));
-    ctx.fillStyle = isFrame ? (theme === "light" ? "rgba(226,232,240,0.45)" : "rgba(15,23,42,0.5)") : fill;
+    ctx.fillStyle = isFrame ? "transparent" : fill;
     ctx.fill();
 
     ctx.shadowColor = "transparent";

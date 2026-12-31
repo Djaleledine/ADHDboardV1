@@ -184,12 +184,13 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
   ctx.translate(-camera.x, -camera.y);
 
   const useLodCards = camera.zoom < DOM_LOD_THRESHOLD || visibleNodeIds.length > effectiveDomCap;
+  const isLightTheme = theme === "light";
 
-  // 3. Presentation Frames (rendered beneath cards)
+  // 3. Presentation Frames (rendered beneath cards; outline only, title rendered by DOM FrameNode unless LOD)
   for (const id of visibleNodeIds) {
     const node = nodesById.get(id);
     if (!node || node.type !== "frame") continue;
-    drawFrameBackdrop(ctx, node, selectedNodeIds.has(node.id), camera.zoom);
+    drawFrameBackdrop(ctx, node, selectedNodeIds.has(node.id), camera.zoom, isLightTheme, useLodCards);
   }
 
   // 4. Smart Connectors / Edges with over-the-line animations (static when lowPower)
@@ -198,6 +199,9 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     const to = nodesById.get(edge.toNodeId);
     if (!from || !to) continue;
     const routed = routedEdges.get(edge.id);
+    const edgeDimmed = Boolean(
+      dimmedPredicate && (dimmedPredicate(edge.fromNodeId) || dimmedPredicate(edge.toNodeId))
+    );
     drawConnector(
       ctx,
       edge,
@@ -207,7 +211,8 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
       edge.id === selectedEdgeId,
       camera.zoom,
       effectiveAnimTime,
-      lowPower
+      lowPower,
+      edgeDimmed ? 0.1 : 1
     );
   }
 
@@ -217,8 +222,8 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
     if (from) {
       const startPt = getAnchorPoint(from, connectingFrom.side);
       ctx.save();
-      ctx.strokeStyle = "#38bdf8";
-      ctx.fillStyle = "#38bdf8";
+      ctx.strokeStyle = isLightTheme ? "#1f5fd6" : "#38bdf8";
+      ctx.fillStyle = isLightTheme ? "#1f5fd6" : "#38bdf8";
       ctx.lineWidth = 2.2 / camera.zoom;
       ctx.setLineDash([6 / camera.zoom, 4 / camera.zoom]);
       if (!lowPower) {
@@ -254,8 +259,8 @@ export function renderCanvasFrame(params: RenderFrameParams): void {
           node.type === "checklist" ||
           node.type === "kanban" ||
           (node.type === "markdown" && /- \[[ xX]\] /.test(node.markdown));
-        const alpha = focusDimmed ? 0.12 : taskFocusMode && !isTask ? 0.24 : 1;
-        drawLodCard(ctx, node, selectedNodeIds.has(node.id), alpha, camera.zoom);
+        const alpha = focusDimmed ? 0.1 : taskFocusMode && !isTask ? 0.24 : 1;
+        drawLodCard(ctx, node, selectedNodeIds.has(node.id), alpha, camera.zoom, isLightTheme);
       }
     }
   }
@@ -407,20 +412,29 @@ function drawFrameBackdrop(
   ctx: CanvasRenderingContext2D,
   node: CanvasNode,
   selected: boolean,
-  zoom: number
+  zoom: number,
+  isLightTheme: boolean,
+  drawTitle: boolean
 ): void {
   ctx.save();
-  ctx.fillStyle = "rgba(30, 41, 59, 0.35)";
-  ctx.strokeStyle = selected ? "#38bdf8" : "rgba(148, 163, 184, 0.4)";
-  ctx.lineWidth = (selected ? 2.5 : 1.5) / zoom;
+  ctx.fillStyle = "transparent";
+  ctx.strokeStyle = selected
+    ? isLightTheme
+      ? "#1f5fd6"
+      : "#38bdf8"
+    : isLightTheme
+      ? "rgba(71, 85, 105, 0.45)"
+      : "rgba(148, 163, 184, 0.4)";
+  ctx.lineWidth = (selected ? 2 : 1.25) / zoom;
   ctx.setLineDash([8 / zoom, 6 / zoom]);
-  ctx.fillRect(node.x, node.y, node.width, node.height);
   ctx.strokeRect(node.x, node.y, node.width, node.height);
   ctx.setLineDash([]);
 
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = `600 ${Math.max(11, 13 / zoom)}px Inter, system-ui, sans-serif`;
-  ctx.fillText(node.title, node.x + 8 / zoom, node.y - 8 / zoom);
+  if (drawTitle) {
+    ctx.fillStyle = isLightTheme ? "#475569" : "#94a3b8";
+    ctx.font = `600 ${Math.max(13, 13 / zoom)}px Inter, system-ui, sans-serif`;
+    ctx.fillText(node.title, node.x + 8 / zoom, node.y - 8 / zoom);
+  }
   ctx.restore();
 }
 
@@ -429,14 +443,25 @@ function drawLodCard(
   node: CanvasNode,
   selected: boolean,
   alpha: number,
-  zoom: number
+  zoom: number,
+  isLightTheme: boolean
 ): void {
   ctx.save();
   if (alpha < 1) ctx.globalAlpha = alpha;
   const accent = getNodeTypeAccent(node.type);
-  ctx.fillStyle = node.color || "#1e293b";
+  const fallbackBg =
+    node.type === "sticky"
+      ? isLightTheme
+        ? "#ffe692"
+        : "#4b4020"
+      : isLightTheme
+        ? "#ffffff"
+        : "#1e293b";
+  ctx.fillStyle = node.color && node.color !== "transparent" ? node.color : fallbackBg;
   ctx.strokeStyle = selected
-    ? "#38bdf8"
+    ? isLightTheme
+      ? "#1f5fd6"
+      : "#38bdf8"
     : node.type === "checklist" ||
         node.type === "miniapp" ||
         node.type === "gantt" ||
@@ -445,7 +470,9 @@ function drawLodCard(
         node.type === "mindmap" ||
         node.type === "decision"
       ? accent
-      : "rgba(255,255,255,0.16)";
+      : isLightTheme
+        ? "rgba(148, 163, 184, 0.6)"
+        : "rgba(255,255,255,0.16)";
   ctx.lineWidth = (selected ? 3 : 1.4) / zoom;
 
   const r = Math.min(10, node.width * 0.1, node.height * 0.1);
@@ -455,7 +482,14 @@ function drawLodCard(
   ctx.stroke();
 
   if (zoom > 0.11) {
-    ctx.fillStyle = node.type === "sticky" ? "#0f172a" : "#f8fafc";
+    ctx.fillStyle =
+      node.type === "sticky"
+        ? isLightTheme
+          ? "#20252e"
+          : "#f8fafc"
+        : isLightTheme
+          ? "#0f172a"
+          : "#f8fafc";
     ctx.font = `600 ${Math.min(18, Math.max(10, 14 / zoom))}px Inter, system-ui, sans-serif`;
     ctx.fillText(node.title.slice(0, 26), node.x + 12, node.y + 28, node.width - 24);
 
@@ -665,9 +699,11 @@ function drawConnector(
   selected: boolean,
   zoom: number,
   animTimeSec: number,
-  lowPower: boolean
+  lowPower: boolean,
+  alpha: number = 1
 ): void {
   ctx.save();
+  if (alpha < 1) ctx.globalAlpha = alpha;
   const baseWidth = edge.strokeWidth ?? 2;
   const hasBindingError = Boolean(edge.bindings?.some((b) => Boolean(b.error)));
   const color = hasBindingError ? "#f43f5e" : edge.color || "#94a3b8";

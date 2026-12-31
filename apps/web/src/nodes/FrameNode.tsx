@@ -49,17 +49,17 @@ export function FrameNode({
             onMoveStart(node.id, e);
           }
         }}
-        className={`inline-flex items-center gap-2 px-2.5 py-1 -mt-8 rounded-t-lg text-xs font-semibold border ${
+        className={`inline-flex items-center gap-2 px-3 py-1.5 -mt-9 rounded-t-lg text-[13px] font-semibold border ${
           readOnly || node.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"
         } ${
           selected
-            ? "bg-sky-500/20 border-sky-400 text-sky-200"
-            : "bg-slate-900/90 border-slate-700 text-slate-300"
+            ? "border-[var(--vc-accent)] bg-[var(--vc-surface)] text-[var(--vc-accent)]"
+            : "border-[var(--vc-border-strong)] bg-[var(--vc-surface)] text-[var(--vc-text)]"
         }`}
       >
-        <Presentation className="w-3.5 h-3.5 text-sky-400" />
-        <span className="font-mono text-[10px] px-1 rounded bg-slate-800 text-sky-300">
-          #{node.order + 1}
+        <Presentation className="w-3.5 h-3.5 text-[var(--vc-accent)]" />
+        <span className="font-mono text-[13px] px-1 rounded bg-[var(--vc-surface-elevated)] text-[var(--vc-text-muted)]">
+          {node.order + 1}
         </span>
         <input
           type="text"

@@ -178,14 +178,59 @@ function nodeToSpatialRect(n: CanvasNode): SpatialRect {
   };
 }
 
-function createStarterBoard(doc: VeloCanvasDoc): void {
+export function createStarterBoard(doc: VeloCanvasDoc): void {
   const now = Date.now();
   const frameId = "frame-welcome";
-  const mdId = "node-overview";
+  const dealNoteId = "node-overview";
   const stickyId = "node-tips";
   const checklistId = "node-checklist-starter";
   const miniAppId = "node-calc-starter";
   const kanbanId = "node-roadmap";
+
+  doc.setVariable(
+    {
+      name: "licences",
+      value: 50,
+      unit: "",
+      sourceNodeId: miniAppId,
+      label: "Licences",
+      updatedAt: now,
+    },
+    "seed"
+  );
+  doc.setVariable(
+    {
+      name: "price_per_seat",
+      value: 120,
+      unit: "€",
+      sourceNodeId: miniAppId,
+      label: "Price per licence",
+      updatedAt: now,
+    },
+    "seed"
+  );
+  doc.setVariable(
+    {
+      name: "discount",
+      value: 0.15,
+      unit: "%",
+      sourceNodeId: miniAppId,
+      label: "Discount",
+      updatedAt: now,
+    },
+    "seed"
+  );
+  doc.setVariable(
+    {
+      name: "quote",
+      value: 5100,
+      unit: "€",
+      sourceNodeId: miniAppId,
+      label: "Quote, per month",
+      updatedAt: now,
+    },
+    "seed"
+  );
 
   doc.upsertNodesBatch(
     [
@@ -197,35 +242,36 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 1320,
         height: 750,
         zIndex: 0,
-        title: "01 — VeloCanvas Overview",
-        color: "#1e293b",
-        tags: ["overview", "presentation"],
+        title: "Spring offer",
+        color: "transparent",
+        tags: ["deal", "starter"],
         order: 0,
         aspectRatio: "16:9",
         createdAt: now,
         updatedAt: now,
       },
       {
-        id: mdId,
+        id: dealNoteId,
         type: "markdown",
         x: 20,
         y: 20,
         width: 340,
         height: 260,
         zIndex: 2,
-        title: "VeloCanvas Workspace",
-        color: "#111827",
-        tags: ["crdt", "wasm", "architecture"],
+        title: "Security answers",
+        color: "#ffffff",
+        tags: ["security", "deal"],
         markdown: [
-          "# VeloCanvas",
-          "Local-first spatial OS powered by **Rust/WASM** and **Yjs CRDT v2**.",
+          "### Where is our data kept?",
+          "Frankfurt and Amsterdam, in the EU. Zero ad trackers and zero external CDNs.",
           "",
-          "- [x] Incremental R-Tree & stride-8 render buffer",
-          "- [x] Switchable Corporate, Focus & Meeting modes",
-          "- [x] Low-Power mode for 4 GB laptops",
-          "- [ ] Invite teammates via **Share**",
+          "### Are you SOC 2 certified?",
+          "Not yet. Send the security pack and offer a short review call.",
           "",
-          "> Press `Cmd+Shift+M` to cycle workspace modes.",
+          "- [x] EU hosting in Frankfurt & Amsterdam",
+          "- [x] Passkeys & single sign-on ready",
+          "- [x] Export everything anytime",
+          "- [ ] Share read-only link before signing",
         ].join("\n"),
         createdAt: now + 1,
         updatedAt: now + 1,
@@ -238,10 +284,10 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 240,
         height: 195,
         zIndex: 3,
-        title: "Quick Shortcuts",
-        color: "#fde047",
-        tags: ["shortcuts", "tips"],
-        text: "Press W for Mini-Apps, A for Arrows, T for Task Mode, Shift+N for a New Board, Cmd+K for Command Palette.",
+        title: "Drag to change",
+        color: "#ffe692",
+        tags: ["deal", "tips"],
+        text: "Change licences or discount and watch the quote and monthly goal update right away. Switch to Focus to present one card, or Call for your private prompter.",
         createdAt: now + 2,
         updatedAt: now + 2,
       },
@@ -253,26 +299,26 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 340,
         height: 280,
         zIndex: 4,
-        title: "Quick-Start Cross-List",
-        color: "#111827",
+        title: "Before Thursday",
+        color: "#ffffff",
         tags: ["tasks", "checklist"],
         items: [
           {
             id: "cl-1",
-            text: "Click any task to inspect notes, due date & subtasks",
-            done: false,
+            text: "Send the security pack",
+            done: true,
             priority: "high",
-            notes: "Every task across Cross-Lists and Kanban opens the detail modal.",
+            notes: "Include EU residency summary from Frankfurt and Amsterdam.",
             assignee: "You",
             subtasks: [
-              { id: "sub-1", text: "Check off a subtask", done: true },
-              { id: "sub-2", text: "Connect cards with Data-Flow arrows", done: false },
+              { id: "sub-1", text: "Attach DPA PDF", done: true },
+              { id: "sub-2", text: "Confirm GDPR contact", done: true },
             ],
-            tags: ["onboarding"],
+            tags: ["security"],
           },
-          { id: "cl-2", text: "Open Meeting mode to try Live Cue Cards", done: false, priority: "med" },
-          { id: "cl-3", text: "Save an exact Time-Travel Checkpoint", done: false, priority: "low" },
-          { id: "cl-4", text: "Rust/WASM spatial R-Tree active", done: true, priority: "low" },
+          { id: "cl-2", text: "Confirm start date", done: false, priority: "med" },
+          { id: "cl-3", text: "Get the order signed", done: false, priority: "high" },
+          { id: "cl-4", text: "Book onboarding kickoff", done: false, priority: "low" },
         ],
         createdAt: now + 3,
         updatedAt: now + 3,
@@ -283,16 +329,16 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         x: 470,
         y: 255,
         width: 320,
-        height: 410,
+        height: 330,
         zIndex: 5,
-        title: "ROI & Expression Calc",
-        color: "#111827",
-        tags: ["miniapp", "calculator"],
+        title: "Quote, per month",
+        color: "#ffffff",
+        tags: ["miniapp", "calculator", "deal"],
         appKind: "calculator",
         state: {
-          expr: "input * 12",
-          result: "300",
-          history: ["25 * 12 = 300"],
+          expr: "licences * price_per_seat * (1 - discount)",
+          result: "5100",
+          history: ["50 × €120 × 85% = €5,100"],
         },
         createdAt: now + 4,
         updatedAt: now + 4,
@@ -305,9 +351,9 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
         width: 350,
         height: 310,
         zIndex: 6,
-        title: "Sprint Board",
-        color: "#111827",
-        tags: ["kanban", "tasks"],
+        title: "Getting them started",
+        color: "#ffffff",
+        tags: ["rollout", "tasks"],
         columns: [
           {
             id: "col-todo",
@@ -315,17 +361,17 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
             cards: [
               {
                 id: "c1",
-                title: "Test Live Meeting Cue Deck",
+                title: "Set up team workspace",
                 done: false,
                 priority: "high",
-                notes: "Switch to Meeting mode in the TopBar.",
+                notes: "Invite the sales lead and verify permissions.",
               },
             ],
           },
           {
             id: "col-done",
-            title: "Shipped",
-            cards: [{ id: "c2", title: "Rust/WASM R-Tree & CRDT v2", done: true, priority: "low" }],
+            title: "Ready",
+            cards: [{ id: "c2", title: "Draft quote prepared", done: true, priority: "low" }],
           },
         ],
         createdAt: now + 5,
@@ -338,14 +384,14 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
   doc.upsertEdge(
     {
       id: "edge-1",
-      fromNodeId: mdId,
+      fromNodeId: dealNoteId,
       toNodeId: stickyId,
       fromSide: "right",
       toSide: "left",
-      label: "CRDT Sync",
-      color: "#38bdf8",
+      label: "Security notes",
+      color: "#1f5fd6",
       dashed: false,
-      animated: true,
+      animated: false,
       animationStyle: "flow",
       style: "orthogonal",
       arrowHead: "end",
@@ -360,8 +406,8 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
       toNodeId: miniAppId,
       fromSide: "right",
       toSide: "left",
-      label: "data flow",
-      color: "#a78bfa",
+      label: "Updates quote",
+      color: "#1f5fd6",
       dashed: false,
       animated: true,
       animationStyle: "pulse",
@@ -378,10 +424,10 @@ function createStarterBoard(doc: VeloCanvasDoc): void {
       toNodeId: kanbanId,
       fromSide: "right",
       toSide: "left",
-      label: "tracks",
-      color: "#34d399",
+      label: "Rollout",
+      color: "#047857",
       dashed: false,
-      animated: true,
+      animated: false,
       animationStyle: "spark",
       style: "curved",
       arrowHead: "end",

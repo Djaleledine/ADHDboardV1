@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 const MagicLinkRequestSchema = z.object({
   email: z.string().trim().email().max(320),
   redirectTo: z.string().max(512).optional(),
+  acceptTos: z.boolean().optional(),
 });
 
 export async function POST(req: Request): Promise<Response> {

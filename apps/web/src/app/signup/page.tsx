@@ -1,7 +1,8 @@
 import React, { Suspense } from "react";
 import { cookies, headers } from "next/headers";
 import { AuthCard } from "@/components/auth/AuthCard";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { SiteHeader } from "@/components/SiteHeader";
+import { HeroLiveBoard } from "@/components/marketing/HeroLiveBoard";
 import { LOCALE_COOKIE_NAME, resolveAppLocale } from "@/i18n";
 
 export const dynamic = "force-dynamic";
@@ -21,16 +22,19 @@ export default async function SignupPage({
   const redirectTo = params.redirectTo ?? "/dashboard";
 
   return (
-    <main
-      className="relative flex min-h-screen w-full items-center justify-center px-4 py-12"
-      style={{ backgroundColor: "var(--vc-bg)" }}
-    >
-      <div className="fixed right-4 top-4 z-[var(--vc-z-hud)]">
-        <ThemeToggle />
-      </div>
-      <Suspense fallback={null}>
-        <AuthCard mode="signup" redirectTo={redirectTo} initialLocale={initialLocale} />
-      </Suspense>
-    </main>
+    <div className="min-h-screen w-full" style={{ backgroundColor: "var(--vc-bg)" }}>
+      <SiteHeader active="auth" />
+      <main className="mx-auto grid max-w-6xl grid-cols-1 lg:grid-cols-[440px_1fr] items-center gap-10 px-4 py-10 sm:px-6">
+        <Suspense fallback={null}>
+          <AuthCard mode="signup" redirectTo={redirectTo} initialLocale={initialLocale} />
+        </Suspense>
+        <div className="hidden lg:block space-y-3">
+          <HeroLiveBoard compact />
+          <p className="text-[13px] text-center" style={{ color: "var(--vc-text-muted)" }}>
+            The board you just changed is saved to your workspace.
+          </p>
+        </div>
+      </main>
+    </div>
   );
 }

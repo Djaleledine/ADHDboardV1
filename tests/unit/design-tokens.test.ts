@@ -16,6 +16,8 @@ interface ThemeTokens {
   text: string;
   textMuted: string;
   dot: string;
+  inputCard: string;
+  inputCardText: string;
   accent: string;
   accentContrast: string;
   success: string;
@@ -49,6 +51,8 @@ const REQUIRED_THEME_KEYS: ReadonlyArray<keyof ThemeTokens> = [
   "text",
   "textMuted",
   "dot",
+  "inputCard",
+  "inputCardText",
   "accent",
   "accentContrast",
   "success",
@@ -116,6 +120,7 @@ describe("design tokens, deterministic build & WCAG 2.1 AA contrast", () => {
       ["textMuted", "bg"],
       ["textMuted", "surface"],
       ["textMuted", "surfaceElevated"],
+      ["inputCardText", "inputCard"],
       ["accentContrast", "accent"],
       ["accent", "surface"],
       ["success", "surface"],

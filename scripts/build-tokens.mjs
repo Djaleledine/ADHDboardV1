@@ -30,6 +30,8 @@ const THEME_KEYS = [
   "text",
   "textMuted",
   "dot",
+  "inputCard",
+  "inputCardText",
   "accent",
   "accentContrast",
   "success",
@@ -78,6 +80,8 @@ export function generateTokensCss(tokens) {
       "text",
       "textMuted",
       "dot",
+      "inputCard",
+      "inputCardText",
     ];
     const status = [
       "accent",

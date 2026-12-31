@@ -68,14 +68,14 @@ export default function MobileHomePage() {
         <section className="rounded-[var(--vc-radius-2xl)] border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 space-y-3 shadow-[var(--vc-shadow-glass)]">
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--vc-accent)]">
-              Installable EU Spatial PWA
+              Mobile app
             </p>
             <h1 className="text-xl font-bold tracking-tight text-[var(--vc-text)]">
-              Your mobile workspace &amp; call HUD
+              Your mobile board &amp; prompter
             </h1>
-            <p className="text-xs text-[var(--vc-text-muted)] leading-relaxed">
-              Offline-ready Rust/WASM board, 60s voice capture, Pomodoro focus studio, and instant
-              QR pairing with your PC call deck.
+            <p className="text-[13px] text-[var(--vc-text-muted)] leading-relaxed">
+              Offline board, quick voice notes, focus timer, and instant pairing with your computer
+              during calls.
             </p>
           </div>
           <Link
@@ -83,7 +83,7 @@ export default function MobileHomePage() {
             className="w-full min-h-[48px] rounded-[var(--vc-radius-lg)] bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] font-semibold text-sm inline-flex items-center justify-center gap-2 px-4 hover:opacity-95 transition-opacity"
           >
             <PlayCircle className="w-5 h-5 shrink-0" />
-            <span>Watch Mobile Demo</span>
+            <span>Try live demo</span>
           </Link>
         </section>
 
@@ -94,8 +94,8 @@ export default function MobileHomePage() {
           >
             <Mic className="w-6 h-6 text-[var(--vc-accent)]" />
             <div>
-              <div className="text-sm font-semibold text-[var(--vc-text)]">Voice Dump</div>
-              <div className="text-[11px] text-[var(--vc-text-muted)]">60s to Mobile Inbox</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Voice note</div>
+              <div className="text-[13px] text-[var(--vc-text-muted)]">60s to Inbox</div>
             </div>
           </Link>
 
@@ -105,8 +105,8 @@ export default function MobileHomePage() {
           >
             <Camera className="w-6 h-6 text-[var(--vc-warning)]" />
             <div>
-              <div className="text-sm font-semibold text-[var(--vc-text)]">Snap Board</div>
-              <div className="text-[11px] text-[var(--vc-text-muted)]">Auto WebP scan</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Snap board</div>
+              <div className="text-[13px] text-[var(--vc-text-muted)]">Scan with camera</div>
             </div>
           </Link>
 
@@ -116,8 +116,8 @@ export default function MobileHomePage() {
           >
             <Target className="w-6 h-6 text-[var(--vc-success)]" />
             <div>
-              <div className="text-sm font-semibold text-[var(--vc-text)]">Focus Studio</div>
-              <div className="text-[11px] text-[var(--vc-text-muted)]">Timer + Soundscapes</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Focus</div>
+              <div className="text-[13px] text-[var(--vc-text-muted)]">Timer + sounds</div>
             </div>
           </Link>
 
@@ -127,8 +127,8 @@ export default function MobileHomePage() {
           >
             <QrCode className="w-6 h-6 text-[var(--vc-accent)]" />
             <div>
-              <div className="text-sm font-semibold text-[var(--vc-text)]">Pair PC</div>
-              <div className="text-[11px] text-[var(--vc-text-muted)]">2nd-screen Cue HUD</div>
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Pair computer</div>
+              <div className="text-[13px] text-[var(--vc-text-muted)]">Second screen</div>
             </div>
           </Link>
         </div>
@@ -140,9 +140,9 @@ export default function MobileHomePage() {
           >
             <FolderKanban className="w-5 h-5 text-[var(--vc-accent)] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-[var(--vc-text)]">My Boards</div>
-              <div className="text-xs text-[var(--vc-text-muted)]">
-                Local offline &amp; synced cloud rooms
+              <div className="text-sm font-semibold text-[var(--vc-text)]">My boards</div>
+              <div className="text-[13px] text-[var(--vc-text-muted)]">
+                Saved offline &amp; live with your team
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-[var(--vc-text-muted)] shrink-0" />
@@ -154,9 +154,9 @@ export default function MobileHomePage() {
           >
             <Smartphone className="w-5 h-5 text-[var(--vc-success)] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-[var(--vc-text)]">AMOLED Call Remote</div>
-              <div className="text-xs text-[var(--vc-text-muted)]">
-                Teleprompter, slides &amp; laser
+              <div className="text-sm font-semibold text-[var(--vc-text)]">Call remote</div>
+              <div className="text-[13px] text-[var(--vc-text-muted)]">
+                Private prompter, slides &amp; pointer
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-[var(--vc-text-muted)] shrink-0" />

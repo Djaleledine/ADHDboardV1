@@ -9,7 +9,7 @@
 
   /* Core semantic palette — Corporate Dark */
   --vc-bg: #090d16;
-  --vc-canvas-bg: #0b0f19;
+  --vc-canvas-bg: #1a1f26;
   --vc-surface: #0f172a;
   --vc-surface-elevated: #162036;
   --vc-surface-glass: rgba(15, 23, 42, 0.88);
@@ -20,6 +20,8 @@
   --vc-text: #f8fafc;
   --vc-text-muted: #94a3b8;
   --vc-dot: rgba(148, 163, 184, 0.22);
+  --vc-input-card: #4b4020;
+  --vc-input-card-text: #f8fafc;
 
   --vc-accent: #38bdf8;
   --vc-accent-contrast: #082f49;
@@ -80,7 +82,7 @@ html.light {
   color-scheme: light;
 
   --vc-bg: #f1f5f9;
-  --vc-canvas-bg: #f4f6fa;
+  --vc-canvas-bg: #e3edf5;
   --vc-surface: #ffffff;
   --vc-surface-elevated: #f8fafc;
   --vc-surface-glass: rgba(255, 255, 255, 0.92);
@@ -91,13 +93,15 @@ html.light {
   --vc-text: #0f172a;
   --vc-text-muted: #475569;
   --vc-dot: rgba(100, 116, 139, 0.26);
+  --vc-input-card: #ffe692;
+  --vc-input-card-text: #20252e;
 
-  --vc-accent: #0369a1;
+  --vc-accent: #1f5fd6;
   --vc-accent-contrast: #ffffff;
   --vc-success: #047857;
   --vc-warning: #b45309;
   --vc-danger: #dc2626;
-  --vc-focus-ring: #0369a1;
+  --vc-focus-ring: #1f5fd6;
   --vc-focus-ring-offset: #f1f5f9;
 
   --vc-shadow-glass: 0 12px 32px -8px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
@@ -122,6 +126,8 @@ html.amoled {
   --vc-text: #fafafa;
   --vc-text-muted: #a1a1aa;
   --vc-dot: rgba(161, 161, 170, 0.18);
+  --vc-input-card: #332b12;
+  --vc-input-card-text: #fafafa;
 
   --vc-accent: #38bdf8;
   --vc-accent-contrast: #000000;

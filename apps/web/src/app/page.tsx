@@ -30,8 +30,8 @@ import {
   type CompanyProfile,
   type TemplateId,
 } from "../canvas/templates";
-import { ThemeToggle } from "../components/ThemeToggle";
-import { AccountMenuButton } from "../components/auth/AccountMenuButton";
+import { SiteHeader } from "../components/SiteHeader";
+import { HeroLiveBoard } from "../components/marketing/HeroLiveBoard";
 import { useModeStore } from "../stores/useModeStore";
 
 interface RecentRoom {
@@ -157,116 +157,61 @@ export default function HomePage() {
         : activeSegment;
 
   return (
-    <main className="vc-hub-scroll min-h-screen w-full flex flex-col items-center px-5 sm:px-8 py-6 sm:py-10 bg-[var(--vc-bg)] text-[var(--vc-text)] bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.14),_transparent_58%)]">
-      <div className="max-w-5xl w-full space-y-10">
-        {/* Top Nav */}
-        <nav aria-label="Primary navigation" className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-[var(--vc-text)]">
-            <Sparkles className="w-4 h-4 text-[var(--vc-accent)]" aria-hidden="true" />
-            VeloCanvas
-          </Link>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-            <Link
-              href="/m"
-              onClick={() => {
-                document.cookie = "vc_device_pref=mobile; Path=/; Max-Age=2592000; SameSite=Lax";
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] px-3 py-1.5 text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
-              Mobile App
-            </Link>
-            <Link href="/pricing" className="px-2.5 py-1.5 text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]">
-              Pricing
-            </Link>
-            <Link href="/dashboard" className="px-2.5 py-1.5 text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]">
-              Dashboard
-            </Link>
-            <ThemeToggle />
-            <AccountMenuButton />
-            <Link
-              href="/signup"
-              className="rounded-lg bg-sky-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-sky-400"
-            >
-              Sign Up
-            </Link>
-          </div>
-        </nav>
+    <div className="vc-hub-scroll min-h-screen w-full bg-[var(--vc-bg)] text-[var(--vc-text)]">
+      <SiteHeader active="home" />
 
-        {/* Hero */}
-        <header className="text-center space-y-5 pt-2">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-[var(--vc-accent)] text-xs font-medium">
-            <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-            VeloCanvas · Rust/WASM Spatial Engine · Local-First CRDT &amp; Meeting Co-Pilot
-          </div>
+      <main className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-12 space-y-16">
+        {/* Hero: Pitch + Live Working Board */}
+        <section id="how-it-works" className="space-y-8">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.95fr] gap-6 items-end">
+            <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.05] text-[var(--vc-text)]">
+              Change one number.
+              <br />
+              The whole deal updates.
+            </h1>
 
-          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-[var(--vc-text)]">
-            Velo<span className="text-[var(--vc-accent)]">Canvas</span>
-          </h1>
-
-          <p className="text-[var(--vc-text-muted)] text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
-            A fast, local-first visual workspace built for teams that think live. Switch seamlessly between Corporate Clean, Focus, and Live Meeting Co-Pilot modes—powered by a compiled Rust/WASM engine that runs smoothly even on 4&nbsp;GB laptops.
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-            <Link
-              href="/demo"
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg transition-colors"
-            >
-              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-              Watch Interactive Live Demo
-            </Link>
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] hover:bg-[var(--vc-surface-hover)] px-5 py-3 text-sm font-semibold text-[var(--vc-text)] transition-colors"
-            >
-              Start Free EU Workspace
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Link>
+            <div className="space-y-4">
+              <p className="text-[16px] leading-relaxed text-[var(--vc-text-muted)] max-w-md">
+                A shared board where your price, plan, and to-do list stay connected. Move a slider while you talk and your client sees every total change with it.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  href="/signup"
+                  className="inline-flex items-center justify-center rounded-xl px-5 min-h-[44px] text-[14px] font-semibold transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: "var(--vc-accent)",
+                    color: "var(--vc-accent-contrast)",
+                  }}
+                >
+                  Start free
+                </Link>
+                <Link
+                  href="/room/sandbox-deal?template=connected-live-workflow"
+                  className="inline-flex items-center justify-center rounded-xl border px-5 min-h-[44px] text-[14px] font-semibold transition-colors hover:bg-[var(--vc-surface-hover)]"
+                  style={{
+                    backgroundColor: "var(--vc-surface)",
+                    borderColor: "var(--vc-border-strong)",
+                    color: "var(--vc-text)",
+                  }}
+                >
+                  Open this board
+                </Link>
+              </div>
+              <p className="text-[13px] text-[var(--vc-text-muted)]">
+                Free for up to 3 people. Hosted in the EU.
+              </p>
+            </div>
           </div>
 
-          <form
-            onSubmit={openRoom}
-            className="flex flex-wrap items-center justify-center gap-2.5 max-w-xl mx-auto pt-2"
-            aria-label="Open or create a workspace room"
-          >
-            <label htmlFor="vc-room-input" className="sr-only">
-              Workspace room name
-            </label>
-            <input
-              id="vc-room-input"
-              type="text"
-              value={roomName}
-              onChange={(e) => setRoomName(e.target.value)}
-              placeholder="Enter workspace room slug…"
-              className="flex-1 min-w-[200px] rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border)] px-4 py-3 text-sm text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-colors"
-            >
-              Launch Workspace
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={openInstantSandbox}
-              title="Open an instant local-only sandbox room (zero sign-in required)"
-              aria-label="Open instant local sandbox room"
-              className="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-[var(--vc-surface)] hover:bg-[var(--vc-surface-hover)] border border-[var(--vc-border)] text-[var(--vc-text)] text-sm transition-colors"
-            >
-              <Shuffle className="w-4 h-4 text-[var(--vc-accent)]" aria-hidden="true" />
-              <span className="hidden sm:inline">Instant Sandbox</span>
-            </button>
-          </form>
-        </header>
+          <HeroLiveBoard />
+        </section>
 
-        {/* 5 Company-Type Tabs (WCAG 2.1 AA tablist) */}
-        <section aria-labelledby="company-tabs-heading" className="space-y-4">
+        {/* Templates (Below the fold, keeps 5 accessible company-type tabs) */}
+        <section id="templates" aria-labelledby="company-tabs-heading" className="space-y-4 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--vc-text-muted)]">
-              <Building2 className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
-              <h2 id="company-tabs-heading">Choose Your Workspace Profile</h2>
+            <div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wider text-[var(--vc-text-muted)]">
+              <Building2 className="w-4 h-4 text-[var(--vc-accent)]" aria-hidden="true" />
+              <h2 id="company-tabs-heading">Templates</h2>
             </div>
             <span className="text-[11px] text-[var(--vc-text-muted)]">
               Use arrow keys to switch profiles
@@ -340,18 +285,28 @@ export default function HomePage() {
               <div className="shrink-0 flex flex-wrap items-center gap-2">
                 <Link
                   href={`/demo?scenario=${encodeURIComponent(demoScenarioSlug)}`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/50 text-emerald-700 dark:text-emerald-200 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl border text-[13px] font-semibold transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: "var(--vc-accent)",
+                    borderColor: "var(--vc-accent)",
+                    color: "var(--vc-accent-contrast)",
+                  }}
                 >
                   <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  Play Live Scenario
+                  Try scenario
                 </Link>
                 <button
                   type="button"
                   onClick={openInstantSandbox}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-700 dark:text-sky-200 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border text-[13px] font-semibold transition-colors hover:bg-[var(--vc-surface-hover)]"
+                  style={{
+                    backgroundColor: "var(--vc-surface)",
+                    borderColor: "var(--vc-border-strong)",
+                    color: "var(--vc-text)",
+                  }}
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  Start Blank {currentProfile.shortLabel} Board
+                  Start blank board
                 </button>
               </div>
             </div>
@@ -508,7 +463,7 @@ export default function HomePage() {
             <Link href="/legal/mentions-legales" className="hover:text-[var(--vc-text)]">Mentions légales</Link>
           </nav>
         </footer>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

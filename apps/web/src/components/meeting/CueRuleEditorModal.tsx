@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   validateCueRule,
   type CallCueRule,
@@ -47,7 +47,7 @@ function emptyDraft(defaultNodeId: string): RuleFormDraft {
     id: null,
     label: "",
     targetNodeId: defaultNodeId,
-    visibility: "team",
+    visibility: "private",
     previousVisibility: null,
     triggerType: "keyword",
     action: "switch_card",
@@ -220,32 +220,46 @@ export function CueRuleEditorModal({
     }
   };
 
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
-      role="presentation"
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="cue-editor-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      className="m-auto p-0 bg-transparent border-0 max-w-4xl w-[calc(100%-2rem)] backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
     >
       <div
         ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cue-editor-title"
-        className="w-full max-w-4xl rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full rounded-2xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-[var(--vc-text)]"
       >
-        <header className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <header className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--vc-border)]">
           <div className="flex items-center gap-2">
-            <Settings2 className="w-4 h-4 text-sky-400" aria-hidden="true" />
+            <Settings2 className="w-4 h-4 text-[var(--vc-accent)]" aria-hidden="true" />
             <div>
-              <h2 id="cue-editor-title" className="text-sm font-bold text-white">
-                Cue Rule Editor
+              <h2 id="cue-editor-title" className="text-[15px] font-bold text-[var(--vc-text)]">
+                Prompter rule
               </h2>
-              <p className="text-[11px] text-slate-400">
-                Configure keyword &amp; timer cues. Private rules stay strictly in local per-user storage.
+              <p className="text-[13px] text-[var(--vc-text-muted)]">
+                When you hear a phrase, show a private answer card.
               </p>
             </div>
           </div>
@@ -565,21 +579,21 @@ export function CueRuleEditorModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                className="px-4 py-2 min-h-[44px] rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] text-[13px] font-semibold text-[var(--vc-text)]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-xs font-semibold text-slate-950"
+                className="px-4 py-2 min-h-[44px] rounded-xl bg-[var(--vc-accent)] hover:opacity-90 disabled:opacity-50 text-[13px] font-semibold text-[var(--vc-accent-contrast)]"
               >
-                {saving ? "Saving…" : draft.id ? "Update Cue Rule" : "Create Cue Rule"}
+                {saving ? "Saving…" : draft.id ? "Update rule" : "Save rule"}
               </button>
             </div>
           </form>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

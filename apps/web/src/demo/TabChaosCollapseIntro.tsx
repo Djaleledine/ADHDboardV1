@@ -19,7 +19,11 @@ const FRAGMENTED_TABS = [
   { id: "tasks", label: "Task / Pomodoro App", x: 215, y: 104, rotate: 7 },
 ] as const;
 
-export function TabChaosCollapseIntro({
+export function TabChaosCollapseIntro(_props: TabChaosCollapseIntroProps) {
+  return null;
+}
+
+function _LegacyTabChaosCollapseIntro({
   visible,
   progress,
   reducedMotion,

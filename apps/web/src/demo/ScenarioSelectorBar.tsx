@@ -91,7 +91,7 @@ export function ScenarioSelectorBar({
               color: "var(--vc-accent-contrast)",
             }}
           >
-            Start Free EU Workspace
+            Start free
           </Link>
         )}
       </div>

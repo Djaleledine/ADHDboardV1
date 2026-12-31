@@ -186,3 +186,33 @@ export function formatNumberCompact(value: number): string {
   const rounded = Number(normalized.toFixed(6));
   return String(Math.abs(rounded) < 1e-12 ? 0 : rounded);
 }
+
+/**
+ * Display-only currency formatter for EUR amounts (never feed into formulas).
+ */
+export function formatCurrencyEUR(value: number, locale: string = "en-IE"): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "EUR",
+      maximumFractionDigits: 0,
+    }).format(safe);
+  } catch {
+    return `€${Math.round(safe).toLocaleString("en-IE")}`;
+  }
+}
+
+/**
+ * Display-only number formatter with locale thousands separators (never feed into formulas).
+ */
+export function formatNumberDisplay(value: number, locale: string = "en-IE"): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  try {
+    return new Intl.NumberFormat(locale, {
+      maximumFractionDigits: Number.isInteger(safe) ? 0 : 2,
+    }).format(safe);
+  } catch {
+    return formatNumberCompact(safe);
+  }
+}

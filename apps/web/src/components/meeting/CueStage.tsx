@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatCallTime } from "../../meeting/call-clock";
 import { useMeetingStore } from "../../stores/useMeetingStore";
+import { renderSanitizedMarkdown } from "../../nodes/MarkdownNode";
 import { useModeStore } from "../../stores/useModeStore";
 
 export interface CueStageProps {
@@ -38,7 +39,7 @@ function getNodePreviewText(node: CanvasNode | undefined): string {
     case "checklist":
       return node.items
         .slice(0, 6)
-        .map((i) => `${i.done ? "[x]" : "[ ]"} ${i.text}`)
+        .map((i) => `- ${i.done ? "[x]" : "[ ]"} ${i.text}`)
         .join("\n");
     case "code":
       return node.code || node.lastOutput || "";
@@ -436,13 +437,21 @@ export function CueStage({
                     </button>
                   )}
                 </div>
-              ) : (
+              ) : targetNode?.type === "code" ? (
                 <pre
                   data-wheel-trap="true"
-                  className="text-xs os-text-primary whitespace-pre-wrap font-sans leading-relaxed max-h-[120px] overflow-y-auto overscroll-contain"
+                  className="text-[13px] font-mono os-text-primary whitespace-pre-wrap leading-relaxed max-h-[160px] overflow-y-auto overscroll-contain p-2 rounded-lg bg-[var(--vc-surface-elevated)]"
                 >
-                  {getNodePreviewText(targetNode)}
+                  <code>{getNodePreviewText(targetNode)}</code>
                 </pre>
+              ) : (
+                <div
+                  data-wheel-trap="true"
+                  className="text-[15px] os-text-primary leading-relaxed max-h-[180px] overflow-y-auto overscroll-contain [&_h1]:text-base [&_h1]:font-bold [&_h1]:mb-1 [&_h2]:text-[15px] [&_h2]:font-bold [&_h2]:mb-1 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:mb-0.5 [&_p]:my-1 [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-4 [&_ul:has(.vc-md-checkbox)]:list-none [&_ul:has(.vc-md-checkbox)]:pl-0 [&_.vc-md-checkbox]:mr-1.5 [&_.vc-md-checkbox]:align-middle [&_.vc-md-checkbox]:accent-[var(--vc-accent)]"
+                  dangerouslySetInnerHTML={{
+                    __html: renderSanitizedMarkdown(getNodePreviewText(targetNode), true),
+                  }}
+                />
               )}
             </div>
           ) : (

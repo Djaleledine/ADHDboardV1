@@ -146,7 +146,12 @@ impl CanvasCoreEngine {
         let min_y = from.min_y.min(to.min_y) - 120.0;
         let max_x = from.max_x.max(to.max_x) + 120.0;
         let max_y = from.max_y.max(to.max_y) + 120.0;
-        let obstacles = self.spatial.query_rect(min_x, min_y, max_x, max_y);
+        let obstacles: Vec<_> = self
+            .spatial
+            .query_rect(min_x, min_y, max_x, max_y)
+            .into_iter()
+            .filter(|o| o.node_type_id != 9)
+            .collect();
 
         let routed: RoutedConnector =
             route_orthogonal_connector(from, to, from_side, to_side, &obstacles, stub_margin);
@@ -172,7 +177,12 @@ impl CanvasCoreEngine {
             let min_y = from.min_y.min(to.min_y) - 120.0;
             let max_x = from.max_x.max(to.max_x) + 120.0;
             let max_y = from.max_y.max(to.max_y) + 120.0;
-            let obstacles = self.spatial.query_rect(min_x, min_y, max_x, max_y);
+            let obstacles: Vec<_> = self
+                .spatial
+                .query_rect(min_x, min_y, max_x, max_y)
+                .into_iter()
+                .filter(|o| o.node_type_id != 9)
+                .collect();
             let routed = route_orthogonal_connector(
                 from,
                 to,

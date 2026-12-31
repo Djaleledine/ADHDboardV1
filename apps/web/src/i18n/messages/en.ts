@@ -16,7 +16,7 @@ export const en = {
   },
   auth: {
     signInTitle: "Sign in to VeloCanvas",
-    signUpTitle: "Create your EU workspace",
+    signUpTitle: "Create your workspace",
     emailLabel: "Work email",
     passwordLabel: "Password (12+ characters)",
     nameLabel: "Full name",

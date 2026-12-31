@@ -582,7 +582,7 @@ function CalculatorApp({
       )}
 
       {/* Keypad */}
-      <div className="grid grid-cols-4 grid-rows-5 gap-1.5 flex-1 min-h-0">
+      <div className="grid grid-cols-4 auto-rows-[minmax(36px,auto)] gap-1.5 min-h-[210px] shrink-0">
         {keys.map((k) => {
           const isOp = ["/", "*", "-", "+"].includes(k);
           const isEq = k === "=";
@@ -594,11 +594,11 @@ function CalculatorApp({
               disabled={readOnly || evaluating}
               aria-label={k === "C" ? "Clear" : k === "⌫" ? "Backspace" : k === "=" ? "Evaluate" : k}
               onClick={() => void press(k)}
-              className={`min-h-[30px] py-1 rounded-lg text-xs font-mono font-semibold transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center ${
+              className={`min-h-[36px] py-1 rounded-lg text-[13px] font-mono font-semibold transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center ${
                 isEq
-                  ? "bg-sky-500 hover:bg-sky-400 text-slate-950"
+                  ? "bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)]"
                   : isOp
-                    ? "bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-400 border border-indigo-500/30"
+                    ? "bg-[var(--vc-surface-hover)] hover:opacity-90 text-[var(--vc-accent)] border border-[var(--vc-border-strong)]"
                     : isClear
                       ? "bg-rose-500/15 hover:bg-rose-500/25 text-[var(--vc-danger)]"
                       : "bg-[var(--vc-surface-elevated)] hover:bg-[var(--vc-surface-hover)] text-[var(--vc-text)] border border-[var(--vc-border)]"

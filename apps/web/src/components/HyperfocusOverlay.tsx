@@ -1,19 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Brain,
-  Crosshair,
-  Lock,
-  Pause,
-  Play,
-  RotateCcw,
-  Trophy,
-  Unlock,
-  Volume2,
-  VolumeX,
-  X,
-} from "lucide-react";
+import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { playOsSound } from "../canvas/sfx";
 import {
   FocusSoundscapeEngine,
@@ -121,178 +109,125 @@ export function HyperfocusOverlay({
     soundEngineRef.current?.setVolume(next);
   }, []);
 
+  const [soundsOpen, setSoundsOpen] = useState(false);
+
   if (!active) return null;
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
-
-  const handleReset = () => {
-    setSecondsLeft(DEFAULT_DURATION_SEC);
-    setRunning(false);
-    setCompletedBanner(false);
-    alertedRef.current = false;
-  };
 
   return (
     <div
       role="region"
       aria-label="Focus mode controls"
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex items-center gap-2.5 px-4 py-2 rounded-2xl border border-violet-500/40 os-popover backdrop-blur-xl shadow-2xl os-text-primary max-w-[95vw] flex-wrap justify-center"
+      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex items-center gap-2 px-3 py-2 rounded-2xl border border-[var(--vc-border-strong)] os-popover backdrop-blur-xl shadow-2xl os-text-primary max-w-[95vw]"
     >
-      <div className="flex items-center gap-2">
-        <Brain className="w-4 h-4 text-violet-400" aria-hidden="true" />
-        <span className="text-xs font-bold text-violet-400">FOCUS</span>
-      </div>
-
       <span
-        className="text-xs os-text-muted max-w-[180px] truncate border-l border-[var(--vc-border)] pl-2.5"
-        title={focusTitle ?? "Single-task mode"}
+        aria-live={completedBanner ? "assertive" : "off"}
+        className={`font-mono text-[15px] font-bold px-2 ${
+          completedBanner ? "text-[var(--vc-warning)]" : "text-[var(--vc-text)]"
+        }`}
       >
-        {focusTitle ?? "Select a card to lock focus"}
+        {completedBanner ? "00:00" : `${mins}:${secs}`}
       </span>
+
+      <button
+        type="button"
+        aria-label={running ? "Pause focus timer" : "Resume focus timer"}
+        onClick={() => {
+          if (secondsLeft === 0) {
+            setSecondsLeft(DEFAULT_DURATION_SEC);
+            setCompletedBanner(false);
+            alertedRef.current = false;
+          }
+          setRunning((r) => !r);
+        }}
+        className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-xl os-surface-btn os-text-primary text-[13px] font-medium"
+      >
+        {running ? (
+          <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+        ) : (
+          <Play className="w-3.5 h-3.5" aria-hidden="true" />
+        )}
+        <span>{running ? "Pause" : "Start"}</span>
+      </button>
 
       {onCenterTarget && (
         <button
           type="button"
           onClick={onCenterTarget}
-          aria-label="Center camera on focused card"
-          title="Center on focused card"
-          className="p-1 rounded-lg os-surface-btn text-[var(--vc-accent)]"
+          aria-label="Next card"
+          title="Next card (Right arrow)"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-xl os-surface-btn os-text-primary text-[13px] font-medium"
         >
-          <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Next card</span>
         </button>
       )}
 
-      {onToggleLockTarget && (
+      <div className="relative">
         <button
           type="button"
-          onClick={onToggleLockTarget}
-          aria-pressed={locked}
-          aria-label={locked ? "Unlock focus target card" : "Lock focus target card"}
-          title={locked ? "Unlock to switch focus card" : "Lock on selected card"}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-            locked
-              ? "bg-violet-500/25 text-violet-400 border border-violet-400/40"
+          aria-expanded={soundsOpen}
+          aria-label="Focus sounds"
+          onClick={() => setSoundsOpen((o) => !o)}
+          className={`inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors ${
+            soundMode !== "off"
+              ? "border-[var(--vc-accent)] text-[var(--vc-accent)] bg-[var(--vc-accent)]/10"
               : "os-surface-btn os-text-muted"
           }`}
+          title="Background sounds"
         >
-          {locked ? (
-            <Lock className="w-3 h-3" aria-hidden="true" />
+          {soundMode === "off" ? (
+            <VolumeX className="w-4 h-4" aria-hidden="true" />
           ) : (
-            <Unlock className="w-3 h-3" aria-hidden="true" />
-          )}
-          <span className="hidden sm:inline">{locked ? "Locked" : "Lock"}</span>
-        </button>
-      )}
-
-      <div className="flex items-center gap-1.5 border-l border-[var(--vc-border)] pl-2.5">
-        <span
-          aria-live={completedBanner ? "assertive" : "off"}
-          className={`font-mono text-sm font-bold ${
-            completedBanner ? "text-amber-400" : "text-emerald-400"
-          }`}
-        >
-          {completedBanner ? "00:00 Done!" : `${mins}:${secs}`}
-        </span>
-        <button
-          type="button"
-          aria-label={running ? "Pause focus timer" : "Resume focus timer"}
-          onClick={() => {
-            if (secondsLeft === 0) {
-              setSecondsLeft(DEFAULT_DURATION_SEC);
-              setCompletedBanner(false);
-              alertedRef.current = false;
-            }
-            setRunning((r) => !r);
-          }}
-          title={running ? "Pause sprint" : "Resume sprint"}
-          className="p-1 rounded-lg os-surface-btn os-text-primary"
-        >
-          {running ? (
-            <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <Play className="w-3.5 h-3.5" aria-hidden="true" />
+            <Volume2 className="w-4 h-4" aria-hidden="true" />
           )}
         </button>
-        <button
-          type="button"
-          aria-label="Reset 25 minute timer"
-          onClick={handleReset}
-          title="Reset 25m timer"
-          className="p-1 rounded-lg os-surface-btn os-text-muted"
-        >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* Zero-asset procedural Focus Soundscape controls */}
-      <div
-        role="group"
-        aria-label="Focus soundscape"
-        className="flex items-center gap-1 border-l border-[var(--vc-border)] pl-2.5"
-      >
-        {soundMode === "off" ? (
-          <VolumeX className="w-3.5 h-3.5 os-text-muted shrink-0" aria-hidden="true" />
-        ) : (
-          <Volume2 className="w-3.5 h-3.5 text-[var(--vc-accent)] shrink-0" aria-hidden="true" />
+        {soundsOpen && (
+          <div
+            role="dialog"
+            aria-label="Focus soundscape"
+            className="absolute bottom-12 right-0 w-56 p-3 rounded-2xl border border-[var(--vc-border-strong)] os-popover shadow-2xl space-y-2.5"
+          >
+            <div className="grid grid-cols-2 gap-1.5">
+              {SOUNDSCAPE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={soundMode === opt.id}
+                  onClick={() => handleSelectSound(opt.id)}
+                  className={`px-2 py-1.5 min-h-[36px] rounded-lg text-[13px] font-medium border transition-colors ${
+                    soundMode === opt.id
+                      ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] border-[var(--vc-accent)]"
+                      : "os-surface-btn os-text-muted"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={soundVolume}
+              onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              aria-label="Soundscape volume"
+              className="w-full accent-[var(--vc-accent)] cursor-pointer"
+            />
+          </div>
         )}
-        <div className="flex items-center gap-0.5 rounded-lg bg-[var(--vc-surface)] border border-[var(--vc-border)] p-0.5">
-          {SOUNDSCAPE_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              aria-pressed={soundMode === opt.id}
-              onClick={() => handleSelectSound(opt.id)}
-              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
-                soundMode === opt.id
-                  ? "bg-sky-500/25 text-[var(--vc-accent)] border border-[var(--vc-accent)]/40"
-                  : "os-text-muted hover:text-[var(--vc-text)] border border-transparent"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={soundVolume}
-          onChange={(e) => handleVolumeChange(Number(e.target.value))}
-          aria-label="Soundscape volume"
-          title={`Soundscape volume: ${Math.round(soundVolume * 100)}%`}
-          className="w-16 accent-sky-400 cursor-pointer"
-        />
       </div>
-
-      {onToggleXpHud && (
-        <button
-          type="button"
-          aria-pressed={xpHudEnabled}
-          aria-label="Toggle optional WASM XP HUD"
-          title="Opt-in WASM Focus XP HUD"
-          onClick={() => onToggleXpHud(!xpHudEnabled)}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-            xpHudEnabled
-              ? "bg-amber-500/20 border-amber-400/50 text-amber-400"
-              : "os-surface-btn os-text-muted hover:text-[var(--vc-text)]"
-          }`}
-        >
-          <Trophy className="w-3 h-3" aria-hidden="true" />
-          <span className="hidden sm:inline">XP HUD</span>
-        </button>
-      )}
 
       <button
         type="button"
         onClick={onExit}
-        aria-label="Exit Focus Mode"
-        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-400 text-xs font-semibold"
+        aria-label="Done with Focus Mode"
+        className="inline-flex items-center gap-1.5 px-4 min-h-[36px] rounded-xl bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)] text-[13px] font-semibold"
       >
-        <X className="w-3.5 h-3.5" aria-hidden="true" />
-        Exit
+        Done
       </button>
     </div>
   );

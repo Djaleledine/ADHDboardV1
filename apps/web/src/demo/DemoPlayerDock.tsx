@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
 import {
   ChevronLeft,
   ChevronRight,
@@ -204,14 +203,6 @@ export function DemoPlayerDock({
               Take Control Now
             </button>
           )}
-
-          <Link
-            href="/signup?source=demo"
-            className="inline-flex min-h-[38px] items-center rounded-lg px-3 text-xs font-semibold"
-            style={{ backgroundColor: "var(--vc-accent)", color: "var(--vc-accent-contrast)" }}
-          >
-            {compact ? "Start Free" : "Start Free EU Workspace →"}
-          </Link>
         </div>
       </div>
     </section>

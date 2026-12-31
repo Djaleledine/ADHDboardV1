@@ -337,11 +337,36 @@ export function CanvasViewport({
   // Toast helper (defined early so workspace callbacks can report errors cleanly)
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const showToast = useCallback((text: string, tone: ToastMessage["tone"] = "info") => {
+  const toastPausedRef = useRef(false);
+  const dismissToast = useCallback(() => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setToast({ id: Date.now(), text, tone });
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimerRef.current = null;
+    setToast(null);
   }, []);
+  const showToast = useCallback(
+    (
+      text: string,
+      tone: ToastMessage["tone"] = "info",
+      options?: { actionLabel?: string; onAction?: () => void }
+    ) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      const duration = options?.actionLabel ? 5500 : 2600;
+      setToast({ id: Date.now(), text, tone, ...options });
+      toastTimerRef.current = window.setTimeout(() => {
+        if (!toastPausedRef.current) setToast(null);
+      }, duration);
+    },
+    []
+  );
+  const handleToastPause = useCallback((paused: boolean) => {
+    toastPausedRef.current = paused;
+    if (paused && toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    } else if (!paused && toast) {
+      toastTimerRef.current = window.setTimeout(() => setToast(null), toast.actionLabel ? 3000 : 1800);
+    }
+  }, [toast]);
 
   const [authExpired, setAuthExpired] = useState(false);
 
@@ -726,16 +751,20 @@ export function CanvasViewport({
     }
   }, [mode, focusTargetNodeId]);
 
-  // Sync focusTargetNodeId with current selection when entering Focus Mode (unless locked)
+  // Sync focusTargetNodeId with current selection (or first non-frame card) when entering Focus Mode
   useEffect(() => {
     if (mode !== "focus") {
       setFocusTargetLocked(false);
       return;
     }
-    if (!focusTargetLocked && !focusTargetNodeId && selectedNodes[0]) {
-      setFocusTargetNodeId(selectedNodes[0].id);
+    if (!focusTargetLocked && !focusTargetNodeId) {
+      const target =
+        selectedNodes[0] ?? snapshot.nodes.find((n) => n.type !== "frame") ?? null;
+      if (target) {
+        setFocusTargetNodeId(target.id);
+      }
     }
-  }, [mode, focusTargetLocked, focusTargetNodeId, selectedNodes, setFocusTargetNodeId]);
+  }, [mode, focusTargetLocked, focusTargetNodeId, selectedNodes, snapshot.nodes, setFocusTargetNodeId]);
 
   // Track Focus minutes only while in Focus Mode
   useEffect(() => {
@@ -943,7 +972,7 @@ export function CanvasViewport({
       fallbackBuffer[base + 1] = node.y;
       fallbackBuffer[base + 2] = node.width;
       fallbackBuffer[base + 3] = node.collapsed ? 38 : node.height;
-      fallbackBuffer[base + 4] = node.type === "frame" ? 8 : node.type === "sticky" ? 0 : 1;
+      fallbackBuffer[base + 4] = node.type === "frame" ? 9 : node.type === "sticky" ? 0 : 1;
       fallbackBuffer[base + 5] = 0;
       fallbackBuffer[base + 6] = (isSelected ? 1 : 0) | (focusDimmed ? 2 : 0);
       fallbackBuffer[base + 7] = node.zIndex;
@@ -1425,10 +1454,17 @@ export function CanvasViewport({
       if (selectedEdgeId) {
         deleteEdge(selectedEdgeId);
         setSelectedEdgeId(null);
+        showToast("Link removed", "info", { actionLabel: "Undo", onAction: undo });
       }
       if (selectedIds.size > 0) {
+        const count = selectedIds.size;
         deleteNodes(Array.from(selectedIds));
         clearSelection();
+        showToast(
+          count === 1 ? "Card deleted" : `${count} cards deleted`,
+          "info",
+          { actionLabel: "Undo", onAction: undo }
+        );
       }
     },
     onZoomToFit: () => void zoomToFit(),
@@ -1437,10 +1473,24 @@ export function CanvasViewport({
       if (frames.length > 0) setPresentIdx(0);
     },
     onEscape: () => {
-      setSearchOpen(false);
-      setContextMenu(null);
-      setInspectingTask(null);
-      setPresentIdx(null);
+      if (searchOpen || contextMenu || inspectingTask || presentIdx !== null) {
+        setSearchOpen(false);
+        setContextMenu(null);
+        setInspectingTask(null);
+        setPresentIdx(null);
+        return;
+      }
+      if (shareOpen || timeTravelOpen || variableDrawerOpen || edgeFlowOpenForId) {
+        setShareOpen(false);
+        setTimeTravelOpen(false);
+        setVariableDrawerOpen(false);
+        setEdgeFlowOpenForId(null);
+        return;
+      }
+      if (mode === "focus") {
+        setMode("corporate");
+        return;
+      }
       setActiveTool("select");
       clearSelection();
       setArrowSourceNodeId(null);
@@ -2511,7 +2561,7 @@ export function CanvasViewport({
       },
       {
         id: "time-travel",
-        label: "Time-Travel Checkpoints",
+        label: "Version history",
         hint: "Save or restore exact binary Yjs snapshots",
         run: () => setTimeTravelOpen(true),
       },
@@ -3181,10 +3231,16 @@ export function CanvasViewport({
             onSwitchToMobile={() => setViewModeOverride("mobile")}
             followingPeerId={followingPeerId}
             onToggleFollowPeer={(cid) => setFollowingPeerId(followingPeerId === cid ? null : cid)}
-            hyperfocusActive={false}
+            hyperfocusActive={mode === "focus"}
             onToggleHyperfocus={() => {
+              if (mode === "focus") {
+                setMode("corporate");
+                return;
+              }
               if (soundEnabled) playOsSound("focus", true);
-              if (selectedNodes[0]) setFocusTargetNodeId(selectedNodes[0].id);
+              const target =
+                selectedNodes[0] ?? snapshot.nodes.find((n) => n.type !== "frame") ?? null;
+              if (target) setFocusTargetNodeId(target.id);
               setMode("focus");
             }}
             openCommentCount={openCommentCount}
@@ -3220,6 +3276,8 @@ export function CanvasViewport({
             onToggleSnapToGrid={() => setSnapEnabled((s) => !s)}
             onInsertCloudStencil={handleInsertCloudStencil}
             onCreateCard={handleCreateSuiteCard}
+            onUndo={undo}
+            onRedo={redo}
             readOnly={readOnly}
             primaryTools={companyProfile.primaryTools}
           />
@@ -3244,8 +3302,14 @@ export function CanvasViewport({
               }}
               onDuplicate={handleDuplicateSelected}
               onDelete={() => {
+                const count = selectedNodes.length;
                 deleteNodes(selectedNodes.map((n) => n.id));
                 clearSelection();
+                showToast(
+                  count === 1 ? "Card deleted" : `${count} cards deleted`,
+                  "info",
+                  { actionLabel: "Undo", onAction: undo }
+                );
               }}
               onAutoOrganize={() => void handleAutoArrange()}
             />
@@ -3322,22 +3386,39 @@ export function CanvasViewport({
 
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="fixed bottom-3 right-3 z-[var(--vc-z-hud)] hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl os-glass border text-[11px] font-mono os-text-muted shadow-lg"
+            className="fixed bottom-3 right-3 z-[var(--vc-z-hud)] hidden sm:flex items-center gap-1 p-1 rounded-2xl os-glass border shadow-lg"
           >
-            <span className="inline-flex items-center gap-1 text-[var(--vc-accent)]" title="Spatial & Layout Engine">
-              <Cpu className="w-3 h-3" />
-              Rust/WASM
-            </span>
-            <span className="opacity-45">·</span>
-            <span>
-              {visibleNodeIds.length}/{snapshot.nodes.length}
-            </span>
-            <span className="opacity-45">·</span>
-            <span>{Math.round(camera.zoom * 100)}%</span>
-            <span className="opacity-45">·</span>
-            <span className={frameTimeMs <= 16.6 ? "text-emerald-400" : "text-amber-400"}>
-              {frameTimeMs.toFixed(1)}ms
-            </span>
+            <button
+              type="button"
+              onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.2, c.zoom / 1.2) }))}
+              aria-label="Zoom out"
+              className="w-9 h-9 rounded-xl os-surface-btn text-[15px] font-semibold flex items-center justify-center"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={() => void zoomToFit()}
+              className="px-3 h-9 rounded-xl os-surface-btn text-[13px] font-medium"
+            >
+              See all
+            </button>
+            <button
+              type="button"
+              onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(3, c.zoom * 1.2) }))}
+              aria-label="Zoom in"
+              className="w-9 h-9 rounded-xl os-surface-btn text-[15px] font-semibold flex items-center justify-center"
+            >
+              +
+            </button>
+            {typeof window !== "undefined" &&
+              new URLSearchParams(window.location.search).get("devui") === "1" && (
+                <span className="ml-1 px-2 text-[11px] font-mono os-text-muted inline-flex items-center gap-1">
+                  <Cpu className="w-3 h-3 text-[var(--vc-accent)]" />
+                  Rust/WASM · {visibleNodeIds.length}/{snapshot.nodes.length} ·{" "}
+                  {Math.round(camera.zoom * 100)}% · {frameTimeMs.toFixed(1)}ms
+                </span>
+              )}
           </div>
 
           {!cueStageVisible && (
@@ -3452,7 +3533,7 @@ export function CanvasViewport({
         onDelete={handleDeleteInspectedTask}
       />
 
-      <Toast toast={toast} />
+      <Toast toast={toast} onPauseTimer={handleToastPause} onDismiss={dismissToast} />
 
       <BoardInsightsModal
         open={insightsOpen}
@@ -3473,15 +3554,22 @@ export function CanvasViewport({
         onToggleLockTarget={() => {
           setFocusTargetLocked((prev) => {
             const next = !prev;
-            if (next && selectedNodes[0]) {
-              setFocusTargetNodeId(selectedNodes[0].id);
+            if (next) {
+              const candidate =
+                selectedNodes[0] ?? snapshot.nodes.find((n) => n.type !== "frame") ?? null;
+              if (!candidate) return false;
+              setFocusTargetNodeId(candidate.id);
             }
             return next;
           });
         }}
         onCenterTarget={() => {
-          const targetId = focusTargetNodeId ?? selectedNodes[0]?.id;
-          if (targetId) handleFlyToNodeId(targetId);
+          const cards = snapshot.nodes.filter((n) => n.type !== "frame");
+          if (cards.length === 0) return;
+          const idx = cards.findIndex((n) => n.id === focusTargetNodeId);
+          const nextCard = cards[(idx + 1) % cards.length]!;
+          setFocusTargetNodeId(nextCard.id);
+          handleFlyToNodeId(nextCard.id);
         }}
         onToggleXpHud={(enabled) => setXpHudEnabled(enabled)}
         onSessionComplete={() => {

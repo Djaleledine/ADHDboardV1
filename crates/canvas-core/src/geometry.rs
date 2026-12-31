@@ -130,7 +130,7 @@ pub fn route_orthogonal_connector(
         let bridge_b = Point2D { x: mid_x, y: e1.y };
         let blocking: Vec<&SpatialRect> = obstacles
             .iter()
-            .filter(|o| o.id != from.id && o.id != to.id)
+            .filter(|o| o.id != from.id && o.id != to.id && o.node_type_id != 9)
             .filter(|o| segment_intersects_rect(bridge_a, bridge_b, o, 8.0))
             .collect();
 
@@ -154,7 +154,7 @@ pub fn route_orthogonal_connector(
         let bridge_b = Point2D { x: e1.x, y: mid_y };
         let blocking: Vec<&SpatialRect> = obstacles
             .iter()
-            .filter(|o| o.id != from.id && o.id != to.id)
+            .filter(|o| o.id != from.id && o.id != to.id && o.node_type_id != 9)
             .filter(|o| segment_intersects_rect(bridge_a, bridge_b, o, 8.0))
             .collect();
 
@@ -229,4 +229,27 @@ fn polyline_midpoint(points: &[Point2D]) -> Point2D {
         acc += len;
     }
     points[points.len() / 2]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn route_orthogonal_ignores_enclosing_frame_obstacle() {
+        let frame = SpatialRect::new("frame-1".into(), -60.0, -60.0, 1320.0, 750.0, 0).with_meta(9, 0);
+        let from = SpatialRect::new("a".into(), 20.0, 20.0, 300.0, 200.0, 2).with_meta(1, 0);
+        let to = SpatialRect::new("b".into(), 470.0, 20.0, 300.0, 200.0, 3).with_meta(1, 0);
+        let routed = route_orthogonal_connector(
+            &from,
+            &to,
+            AnchorSide::Right,
+            AnchorSide::Left,
+            &[frame.clone(), from.clone(), to.clone()],
+            24.0,
+        );
+        for p in &routed.points {
+            assert!(p.x >= frame.min_x && p.x <= frame.max_x, "point looped outside frame: {:?}", p);
+        }
+    }
 }

@@ -181,9 +181,9 @@ function NodeOverlayLayerInner({
             <div
               key={node.id}
               style={{
-                opacity: focusDimmed ? 0.12 : 1,
+                opacity: focusDimmed ? 0.1 : 1,
                 pointerEvents: focusDimmed ? "none" : "auto",
-                transition: "opacity 180ms ease",
+                transition: "opacity 350ms ease",
               }}
             >
               <FrameNode
@@ -332,8 +332,8 @@ function NodeOverlayLayerInner({
             key={node.id}
             style={{
               pointerEvents: focusDimmed ? "none" : "auto",
-              opacity: focusDimmed ? 0.12 : taskDimmed ? 0.24 : 1,
-              transition: "opacity 180ms ease",
+              opacity: focusDimmed ? 0.1 : taskDimmed ? 0.24 : 1,
+              transition: "opacity 350ms ease",
             }}
             onPointerDownCapture={
               arrowToolActive && !readOnly && !focusDimmed

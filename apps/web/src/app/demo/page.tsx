@@ -278,8 +278,26 @@ function InteractiveDemoCanvas() {
                       transform: dragOffset,
                     }}
                   >
-                    <div className="mb-1.5 flex items-start justify-between gap-2">
-                      <h2 className="text-xs font-bold tracking-tight">{card.title}</h2>
+                    <div
+                      onPointerDown={
+                        state.userControl
+                          ? (e) => {
+                              e.currentTarget.setPointerCapture?.(e.pointerId);
+                              setDragState({
+                                id: card.id,
+                                startX: e.clientX,
+                                startY: e.clientY,
+                                origX: card.x,
+                                origY: card.y,
+                              });
+                            }
+                          : undefined
+                      }
+                      className={`mb-1.5 flex items-start justify-between gap-2 ${
+                        state.userControl ? "cursor-grab active:cursor-grabbing select-none" : ""
+                      }`}
+                    >
+                      <h2 className="text-[14px] font-bold tracking-tight">{card.title}</h2>
                       <div className="flex shrink-0 items-center gap-1">
                         {votes > 0 && (
                           <span
@@ -319,8 +337,8 @@ function InteractiveDemoCanvas() {
                           borderColor: "var(--vc-border)",
                         }}
                       >
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span>Estimated Annual Value</span>
+                        <div className="flex items-center justify-between text-[13px] font-bold">
+                          <span>Annual quote</span>
                           <span style={{ color: "var(--vc-success)" }}>
                             €{card.value.toLocaleString("en-IE")}
                           </span>
@@ -389,32 +407,9 @@ function InteractiveDemoCanvas() {
                     )}
 
                     {card.approvedBy && (
-                      <p className="mt-2 text-[10px] font-semibold" style={{ color: "var(--vc-success)" }}>
+                      <p className="mt-2 text-[13px] font-semibold" style={{ color: "var(--vc-success)" }}>
                         Signed off by {card.approvedBy}
                       </p>
-                    )}
-
-                    {state.userControl && (
-                      <button
-                        type="button"
-                        onPointerDown={(e) => {
-                          e.currentTarget.setPointerCapture?.(e.pointerId);
-                          setDragState({
-                            id: card.id,
-                            startX: e.clientX,
-                            startY: e.clientY,
-                            origX: card.x,
-                            origY: card.y,
-                          });
-                        }}
-                        className="mt-2.5 self-start rounded border px-2 py-0.5 text-[10px] font-medium hover:opacity-80"
-                        style={{
-                          borderColor: "var(--vc-border)",
-                          color: "var(--vc-text-muted)",
-                        }}
-                      >
-                        Drag card
-                      </button>
                     )}
                   </article>
                 );

@@ -787,7 +787,7 @@ export function MobileBoardCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [viewMode, setViewMode] = useState<"canvas" | "cards" | "frames">("canvas");
+  const [viewMode, setViewMode] = useState<"canvas" | "cards" | "frames">("cards");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);

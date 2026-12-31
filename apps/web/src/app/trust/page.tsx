@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { Lock, Server, ShieldCheck, Globe } from "lucide-react";
+import { SiteHeader } from "../../components/SiteHeader";
 
 const SUB_PROCESSORS = [
   { name: "Vercel Inc. (EU Region)", role: "Web & API edge compute", region: "Frankfurt (fra1) / Paris (cdg1)", basis: "SCC + EU-US DPF" },
@@ -13,32 +14,20 @@ const SUB_PROCESSORS = [
 export default function TrustCenterPage() {
   return (
     <div className="min-h-screen" style={{ backgroundColor: "var(--vc-bg)", color: "var(--vc-text)" }}>
-      <header className="border-b" style={{ borderColor: "var(--vc-border)" }}>
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-          <Link href="/" className="font-bold">
-            VeloCanvas
-          </Link>
-          <div className="flex items-center gap-4 text-xs font-medium" style={{ color: "var(--vc-text-muted)" }}>
-            <Link href="/legal/dpa">DPA</Link>
-            <Link href="/legal/privacy">Privacy</Link>
-            <Link href="/accessibility">Accessibility</Link>
-            <Link href="/pricing">Pricing</Link>
-          </div>
-        </div>
-      </header>
+      <SiteHeader active="trust" />
 
       <main className="mx-auto max-w-5xl space-y-10 px-4 py-12 sm:px-6">
         <section>
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: "var(--vc-success)" }}>
+          <p className="inline-flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: "var(--vc-success)" }}>
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             European Trust Center
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight">
             EU Data Residency, Security &amp; Honest Architecture
           </h1>
-          <p className="mt-3 max-w-3xl text-sm leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
+          <p className="mt-3 max-w-3xl text-[15px] leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
             VeloCanvas is engineered to keep European customer data inside EU/EEA infrastructure
-            (`fra1` compute, `ams` real-time sync &amp; Postgres 16) with zero third-party ad
+            (fra1 compute, ams real-time sync &amp; Postgres 16) with zero third-party ad
             trackers, zero US runtime CDN pings, and strict opt-in EU AI controls.
           </p>
         </section>
@@ -48,12 +37,12 @@ export default function TrustCenterPage() {
             {
               icon: Server,
               title: "EU Compute & Storage",
-              body: "Web API routes execute in Frankfurt (`fra1`). Real-time Yjs CRDT sync, Postgres 16, and Redis operate in Amsterdam (`ams`).",
+              body: "Web API routes execute in Frankfurt (fra1). Real-time Yjs CRDT sync, Postgres 16, and Redis operate in Amsterdam (ams).",
             },
             {
               icon: Lock,
               title: "Hardened Auth & Isolation",
-              body: "Node scrypt password hashing, FIDO2/WebAuthn Passkeys, AEAD-sealed OIDC cookies with JWKS nonce verification, single-use WS tickets, and per-request nonce CSP.",
+              body: "Industry-standard password hashing, FIDO2/WebAuthn Passkeys, AEAD-sealed OIDC cookies with JWKS nonce verification, single-use WS tickets, and per-request nonce CSP.",
             },
             {
               icon: Globe,

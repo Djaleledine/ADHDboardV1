@@ -244,23 +244,24 @@ export function ShareDialog({
               >
                 Share Board
               </h2>
-              <p
-                className="text-[11px] flex items-center gap-1.5 mt-0.5"
-                style={{ color: "var(--vc-text-muted)" }}
-              >
-                <span
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-semibold"
-                  style={{
-                    backgroundColor: "color-mix(in srgb, var(--vc-warning) 14%, transparent)",
-                    borderColor: "color-mix(in srgb, var(--vc-warning) 35%, transparent)",
-                    color: "var(--vc-warning)",
-                  }}
+              {!serviceUnavailable && (
+                <p
+                  className="text-[13px] flex items-center gap-1.5 mt-0.5"
+                  style={{ color: "var(--vc-text-muted)" }}
                 >
-                  <Eye className="w-2.5 h-2.5" aria-hidden="true" />
-                  Read-Only Viewer Access
-                </span>
-                <span>Expiring revocable tokens</span>
-              </p>
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[13px] font-medium"
+                    style={{
+                      backgroundColor: "color-mix(in srgb, var(--vc-accent) 10%, transparent)",
+                      borderColor: "color-mix(in srgb, var(--vc-accent) 30%, transparent)",
+                      color: "var(--vc-accent)",
+                    }}
+                  >
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                    View-only links
+                  </span>
+                </p>
+              )}
             </div>
           </div>
           <button
@@ -275,56 +276,59 @@ export function ShareDialog({
         </div>
 
         <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto overscroll-contain">
-          {serviceUnavailable && (
+          {serviceUnavailable ? (
             <div
               role="status"
               aria-live="polite"
-              className="rounded-xl border p-3.5 space-y-2.5"
+              className="rounded-xl border p-4 space-y-3"
               style={{
-                backgroundColor: "color-mix(in srgb, var(--vc-accent) 10%, transparent)",
-                borderColor: "color-mix(in srgb, var(--vc-accent) 32%, transparent)",
+                backgroundColor: "var(--vc-surface-elevated)",
+                borderColor: "var(--vc-border)",
                 color: "var(--vc-text)",
               }}
             >
-              <p className="text-xs leading-relaxed">
-                Expiring share links are not configured on this server yet. You can still invite
-                collaborators directly by copying this live room URL.
+              <p className="text-[13px] leading-relaxed">
+                This board is saved in your browser. Sign in to create expiring view-only share links.
               </p>
               <button
                 type="button"
                 onClick={() => void handleCopyLiveRoomUrl()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-[13px] font-semibold transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: "var(--vc-accent)",
                   color: "var(--vc-accent-contrast)",
                 }}
               >
                 {copiedId === "live-room" ? (
-                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Check className="w-4 h-4" aria-hidden="true" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Copy className="w-4 h-4" aria-hidden="true" />
                 )}
-                {copiedId === "live-room" ? "Live Room URL Copied" : "Copy Live Room URL"}
+                {copiedId === "live-room" ? "Link copied" : "Copy link"}
               </button>
+              <p className="text-[13px]" style={{ color: "var(--vc-text-muted)" }}>
+                Your call prompter and private notes are never shared.
+              </p>
             </div>
-          )}
-
-          {!readOnly ? (
+          ) : !readOnly ? (
             <div
-              className="space-y-2.5 p-3.5 rounded-xl border"
+              className="space-y-3 p-4 rounded-xl border"
               style={{
                 backgroundColor: "var(--vc-surface-elevated)",
                 borderColor: "var(--vc-border)",
               }}
             >
+              <p className="text-[13px] font-medium" style={{ color: "var(--vc-text)" }}>
+                Can look — they see live numbers but can&apos;t change them
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
                   aria-label="Share link label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Link label (e.g. Client review)"
-                  className="sm:col-span-2 border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2"
+                  placeholder="Label (e.g. Client review)"
+                  className="sm:col-span-2 border rounded-xl px-3 py-2 min-h-[44px] text-[13px] outline-none focus:ring-2"
                   style={{
                     backgroundColor: "var(--vc-surface)",
                     borderColor: "var(--vc-border)",
@@ -335,7 +339,7 @@ export function ShareDialog({
                   aria-label="Share link expiry"
                   value={expiresInHours}
                   onChange={(e) => setExpiresInHours(Number(e.target.value))}
-                  className="border rounded-xl px-2.5 py-2 text-xs outline-none focus:ring-2"
+                  className="border rounded-xl px-2.5 py-2 min-h-[44px] text-[13px] outline-none focus:ring-2"
                   style={{
                     backgroundColor: "var(--vc-surface)",
                     borderColor: "var(--vc-border)",
@@ -351,17 +355,20 @@ export function ShareDialog({
               </div>
               <button
                 type="button"
-                disabled={creating || serviceUnavailable}
+                disabled={creating}
                 onClick={() => void handleCreate()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl disabled:opacity-50 text-xs font-semibold transition-opacity hover:opacity-90"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl disabled:opacity-50 text-[13px] font-semibold transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: "var(--vc-accent)",
                   color: "var(--vc-accent-contrast)",
                 }}
               >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                {creating ? "Creating link..." : "Create Read-Only Share Link"}
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                {creating ? "Creating link..." : "Copy link"}
               </button>
+              <p className="text-[13px]" style={{ color: "var(--vc-text-muted)" }}>
+                Your call prompter and private notes are never shared.
+              </p>
             </div>
           ) : (
             <div

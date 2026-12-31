@@ -71,7 +71,24 @@ export function renderSanitizedMarkdown(markdown: string, readOnly: boolean = fa
   let html = typeof rawParsed === "string" ? rawParsed : "";
 
   if (typeof window === "undefined" || !DOMPurify.isSupported) {
-    return escapeHtml(markdown || "").replace(/\n/g, "<br />");
+    let ssrCheckboxIdx = 0;
+    const escapedLines = (markdown || "").split(/\r?\n/).map((line) => {
+      const taskMatch = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+      if (taskMatch) {
+        const checked = taskMatch[1].toLowerCase() === "x";
+        const idx = ssrCheckboxIdx++;
+        const text = escapeHtml(taskMatch[2]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        return `<div class="flex items-start gap-1.5 my-0.5"><input type="checkbox" data-md-checkbox-idx="${idx}"${checked ? " checked" : ""} disabled class="vc-md-checkbox" aria-label="Toggle markdown task ${idx + 1}" /><span>${text}</span></div>`;
+      }
+      const h3Match = line.match(/^###\s+(.*)$/);
+      if (h3Match) return `<h3>${escapeHtml(h3Match[1])}</h3>`;
+      const h2Match = line.match(/^##\s+(.*)$/);
+      if (h2Match) return `<h2>${escapeHtml(h2Match[1])}</h2>`;
+      const h1Match = line.match(/^#\s+(.*)$/);
+      if (h1Match) return `<h1>${escapeHtml(h1Match[1])}</h1>`;
+      return escapeHtml(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    });
+    return escapedLines.join("<br />");
   }
 
   let checkboxIdx = 0;
@@ -314,7 +331,7 @@ export function MarkdownNode({ node, onPatch, readOnly = false }: MarkdownNodePr
             }
           }}
           aria-label="Markdown preview"
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 text-xs leading-relaxed text-[var(--vc-text)] cursor-text [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-[var(--vc-text)] [&_h1]:mt-1 [&_h1]:mb-1.5 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-[var(--vc-accent)] [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-[var(--vc-text)] [&_h3]:mt-2 [&_h3]:mb-1 [&_p]:my-1 [&_strong]:font-bold [&_strong]:text-[var(--vc-text)] [&_em]:italic [&_code]:font-mono [&_code]:text-[11px] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-[var(--vc-surface-elevated)] [&_code]:text-[var(--vc-success)] [&_pre]:my-2 [&_pre]:p-2.5 [&_pre]:rounded-lg [&_pre]:bg-[var(--vc-surface-elevated)] [&_pre]:border [&_pre]:border-[var(--vc-border)] [&_pre]:overflow-x-auto [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--vc-accent)] [&_blockquote]:pl-2.5 [&_blockquote]:italic [&_blockquote]:text-[var(--vc-text-muted)] [&_blockquote]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:space-y-0.5 [&_a]:text-[var(--vc-accent)] [&_a]:underline [&_table]:w-full [&_table]:border-collapse [&_table]:my-2 [&_table]:text-[11px] [&_th]:border [&_th]:border-[var(--vc-border-strong)] [&_th]:bg-[var(--vc-surface-elevated)] [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_td]:border [&_td]:border-[var(--vc-border)] [&_td]:px-2 [&_td]:py-1 [&_.vc-md-checkbox]:mr-1.5 [&_.vc-md-checkbox]:w-3.5 [&_.vc-md-checkbox]:h-3.5 [&_.vc-md-checkbox]:align-middle [&_.vc-md-checkbox]:rounded [&_.vc-md-checkbox]:border [&_.vc-md-checkbox]:border-[var(--vc-border-strong)] [&_.vc-md-checkbox]:bg-[var(--vc-surface)] [&_.vc-md-checkbox]:accent-[var(--vc-accent)] [&_.vc-md-checkbox]:cursor-pointer [&_.vc-md-checkbox:disabled]:cursor-not-allowed [&_.vc-md-checkbox:disabled]:opacity-60"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 text-xs leading-relaxed text-[var(--vc-text)] cursor-text [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-[var(--vc-text)] [&_h1]:mt-1 [&_h1]:mb-1.5 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-[var(--vc-accent)] [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-[var(--vc-text)] [&_h3]:mt-2 [&_h3]:mb-1 [&_p]:my-1 [&_strong]:font-bold [&_strong]:text-[var(--vc-text)] [&_em]:italic [&_code]:font-mono [&_code]:text-[11px] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-[var(--vc-surface-elevated)] [&_code]:text-[var(--vc-success)] [&_pre]:my-2 [&_pre]:p-2.5 [&_pre]:rounded-lg [&_pre]:bg-[var(--vc-surface-elevated)] [&_pre]:border [&_pre]:border-[var(--vc-border)] [&_pre]:overflow-x-auto [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--vc-accent)] [&_blockquote]:pl-2.5 [&_blockquote]:italic [&_blockquote]:text-[var(--vc-text-muted)] [&_blockquote]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-0.5 [&_ul:has(.vc-md-checkbox)]:list-none [&_ul:has(.vc-md-checkbox)]:pl-0 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol]:space-y-0.5 [&_a]:text-[var(--vc-accent)] [&_a]:underline [&_table]:w-full [&_table]:border-collapse [&_table]:my-2 [&_table]:text-[11px] [&_th]:border [&_th]:border-[var(--vc-border-strong)] [&_th]:bg-[var(--vc-surface-elevated)] [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_td]:border [&_td]:border-[var(--vc-border)] [&_td]:px-2 [&_td]:py-1 [&_.vc-md-checkbox]:mr-1.5 [&_.vc-md-checkbox]:w-3.5 [&_.vc-md-checkbox]:h-3.5 [&_.vc-md-checkbox]:align-middle [&_.vc-md-checkbox]:rounded [&_.vc-md-checkbox]:border [&_.vc-md-checkbox]:border-[var(--vc-border-strong)] [&_.vc-md-checkbox]:bg-[var(--vc-surface)] [&_.vc-md-checkbox]:accent-[var(--vc-accent)] [&_.vc-md-checkbox]:cursor-pointer [&_.vc-md-checkbox:disabled]:cursor-not-allowed [&_.vc-md-checkbox:disabled]:opacity-60"
           dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
         />
       )}

@@ -229,7 +229,7 @@ export function TimeTravelModal({
             </div>
             <div>
               <h2 id="time-travel-title" className="text-sm font-bold os-text-primary">
-                Time-Travel Checkpoints
+                Version history
               </h2>
               <p className="text-[11px] os-text-muted flex items-center gap-1">
                 <Database className="w-3 h-3 text-emerald-400" aria-hidden="true" />

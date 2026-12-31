@@ -176,8 +176,8 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
     starterCuePack: [
       {
         label: "Pricing & Discounting",
-        targetNodeId: "cue-target-pricing",
-        visibility: "team",
+        targetNodeId: "node-calc-starter",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["pricing", "how much", "budget"],
@@ -190,8 +190,8 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       },
       {
         label: "Security & Compliance",
-        targetNodeId: "cue-target-security",
-        visibility: "team",
+        targetNodeId: "node-overview",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["soc 2", "security", "compliance"],
@@ -204,8 +204,8 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       },
       {
         label: "Next Steps Check-In",
-        targetNodeId: "cue-target-next-steps",
-        visibility: "team",
+        targetNodeId: "node-checklist-starter",
+        visibility: "private",
         triggerType: "time",
         action: "queue_up_next",
         phrases: [],
@@ -231,7 +231,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "SLA & Latency Targets",
         targetNodeId: "cue-target-latency",
-        visibility: "team",
+        visibility: "private",
         triggerType: "keyword",
         action: "highlight_node",
         phrases: ["latency", "p99", "sla"],
@@ -245,7 +245,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "Rollback Plan",
         targetNodeId: "cue-target-rollback",
-        visibility: "team",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["rollback", "migration", "downtime"],
@@ -271,7 +271,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "KPI & Metrics Checkpoint",
         targetNodeId: "cue-target-kpi",
-        visibility: "team",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["kpi", "okr", "metrics"],
@@ -285,7 +285,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "Time Check (15m)",
         targetNodeId: "cue-target-wrap",
-        visibility: "team",
+        visibility: "private",
         triggerType: "time",
         action: "queue_up_next",
         phrases: [],
@@ -311,7 +311,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "Scope & Deliverables",
         targetNodeId: "cue-target-scope",
-        visibility: "team",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["scope", "deliverable", "timeline"],
@@ -325,7 +325,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "Brand Feedback Wrap",
         targetNodeId: "cue-target-feedback",
-        visibility: "team",
+        visibility: "private",
         triggerType: "time",
         action: "queue_up_next",
         phrases: [],
@@ -351,7 +351,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "Data Residency & Hosting",
         targetNodeId: "cue-target-residency",
-        visibility: "team",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["data residency", "self-hosted", "air-gapped"],
@@ -365,7 +365,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       {
         label: "Audit Logs & RBAC",
         targetNodeId: "cue-target-rbac",
-        visibility: "team",
+        visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
         phrases: ["audit log", "rbac", "saml"],

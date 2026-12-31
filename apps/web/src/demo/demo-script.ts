@@ -9,7 +9,7 @@ export const FULL_TOUR_SCENARIO: DemoScenarioConfig = {
   label: "Full Platform Tour (9 Acts)",
   shortLabel: "Full Tour (9)",
   audience: "Everyone — Founders, Sales, Engineering & EU Enterprise",
-  tagline: "Watch 7 fragmented browser tabs collapse into one offline-first EU Spatial OS with Rust/WASM speed & mobile PWA parity.",
+  tagline: "Drag Licences and watch the quote update across every card.",
   durationSec: 85,
   initialCards: [
     {

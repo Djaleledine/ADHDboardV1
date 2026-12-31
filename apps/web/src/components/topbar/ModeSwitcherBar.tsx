@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
-import { Brain, Briefcase, Video, Zap } from "lucide-react";
+import { Brain, Briefcase, Video } from "lucide-react";
 import type { WorkspaceMode } from "../../stores/useModeStore";
+import { useShortcutLabel } from "../../lib/shortcuts";
 
 export interface ModeSwitcherBarProps {
   activeMode: WorkspaceMode;
@@ -12,68 +13,45 @@ export interface ModeSwitcherBarProps {
 }
 
 const MODE_OPTIONS = [
-  { id: "corporate", label: "Clean", title: "Corporate Clean Mode", icon: Briefcase },
-  { id: "focus", label: "Focus", title: "Focus / ADHD Mode", icon: Brain },
-  { id: "meeting", label: "Meeting", title: "Meeting Co-Pilot Mode", icon: Video },
+  { id: "corporate", label: "Work", title: "Work", icon: Briefcase },
+  { id: "focus", label: "Focus", title: "Focus", icon: Brain },
+  { id: "meeting", label: "Call", title: "Call", icon: Video },
 ] as const;
 
 export function ModeSwitcherBar({
   activeMode,
-  isLowPower,
   onChangeMode,
-  onToggleLowPower,
 }: ModeSwitcherBarProps) {
-  return (
-    <>
-      <div
-        role="group"
-        aria-label="Workspace mode"
-        className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-950/60 border border-slate-800/80"
-      >
-        {MODE_OPTIONS.map(({ id, label, title, icon: Icon }) => {
-          const active = activeMode === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              data-testid={`mode-${id}`}
-              aria-pressed={active}
-              aria-label={title}
-              title={`${title} (Cmd+Shift+M)`}
-              onClick={() => onChangeMode(id)}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                active
-                  ? id === "focus"
-                    ? "bg-violet-500 text-slate-950"
-                    : id === "meeting"
-                      ? "bg-emerald-500 text-slate-950"
-                      : "bg-sky-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Icon className="w-3 h-3" aria-hidden="true" />
-              <span className="hidden lg:inline">{label}</span>
-            </button>
-          );
-        })}
-      </div>
+  const shortcut = useShortcutLabel("CmdOrCtrl+Shift+M");
 
-      <button
-        type="button"
-        data-testid="toggle-low-power"
-        aria-pressed={isLowPower}
-        aria-label="Toggle Low-Power mode"
-        title="Low-Power Mode (caps DPR to 1.0, disables blur & heavy animations)"
-        onClick={onToggleLowPower}
-        className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold border transition-colors ${
-          isLowPower
-            ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
-            : "bg-slate-800/70 border-slate-700/60 text-slate-400 hover:text-white"
-        }`}
-      >
-        <Zap className="w-3 h-3" aria-hidden="true" />
-        <span className="hidden xl:inline">Low-Power</span>
-      </button>
-    </>
+  return (
+    <div
+      role="group"
+      aria-label="Workspace mode"
+      className="flex items-center gap-0.5 p-1 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)]"
+    >
+      {MODE_OPTIONS.map(({ id, label, title, icon: Icon }) => {
+        const active = activeMode === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            data-testid={`mode-${id}`}
+            aria-pressed={active}
+            aria-label={title}
+            title={`${title} (${shortcut})`}
+            onClick={() => onChangeMode(id)}
+            className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg text-[13px] font-semibold transition-colors ${
+              active
+                ? "bg-[var(--vc-surface)] text-[var(--vc-text)] shadow-sm border border-[var(--vc-border)]"
+                : "text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] border border-transparent"
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

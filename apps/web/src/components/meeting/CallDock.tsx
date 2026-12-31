@@ -536,8 +536,14 @@ export function CallDock({
         data-testid="call-dock"
         data-wheel-trap="true"
         onPointerDown={(e) => e.stopPropagation()}
-        className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] w-[min(920px,calc(100vw-1.5rem))] os-glass rounded-2xl border shadow-xl pointer-events-auto"
+        style={{ backgroundColor: "var(--vc-surface)", borderColor: "var(--vc-border-strong)" }}
+        className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] right-3 z-[var(--vc-z-hud-dock)] w-[min(420px,calc(100vw-1.5rem))] rounded-2xl border shadow-2xl pointer-events-auto"
       >
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] rounded-t-2xl">
+          <span className="text-[13px] font-medium text-[var(--vc-text-muted)]">
+            Only you can see this
+          </span>
+        </div>
         {/* Top Control Row */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex items-center gap-2">
@@ -676,11 +682,11 @@ export function CallDock({
               type="button"
               onClick={() => void handleSpawnActionCards()}
               disabled={!onSpawnActionCards}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn disabled:opacity-40 border text-[11px] font-semibold text-emerald-400"
-              title="Create post-call action checklist and summary cards on the canvas"
+              className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[36px] rounded-lg os-surface-btn disabled:opacity-40 border text-[13px] font-medium text-[var(--vc-success)]"
+              title="Create post-call action checklist and summary cards on the board"
             >
-              <ListPlus className="w-3 h-3" aria-hidden="true" />
-              Spawn Actions
+              <ListPlus className="w-3.5 h-3.5" aria-hidden="true" />
+              Make tasks from this call
             </button>
 
             <button
@@ -688,7 +694,7 @@ export function CallDock({
               onClick={() => setCollapsed((c) => !c)}
               aria-expanded={!collapsed}
               aria-label={collapsed ? "Expand call controls" : "Collapse call controls"}
-              className="p-1 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
+              className="p-1.5 rounded-lg os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
             >
               {collapsed ? (
                 <ChevronDown className="w-4 h-4" aria-hidden="true" />
@@ -705,7 +711,7 @@ export function CallDock({
             {callError && (
               <div
                 role="alert"
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-400"
+                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[13px] text-[var(--vc-danger)]"
               >
                 {callError}
               </div>
@@ -714,7 +720,7 @@ export function CallDock({
             {sfuRecommended && (
               <div
                 role="status"
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[13px] text-[var(--vc-warning)]"
               >
                 <span>
                   {participantCount} participants in P2P mesh — switching to LiveKit SFU is recommended for smooth audio.
@@ -722,24 +728,24 @@ export function CallDock({
                 <button
                   type="button"
                   onClick={() => setCallProvider("livekit")}
-                  className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-semibold shrink-0"
+                  className="px-2.5 py-1 rounded bg-[var(--vc-warning)] text-slate-950 font-semibold shrink-0"
                 >
                   Switch
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="inline-flex items-center gap-1 text-slate-400 font-semibold">
-                <Radio className="w-3 h-3 text-sky-400" aria-hidden="true" />
-                Transcript Source:
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="inline-flex items-center gap-1 text-[var(--vc-text-muted)] font-medium">
+                <Radio className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
+                Audio:
               </span>
               {(
                 [
-                  { id: "mic", label: "Local Mic" },
-                  { id: "extension-caption", label: "Extension Pairing" },
-                  { id: "stt-stream", label: "Streaming STT" },
-                  { id: "simulator", label: "Dry-Run" },
+                  { id: "mic", label: "Mic" },
+                  { id: "extension-caption", label: "Captions" },
+                  { id: "stt-stream", label: "Live text" },
+                  { id: "simulator", label: "Test call" },
                 ] as const
               ).map((opt) => (
                 <button
