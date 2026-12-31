@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ChevronLeft,
   ChevronRight,
   Crosshair,
+  EyeOff,
+  QrCode,
   SunMedium,
   Vibrate,
 } from "lucide-react";
@@ -21,6 +24,8 @@ export interface MobileCallTeleprompterProps {
   activeCueId?: string | null;
   slideIndex?: number;
   slideCount?: number;
+  isPaired?: boolean;
+  pairHref?: string;
   /** Emits `companion-cue-fire` when user picks a battlecard */
   onFireCue?: (cueId: string) => void;
   /** Emits `companion-slide` when user taps Next / Prev slide */
@@ -38,43 +43,42 @@ const DEFAULT_CUES: readonly TeleprompterCueCard[] = [
     id: "eu-residency",
     label: "EU Residency",
     bullets: [
-      "100% EU hosting: Vercel fra1 + Railway ams + EU Postgres 16",
-      "Zero US trackers or third-party runtime CDN calls",
-      "GDPR Art. 28 DPA & one-click Art. 15/17 DSAR built in",
+      "Hosted in Europe with GDPR data export & deletion built in",
+      "No ad trackers or third-party analytics watching your calls",
+      "Works offline and syncs cleanly when you reconnect",
     ],
   },
   {
     id: "pricing",
     label: "Pricing & VAT",
     bullets: [
-      "Free €0 (3 seats), Team €12/seat/mo (€10 annual), Business €22",
-      "EU VIES reverse charge + SEPA / Bancontact / iDEAL",
-      "Mandatory FR/DE 3-click cancel — no lock-in",
+      "Free €0 (3 seats), Team €12/seat/mo (€10 yearly), Business €22",
+      "EU business VAT invoices plus SEPA, Bancontact, and iDEAL",
+      "Simple 3-click cancellation — no surprise lock-in",
     ],
   },
   {
     id: "security",
     label: "Security",
     bullets: [
-      "Single-use 60s HMAC-SHA256 WS tickets",
-      "AES-256-GCM OIDC cookies + FIDO2 Passkeys",
-      "Optional air-gapped Ollama + Whisper Docker profile",
+      "Private cues stay on your phone — never shown on screen share",
+      "Role-based permissions for viewers, editors, and owners",
+      "Passkey sign-in and optional self-hosted deployment",
     ],
   },
 ];
 
 /**
- * AMOLED high-contrast 2nd-screen Private Live Call Cue Teleprompter & Presentation Remote.
- * - Wake Lock API keep-awake while on calls
- * - Vibration API haptic pulse on incoming `companion-cue-fire`
- * - 1–9 battlecard quick switcher
- * - Next/Prev slide controls + Touchpad Laser pointer
+ * Theme-aware 2nd-screen Private Call Cue Teleprompter & Presentation Remote.
+ * Follows Light, Dark, and AMOLED `--vc-*` design tokens seamlessly.
  */
 export function MobileCallTeleprompter({
   cues,
   activeCueId = null,
   slideIndex = 0,
   slideCount = 1,
+  isPaired = false,
+  pairHref = "/m/pair",
   onFireCue,
   onSlideChange,
   onLaserMove,
@@ -82,10 +86,11 @@ export function MobileCallTeleprompter({
   const cueList = cues && cues.length > 0 ? cues : DEFAULT_CUES;
   const [selectedId, setSelectedId] = useState<string>(activeCueId ?? cueList[0]?.id ?? "");
   const [wakeLockActive, setWakeLockActive] = useState(false);
-  const [laserActive, setLaserActive] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
 
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const prevExternalCueRef = useRef<string | null>(activeCueId);
+  const laserActiveRef = useRef(false);
 
   // Trigger subtle haptic pulse whenever an incoming companion-cue-fire updates activeCueId
   useEffect(() => {
@@ -138,6 +143,9 @@ export function MobileCallTeleprompter({
   }, [releaseWakeLock, requestWakeLock]);
 
   const activeCue = cueList.find((c) => c.id === selectedId) ?? cueList[0] ?? null;
+  const safeSlideCount = Math.max(1, slideCount);
+  const safeSlideNum = Math.min(safeSlideCount, Math.max(1, slideIndex + 1));
+  const slidePct = (safeSlideNum / safeSlideCount) * 100;
 
   const handleSelectCue = useCallback(
     (cueId: string) => {
@@ -152,53 +160,132 @@ export function MobileCallTeleprompter({
 
   const emitLaser = useCallback(
     (event: React.PointerEvent<HTMLDivElement>, active: boolean) => {
-      if (!onLaserMove) return;
       const rect = event.currentTarget.getBoundingClientRect();
       const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
       const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / Math.max(1, rect.height)));
-      onLaserMove({ x, y, active });
+      setLaserPos(active ? { x, y } : null);
+      onLaserMove?.({ x, y, active });
     },
     [onLaserMove],
   );
 
   return (
-    <div className="flex flex-col h-full w-full overflow-y-auto bg-black text-zinc-50 p-3 gap-3">
-      {/* Status & Wake Lock Toggle */}
+    <div
+      className="flex h-full w-full flex-col gap-3 overflow-y-auto px-3.5 pb-6 pt-3"
+      style={{ backgroundColor: "var(--vc-bg)", color: "var(--vc-text)" }}
+    >
+      {/* Top Status & Keep Awake Row */}
       <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-400">
-          <Vibrate className="w-4 h-4" />
+        <div
+          className="inline-flex items-center gap-2 text-[13px] font-semibold"
+          style={{ color: "var(--vc-accent)" }}
+        >
+          <Vibrate className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Private call cues</span>
         </div>
         <button
           type="button"
           onClick={() => void (wakeLockActive ? releaseWakeLock() : requestWakeLock())}
-          className={`min-h-[44px] px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 ${
+          aria-pressed={wakeLockActive}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors"
+          style={
             wakeLockActive
-              ? "border-emerald-500/70 text-emerald-400 bg-zinc-950"
-              : "border-zinc-700 text-zinc-400 bg-zinc-950"
-          }`}
+              ? {
+                  backgroundColor: "color-mix(in srgb, var(--vc-success) 14%, var(--vc-surface))",
+                  borderColor: "var(--vc-success)",
+                  color: "var(--vc-success)",
+                }
+              : {
+                  backgroundColor: "var(--vc-surface)",
+                  borderColor: "var(--vc-border-strong)",
+                  color: "var(--vc-text-muted)",
+                }
+          }
         >
-          <SunMedium className="w-3.5 h-3.5" />
+          <SunMedium className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{wakeLockActive ? "Awake ON" : "Keep Awake"}</span>
         </button>
       </div>
 
-      {/* High-Contrast Teleprompter Card */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 min-h-[168px] flex flex-col justify-between">
+      {/* Helpful Pairing Banner when unpaired */}
+      {!isPaired && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--vc-accent) 9%, var(--vc-surface))",
+            borderColor: "color-mix(in srgb, var(--vc-accent) 32%, transparent)",
+          }}
+        >
+          <p className="text-[12px] leading-snug" style={{ color: "var(--vc-text)" }}>
+            Try cues, slides, and laser below — or pair with your laptop.
+          </p>
+          <Link
+            href={pairHref}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-opacity hover:opacity-90"
+            style={{
+              backgroundColor: "var(--vc-accent)",
+              color: "var(--vc-accent-contrast)",
+            }}
+          >
+            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+            Pair PC
+          </Link>
+        </div>
+      )}
+
+      {/* Active Cue Teleprompter Card */}
+      <section
+        key={activeCue?.id ?? "empty"}
+        aria-live="polite"
+        className="relative flex min-h-[168px] flex-col justify-between overflow-hidden rounded-3xl border p-4 shadow-sm"
+        style={{
+          backgroundColor: "var(--vc-surface)",
+          borderColor: "var(--vc-border-strong)",
+        }}
+      >
+        <div
+          className="absolute inset-y-0 left-0 w-1.5"
+          style={{ backgroundColor: "var(--vc-accent)" }}
+          aria-hidden="true"
+        />
         {activeCue ? (
-          <>
-            <h2 className="text-lg font-bold tracking-tight text-white">{activeCue.label}</h2>
-            <ul className="mt-3 space-y-2.5 text-[15px] leading-snug text-zinc-100">
+          <div className="pl-2">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{
+                  backgroundColor: "color-mix(in srgb, var(--vc-warning) 14%, transparent)",
+                  color: "var(--vc-warning)",
+                }}
+              >
+                <EyeOff className="h-3 w-3" aria-hidden="true" />
+                Only you see this
+              </span>
+              <span
+                className="font-mono text-[11px] font-semibold"
+                style={{ color: "var(--vc-text-muted)" }}
+              >
+                Cue {cueList.findIndex((c) => c.id === activeCue.id) + 1}/{cueList.length}
+              </span>
+            </div>
+            <h2 className="text-xl font-extrabold tracking-tight">{activeCue.label}</h2>
+            <ul className="mt-3 space-y-2.5 text-[15px] leading-snug">
               {activeCue.bullets.map((bullet, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
-                  <span className="mt-1.5 h-2 w-2 rounded-full bg-sky-400 shrink-0" aria-hidden="true" />
+                  <span
+                    className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: "var(--vc-accent)" }}
+                    aria-hidden="true"
+                  />
                   <span>{bullet}</span>
                 </li>
               ))}
             </ul>
-          </>
+          </div>
         ) : (
-          <p className="text-sm text-zinc-400">Waiting for battlecards from paired PC…</p>
+          <p className="pl-2 text-sm" style={{ color: "var(--vc-text-muted)" }}>
+            Waiting for cue cards from your laptop…
+          </p>
         )}
       </section>
 
@@ -210,74 +297,158 @@ export function MobileCallTeleprompter({
             <button
               key={cue.id}
               type="button"
+              aria-pressed={selected}
               onClick={() => handleSelectCue(cue.id)}
-              className={`min-h-[48px] rounded-xl border px-2 py-1.5 text-left flex flex-col justify-center ${
+              className="flex min-h-[52px] flex-col justify-center rounded-2xl border px-3 py-2 text-left shadow-sm transition-all active:scale-[0.98]"
+              style={
                 selected
-                  ? "border-sky-400 bg-sky-500/20 text-white"
-                  : "border-zinc-800 bg-zinc-950 text-zinc-300"
-              }`}
+                  ? {
+                      backgroundColor: "color-mix(in srgb, var(--vc-accent) 14%, var(--vc-surface))",
+                      borderColor: "var(--vc-accent)",
+                      color: "var(--vc-text)",
+                      boxShadow: "0 0 0 2px color-mix(in srgb, var(--vc-accent) 22%, transparent)",
+                    }
+                  : {
+                      backgroundColor: "var(--vc-surface)",
+                      borderColor: "var(--vc-border)",
+                      color: "var(--vc-text)",
+                    }
+              }
             >
-              <span className="text-[10px] font-mono text-sky-400">{idx + 1}</span>
-              <span className="text-xs font-semibold truncate">{cue.label}</span>
+              <span
+                className="font-mono text-[11px] font-bold"
+                style={{ color: "var(--vc-accent)" }}
+              >
+                {idx + 1}
+              </span>
+              <span className="truncate text-[12px] font-semibold">{cue.label}</span>
             </button>
           );
         })}
       </section>
 
-      {/* Presentation Slide Controls */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onSlideChange?.(-1)}
-          aria-label="Previous slide"
-          className="min-h-[52px] rounded-xl border border-zinc-700 bg-zinc-950 text-white font-semibold text-sm inline-flex items-center justify-center gap-1"
+      {/* Slide Controls Card with Progress Bar */}
+      <section
+        aria-label="Slide controls"
+        className="space-y-2.5 rounded-3xl border p-3.5 shadow-sm"
+        style={{
+          backgroundColor: "var(--vc-surface)",
+          borderColor: "var(--vc-border-strong)",
+        }}
+      >
+        <div className="flex items-center justify-between text-[12px] font-semibold">
+          <span style={{ color: "var(--vc-text-muted)" }}>Slide deck</span>
+          <span className="font-mono tabular-nums" style={{ color: "var(--vc-text)" }}>
+            {safeSlideNum} / {safeSlideCount}
+          </span>
+        </div>
+        <div
+          className="h-1.5 w-full overflow-hidden rounded-full"
+          style={{ backgroundColor: "var(--vc-surface-elevated)" }}
+          aria-hidden="true"
         >
-          <ChevronLeft className="w-5 h-5" />
-          <span>Prev</span>
-        </button>
-        <span className="font-mono text-xs text-zinc-400 px-2">
-          {Math.min(slideCount, slideIndex + 1)}/{Math.max(1, slideCount)}
-        </span>
-        <button
-          type="button"
-          onClick={() => onSlideChange?.(1)}
-          aria-label="Next slide"
-          className="min-h-[52px] rounded-xl bg-sky-400 text-black font-bold text-sm inline-flex items-center justify-center gap-1"
-        >
-          <span>Next</span>
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </div>
+          <div
+            className="h-full rounded-full transition-all duration-200"
+            style={{ width: `${slidePct}%`, backgroundColor: "var(--vc-accent)" }}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onSlideChange?.(-1)}
+            disabled={safeSlideNum <= 1}
+            aria-label="Previous slide"
+            className="inline-flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border text-[14px] font-semibold transition-transform active:scale-[0.98] disabled:opacity-40"
+            style={{
+              backgroundColor: "var(--vc-surface-elevated)",
+              borderColor: "var(--vc-border-strong)",
+              color: "var(--vc-text)",
+            }}
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            <span>Prev</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSlideChange?.(1)}
+            disabled={safeSlideNum >= safeSlideCount}
+            aria-label="Next slide"
+            className="inline-flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl text-[14px] font-bold transition-transform active:scale-[0.98] disabled:opacity-40"
+            style={{
+              backgroundColor: "var(--vc-accent)",
+              color: "var(--vc-accent-contrast)",
+            }}
+          >
+            <span>Next</span>
+            <ChevronRight className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
 
-      {/* Touchpad Laser Pointer */}
+      {/* Interactive Live Laser Touchpad */}
       <div
         role="application"
         aria-label="Laser pointer touchpad"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
-          setLaserActive(true);
+          laserActiveRef.current = true;
           emitLaser(e, true);
         }}
         onPointerMove={(e) => {
-          if (laserActive) emitLaser(e, true);
+          if (laserActiveRef.current) emitLaser(e, true);
         }}
         onPointerUp={(e) => {
-          setLaserActive(false);
+          laserActiveRef.current = false;
           emitLaser(e, false);
         }}
         onPointerCancel={(e) => {
-          setLaserActive(false);
+          laserActiveRef.current = false;
           emitLaser(e, false);
         }}
-        className={`flex-1 min-h-[112px] rounded-2xl border border-dashed flex flex-col items-center justify-center gap-1.5 touch-none select-none ${
-          laserActive
-            ? "border-rose-400 bg-rose-500/15 text-rose-300"
-            : "border-zinc-700 bg-zinc-950 text-zinc-400"
-        }`}
+        className="relative flex min-h-[136px] flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-3xl border-2 border-dashed select-none touch-none shadow-sm transition-colors"
+        style={{
+          backgroundColor: laserPos
+            ? "color-mix(in srgb, var(--vc-danger) 10%, var(--vc-surface))"
+            : "var(--vc-canvas-bg)",
+          borderColor: laserPos ? "var(--vc-danger)" : "var(--vc-border-strong)",
+          backgroundImage: "radial-gradient(var(--vc-dot) 1px, transparent 1px)",
+          backgroundSize: "16px 16px",
+        }}
       >
-        <Crosshair className="w-6 h-6" />
-        <span className="text-xs font-semibold">
-          {laserActive ? "Laser LIVE on PC screen" : "Drag here for Laser Pointer"}
+        {laserPos && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{
+              left: `${laserPos.x * 100}%`,
+              top: `${laserPos.y * 100}%`,
+              backgroundColor: "color-mix(in srgb, var(--vc-danger) 30%, transparent)",
+              boxShadow: "0 0 0 4px color-mix(in srgb, var(--vc-danger) 18%, transparent)",
+            }}
+          >
+            <span
+              className="absolute inset-2 rounded-full"
+              style={{ backgroundColor: "var(--vc-danger)" }}
+            />
+          </span>
+        )}
+        <Crosshair
+          className="h-6 w-6"
+          style={{ color: laserPos ? "var(--vc-danger)" : "var(--vc-accent)" }}
+          aria-hidden="true"
+        />
+        <span
+          className="text-[13px] font-semibold"
+          style={{ color: laserPos ? "var(--vc-danger)" : "var(--vc-text)" }}
+        >
+          {laserPos ? "Laser active" : "Touch & drag for Laser Pointer"}
+        </span>
+        <span className="text-[11px]" style={{ color: "var(--vc-text-muted)" }}>
+          {laserPos
+            ? `${Math.round(laserPos.x * 100)}% × ${Math.round(laserPos.y * 100)}%`
+            : isPaired
+              ? "Moves a red dot live on your shared screen"
+              : "Preview touchpad — pair PC to control screen"}
         </span>
       </div>
     </div>

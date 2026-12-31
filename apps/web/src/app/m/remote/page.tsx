@@ -90,7 +90,7 @@ function RemotePageInner() {
 
   const frameCount = useMemo(() => {
     const count = snapshot.nodes.filter((n) => n.type === "frame").length;
-    return count > 0 ? count : 9;
+    return count > 0 ? count : 6;
   }, [snapshot.nodes]);
 
   const teleprompterCues = useMemo<TeleprompterCueCard[] | undefined>(() => {
@@ -108,7 +108,7 @@ function RemotePageInner() {
           ? noteLines
           : rule.phrases.length > 0
             ? rule.phrases
-            : [`Focus node: ${rule.targetNodeId}`];
+            : [`Linked card: ${rule.label}`];
       return {
         id: rule.id,
         label: rule.label,
@@ -175,33 +175,37 @@ function RemotePageInner() {
   const isPaired = Boolean(ticket);
   const badgeLabel =
     isPaired && status === "connected"
-      ? "Paired · Live"
+      ? "Live"
       : isPaired && status === "connecting"
-        ? "Paired · Connecting"
+        ? "Connecting"
         : isPaired
-          ? "Paired · Reconnecting"
-          : "Local Preview";
-  const badgeClass =
+          ? "Reconnecting"
+          : "Preview";
+  const badgeColor =
     isPaired && status === "connected"
-      ? "border-emerald-500/70 text-emerald-400 bg-emerald-500/10"
+      ? "var(--vc-success)"
       : isPaired
-        ? "border-amber-500/70 text-amber-300 bg-amber-500/10"
-        : "border-zinc-700 text-zinc-400 bg-zinc-950";
+        ? "var(--vc-warning)"
+        : "var(--vc-accent)";
 
   return (
     <MobileAppShell
       title={pairing?.boardTitle?.trim() || "Call Remote"}
       syncStatus={mapSyncTone(status, isSandboxMode, ready)}
       roomId={roomParam || undefined}
-      amoled
       hideInstallBanner
       desktopHref={roomParam ? `/room/${encodeURIComponent(roomParam)}` : "/"}
       headerRight={
         <span
           aria-live="polite"
-          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${badgeClass}`}
+          className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shrink-0"
+          style={{
+            borderColor: `color-mix(in srgb, ${badgeColor} 45%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${badgeColor} 12%, transparent)`,
+            color: badgeColor,
+          }}
         >
-          <Radio className="w-3 h-3" aria-hidden="true" />
+          <Radio className={`w-3 h-3 ${isPaired && status === "connected" ? "animate-pulse" : ""}`} aria-hidden="true" />
           <span>{badgeLabel}</span>
         </span>
       }
@@ -211,6 +215,8 @@ function RemotePageInner() {
         activeCueId={activeCueId}
         slideIndex={slideIndex}
         slideCount={frameCount}
+        isPaired={isPaired && status === "connected"}
+        pairHref="/m/pair"
         onSlideChange={handleSlideChange}
         onFireCue={handleFireCue}
         onLaserMove={handleLaserMove}
@@ -223,7 +229,10 @@ export default function MobileRemotePage() {
   return (
     <Suspense
       fallback={
-        <div className="vc-mobile-shell bg-black p-4 text-xs text-zinc-400">
+        <div
+          className="vc-mobile-shell flex items-center justify-center p-6 text-sm"
+          style={{ backgroundColor: "var(--vc-bg)", color: "var(--vc-text-muted)" }}
+        >
           Loading remote…
         </div>
       }
