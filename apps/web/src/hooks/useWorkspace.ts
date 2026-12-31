@@ -1118,9 +1118,9 @@ export function useWorkspace(
   );
 
   const patchNode = useCallback(
-    (id: string, patch: Partial<CanvasNode>) => {
+    (id: string, patch: Partial<CanvasNode>, origin: string = "local") => {
       if (readOnly) return;
-      docRef.current?.patchNode(id, patch);
+      docRef.current?.patchNode(id, patch, origin);
     },
     [readOnly]
   );

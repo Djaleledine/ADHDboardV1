@@ -252,7 +252,8 @@ export function PdfNode({ node, blobStore, onPatch, readOnly = false }: PdfNodeP
           </div>
           <div
             data-wheel-trap="true"
-            className="flex-1 min-h-0 overflow-auto overscroll-contain flex items-center justify-center p-2 bg-[var(--vc-surface-elevated)]/40"
+            style={{ backgroundColor: "color-mix(in srgb, var(--vc-surface-elevated) 40%, transparent)" }}
+            className="flex-1 min-h-0 overflow-auto overscroll-contain flex items-center justify-center p-2"
           >
             {status ? (
               <p className="text-xs text-[var(--vc-text-muted)]">{loading ? "Rendering PDF..." : status}</p>

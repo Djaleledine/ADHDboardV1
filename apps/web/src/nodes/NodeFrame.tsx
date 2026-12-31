@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { AnchorSide, CanvasNode } from "@velocanvas/sync";
 import {
   AlertTriangle,
@@ -27,7 +27,7 @@ export interface NodeFrameProps {
   onResizeStart: (id: string, e: React.PointerEvent) => void;
   onConnectStart: (id: string, side: AnchorSide, e: React.PointerEvent) => void;
   onConnectEnd: (id: string, side: AnchorSide) => void;
-  onPatch: (id: string, patch: Partial<CanvasNode>) => void;
+  onPatch: (id: string, patch: Partial<CanvasNode>, origin?: string) => void;
   onDuplicate?: (id: string) => void;
   onDelete: (id: string) => void;
   onSendCard?: (node: CanvasNode) => void;
@@ -73,6 +73,28 @@ export function NodeFrame({
     node.type !== "image" &&
     node.type !== "code";
   const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!allowAutoGrow || collapsed || readOnly) return;
+    const el = cardRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const measured = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight);
+      if (!Number.isFinite(measured) || measured <= node.height + 2) return;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        onPatch(node.id, { height: measured }, "layout-measure");
+      });
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [allowAutoGrow, collapsed, readOnly, node.id, node.height, onPatch]);
 
   const handleSendCard = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -140,7 +162,7 @@ export function NodeFrame({
       }}
       className={`group flex flex-col rounded-xl border shadow-xl transition-shadow select-none ${
         selected
-          ? "border-[var(--vc-accent)] ring-2 ring-[var(--vc-accent)]/40"
+          ? "border-[var(--vc-accent)] ring-2 ring-[var(--vc-accent)]"
           : isSticky
             ? "border-black/15"
             : "border-[var(--vc-border-strong)]"

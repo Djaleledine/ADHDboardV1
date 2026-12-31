@@ -55,7 +55,7 @@ test.describe("Auth, Protected Routes & Pricing Flows (Task 5)", () => {
     }
   });
 
-  test("/pricing toggles Monthly/Annual and Personal (TTC) / Business (HT / VIES)", async ({
+  test("/pricing toggles Yearly/Monthly and shows VAT info", async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -63,13 +63,10 @@ test.describe("Auth, Protected Routes & Pricing Flows (Task 5)", () => {
 
     const res = await page.goto("/pricing", { waitUntil: "domcontentloaded" });
     expect(res?.status()).toBe(200);
-    await expect(page.getByRole("heading", { name: /Simple European Pricing/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Pay per person/i })).toBeVisible();
 
-    await page.getByRole("button", { name: /Annual/i }).click();
-    await page.getByRole("button", { name: /Business \(HT \/ VIES\)/i }).click();
-    await expect(page.getByText(/VIES|VAT/i).first()).toBeVisible();
-
-    await page.getByRole("button", { name: /Personal \(TTC\)/i }).click();
+    await page.getByRole("button", { name: /Yearly/i }).click();
+    await expect(page.getByText(/VAT/i).first()).toBeVisible();
     await page.getByRole("button", { name: /Monthly/i }).click();
 
     expect(pageErrors).toEqual([]);

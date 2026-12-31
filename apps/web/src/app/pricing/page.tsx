@@ -70,10 +70,12 @@ const PLAN_CARDS = [
 export default function PricingPage() {
   const [interval, setInterval] = useState<"month" | "year">("year");
   const [seats, setSeats] = useState(5);
+  const [seatsDraft, setSeatsDraft] = useState("5");
   const [pendingPlan, setPendingPlan] = useState<"team" | "business" | null>(null);
   const [isB2B, setIsB2B] = useState(true);
   const [withdrawalWaiverAccepted, setWithdrawalWaiverAccepted] = useState(false);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  const [orgsLoaded, setOrgsLoaded] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState("");
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +83,7 @@ export default function PricingPage() {
 
   useEffect(() => {
     if (typeof document === "undefined" || !document.cookie.includes("vc_logged_in=1")) {
+      setOrgsLoaded(true);
       return;
     }
     fetch("/api/orgs")
@@ -91,7 +94,8 @@ export default function PricingPage() {
         const first = list[0];
         if (first) setSelectedOrgId(first.id);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setOrgsLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -106,6 +110,10 @@ export default function PricingPage() {
 
   function openCheckout(planId: "team" | "business") {
     setError(null);
+    if (!orgsLoaded) {
+      setError("Still loading your workspace. Please try again in a moment.");
+      return;
+    }
     if (!selectedOrgId) {
       window.location.href = `/signup?redirectTo=${encodeURIComponent("/pricing")}`;
       return;
@@ -153,6 +161,7 @@ export default function PricingPage() {
   const updateSeats = (next: number) => {
     const clamped = Math.max(1, Math.min(1000, Math.round(next || 1)));
     setSeats(clamped);
+    setSeatsDraft(String(clamped));
   };
 
   return (
@@ -192,11 +201,20 @@ export default function PricingPage() {
               </button>
               <input
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={1000}
-                value={seats}
+                value={seatsDraft}
                 aria-label="Number of people"
-                onChange={(e) => updateSeats(Number(e.target.value))}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setSeatsDraft(raw);
+                  const parsed = Number(raw);
+                  if (raw !== "" && Number.isFinite(parsed) && parsed >= 1) {
+                    setSeats(Math.min(1000, Math.round(parsed)));
+                  }
+                }}
+                onBlur={() => updateSeats(Number(seatsDraft) || seats)}
                 className="w-16 bg-transparent text-center text-[16px] font-bold tabular-nums outline-none"
               />
               <button
@@ -289,7 +307,7 @@ export default function PricingPage() {
                 <div className="mt-4 space-y-1.5">
                   {unitPrice === null ? (
                     <>
-                      <div className="text-4xl font-extrabold">Ask</div>
+                      <div className="text-4xl font-extrabold">Custom</div>
                       <p className="text-[13px]" style={{ color: "var(--vc-text-muted)" }}>
                         {plan.subtitle}
                       </p>
@@ -492,7 +510,8 @@ export default function PricingPage() {
                 type="checkbox"
                 checked={withdrawalWaiverAccepted}
                 onChange={(e) => setWithdrawalWaiverAccepted(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-[#1f5fd6]"
+                className="mt-1 h-4 w-4"
+                style={{ accentColor: "var(--vc-accent)" }}
               />
               <span>
                 I request immediate digital access and acknowledge the EU 14-day withdrawal right

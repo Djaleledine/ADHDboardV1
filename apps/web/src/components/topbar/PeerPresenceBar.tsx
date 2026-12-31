@@ -29,9 +29,9 @@ export function PeerPresenceBar({
         <button
           type="button"
           onClick={onOpenQuests}
-          aria-label="Open WASM Focus XP HUD"
-          title="WASM Focus Engine XP & Achievements"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 text-xs font-bold transition-transform hover:scale-105"
+          aria-label="Open Focus progress"
+          title="Focus progress & streaks"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-[var(--vc-warning)] text-xs font-bold transition-transform hover:scale-105"
         >
           <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Lv.{level}</span>

@@ -86,9 +86,9 @@ export const FOCUS_COMMUTE_SCENARIO: DemoScenarioConfig = {
       shortLabel: "Inbox Merge",
       mode: "corporate",
       captions: {
-        en: "When you reach your desk, queued Yjs v2 deltas merge conflict-free straight into the '📱 Mobile Inbox' frame on PC.",
-        fr: "Arrivé au bureau, les deltas Yjs v2 fusionnent sans conflit directement dans le cadre '📱 Mobile Inbox' sur PC.",
-        de: "Am Schreibtisch angekommen, verschmelzen die Yjs-v2-Deltas konfliktfrei im Rahmen '📱 Mobile Inbox' auf dem PC.",
+        en: "When you reach your desk, queued offline edits merge cleanly straight into the '📱 Mobile Inbox' frame on PC.",
+        fr: "Arrivé au bureau, les notes hors-ligne fusionnent sans conflit directement dans le cadre '📱 Mobile Inbox' sur PC.",
+        de: "Am Schreibtisch angekommen, verschmelzen Offline-Notizen konfliktfrei im Rahmen '📱 Mobile Inbox' auf dem PC.",
       },
       contrastPill: {
         label: "Seamless Phone → PC",

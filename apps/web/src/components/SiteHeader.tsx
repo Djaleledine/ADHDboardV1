@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { LayoutGrid } from "lucide-react";
+import { ThemeToggle } from "./ThemeToggle";
 
 export interface SiteHeaderProps {
   active?: "home" | "pricing" | "trust" | "auth";
@@ -59,7 +60,8 @@ export function SiteHeader({ active }: SiteHeaderProps) {
           </Link>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <ThemeToggle variant="icon" />
           <Link
             href="/login"
             className="inline-flex items-center px-2 min-h-[44px] text-[14px] font-medium whitespace-nowrap hover:opacity-80 transition-opacity"

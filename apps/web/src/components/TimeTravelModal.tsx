@@ -292,7 +292,7 @@ export function TimeTravelModal({
           >
             {checkpoints.length === 0 ? (
               <div className="py-10 text-center text-xs os-text-muted rounded-xl border border-dashed border-[var(--vc-border)]">
-                No checkpoints yet. Save one above to capture an exact binary Yjs state.
+                No checkpoints yet. Save one above to capture a snapshot of this board.
               </div>
             ) : (
               checkpoints.map((cp, idx) => {
@@ -300,8 +300,13 @@ export function TimeTravelModal({
                 return (
                   <div
                     key={cp.id}
+                    style={
+                      isDiffActive
+                        ? { borderColor: "color-mix(in srgb, var(--vc-accent) 60%, transparent)" }
+                        : undefined
+                    }
                     className={`flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--vc-surface-elevated)] border ${
-                      isDiffActive ? "border-[var(--vc-accent)]/60" : "border-[var(--vc-border)]"
+                      isDiffActive ? "" : "border-[var(--vc-border)]"
                     }`}
                   >
                     <div className="min-w-0">
@@ -326,10 +331,16 @@ export function TimeTravelModal({
                         disabled={diffLoadingId === cp.id}
                         aria-label={`Visual diff for checkpoint ${cp.label}`}
                         onClick={() => void handleToggleVisualDiff(cp, idx)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors disabled:opacity-50 ${
+                        style={
                           isDiffActive
-                            ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
-                            : "os-surface-btn"
+                            ? {
+                                backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                                borderColor: "color-mix(in srgb, var(--vc-accent) 60%, transparent)",
+                              }
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors disabled:opacity-50 ${
+                          isDiffActive ? "text-[var(--vc-accent)]" : "os-surface-btn"
                         }`}
                       >
                         <GitCompare className="w-3 h-3" aria-hidden="true" />

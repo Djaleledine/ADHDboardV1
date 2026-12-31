@@ -206,7 +206,7 @@ export function CommentsDrawer({
             <h2 className="text-xs font-bold os-text-primary truncate">
               {selectedNode ? `Comments: ${selectedNode.title}` : "All Board Comments"}
             </h2>
-            <div className="text-[10px] os-text-muted">Threaded · @mentions · CRDT synced</div>
+            <div className="text-[10px] os-text-muted">Threaded · @mentions · Live synced</div>
           </div>
         </div>
         <button

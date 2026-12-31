@@ -167,7 +167,7 @@ export function MobileCallTeleprompter({
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-400">
           <Vibrate className="w-4 h-4" />
-          <span>Private Call Cue HUD</span>
+          <span>Private call cues</span>
         </div>
         <button
           type="button"

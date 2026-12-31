@@ -72,7 +72,7 @@ export const AGENCY_SCENARIO: DemoScenarioConfig = {
         de: "Präsentieren Sie gebrandete Frames vor 12 Entscheidern, während interne Margen-Notizen nur auf Ihrem Smartphone erscheinen.",
       },
       contrastPill: {
-        label: "White-Label + Private HUD",
+        label: "White-Label + Private cues",
         vsCompetitors: "vs. PowerPoint / Miro",
         detail: "Control slides & laser pointer from your pocket with zero note-leak risk.",
       },
@@ -97,9 +97,9 @@ export const AGENCY_SCENARIO: DemoScenarioConfig = {
       simulatedOffline: true,
       dotVotes: [{ cardId: "ag-slide-1", count: 9 }],
       captions: {
-        en: "Conference-room Wi-Fi drops mid-workshop — offline Yjs keeps Dot Voting and edits flowing seamlessly without a single lost vote or frozen cursor.",
-        fr: "Le Wi-Fi de la salle coupe en plein atelier — Yjs hors-ligne continue d'enregistrer les votes sans aucune perte.",
-        de: "Das Hotel-WLAN fällt mitten im Workshop aus — Offline-Yjs speichert alle Stimmen und Änderungen ohne Verlust.",
+        en: "Conference-room Wi-Fi drops mid-workshop — offline mode keeps Dot Voting and edits flowing seamlessly without a single lost vote or frozen cursor.",
+        fr: "Le Wi-Fi de la salle coupe en plein atelier — le mode hors-ligne continue d'enregistrer les votes sans aucune perte.",
+        de: "Das Hotel-WLAN fällt mitten im Workshop aus — der Offline-Modus speichert alle Stimmen und Änderungen ohne Verlust.",
       },
       contrastPill: {
         label: "Unbreakable Live Workshops",

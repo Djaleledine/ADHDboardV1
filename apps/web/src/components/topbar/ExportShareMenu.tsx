@@ -7,6 +7,7 @@ export interface ExportShareMenuProps {
   roomId: string;
   readOnly: boolean;
   isCorporate: boolean;
+  showDevTools?: boolean;
   onClose: () => void;
   onExportMarkdown: () => void;
   onExportSvg: () => void;
@@ -27,6 +28,7 @@ export function ExportShareMenu({
   roomId,
   readOnly,
   isCorporate,
+  showDevTools = false,
   onClose,
   onExportMarkdown,
   onExportSvg,
@@ -205,18 +207,18 @@ export function ExportShareMenu({
           onClose();
           onPairPhone();
         }}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-sky-300 hover:bg-sky-500/15"
+        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--vc-accent)] hover:bg-sky-500/15"
       >
-        <QrCode className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+        <QrCode className="w-3.5 h-3.5 text-[var(--vc-accent)]" aria-hidden="true" />
         Pair Phone (QR)
       </button>
       <button
         type="button"
         role="menuitem"
         onClick={handleOpenMobileApp}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-emerald-300 hover:bg-emerald-500/15"
+        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--vc-success)] hover:bg-emerald-500/15"
       >
-        <Smartphone className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+        <Smartphone className="w-3.5 h-3.5 text-[var(--vc-success)]" aria-hidden="true" />
         Mobile App (/m)
       </button>
       <button
@@ -228,10 +230,10 @@ export function ExportShareMenu({
         }}
         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-slate-500/15"
       >
-        <Smartphone className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+        <Smartphone className="w-3.5 h-3.5 os-text-muted" aria-hidden="true" />
         Compact Preview Mode
       </button>
-      {!isCorporate && (
+      {showDevTools && !isCorporate && (
         <button
           type="button"
           role="menuitem"
@@ -240,10 +242,10 @@ export function ExportShareMenu({
             onClose();
             onSpawnStressTest();
           }}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-amber-400 hover:bg-amber-500/15 disabled:opacity-40"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--vc-warning)] hover:bg-amber-500/15 disabled:opacity-40"
         >
           <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-          Spawn 10k Stress Test (WASM)
+          Add 10,000 test cards
         </button>
       )}
     </div>

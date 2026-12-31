@@ -145,6 +145,10 @@ export function AuthCard({
     setError(null);
     setNotice(null);
     setServiceUnavailable(false);
+    if (mode === "signup" && !acceptTos) {
+      setError(m.auth.acceptTosRequired);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/magic-link", {
@@ -613,6 +617,29 @@ export function AuthCard({
               }}
             />
           </div>
+          {mode === "signup" && (
+            <label className="flex items-start gap-2.5 text-[13px] leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
+              <input
+                type="checkbox"
+                checked={acceptTos}
+                onChange={(e) => setAcceptTos(e.target.checked)}
+                required
+                className="mt-1 h-4 w-4 rounded"
+                style={{ accentColor: "var(--vc-accent)" }}
+              />
+              <span>
+                I agree to the{" "}
+                <Link href="/legal/terms" className="underline" style={{ color: "var(--vc-accent)" }}>
+                  terms
+                </Link>{" "}
+                and the{" "}
+                <Link href="/legal/privacy" className="underline" style={{ color: "var(--vc-accent)" }}>
+                  privacy policy
+                </Link>
+                .
+              </span>
+            </label>
+          )}
           <button
             type="submit"
             disabled={loading}
@@ -624,17 +651,19 @@ export function AuthCard({
           >
             {loading ? m.common.loading : "Email me a sign-in link"}
           </button>
-          <p className="text-[13px] leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
-            By continuing you agree to the{" "}
-            <Link href="/legal/terms" className="underline" style={{ color: "var(--vc-accent)" }}>
-              terms
-            </Link>{" "}
-            and the{" "}
-            <Link href="/legal/privacy" className="underline" style={{ color: "var(--vc-accent)" }}>
-              privacy policy
-            </Link>
-            .
-          </p>
+          {mode === "login" && (
+            <p className="text-[13px] leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
+              By continuing you agree to the{" "}
+              <Link href="/legal/terms" className="underline" style={{ color: "var(--vc-accent)" }}>
+                terms
+              </Link>{" "}
+              and the{" "}
+              <Link href="/legal/privacy" className="underline" style={{ color: "var(--vc-accent)" }}>
+                privacy policy
+              </Link>
+              .
+            </p>
+          )}
         </form>
       )}
 

@@ -164,9 +164,14 @@ export function ChecklistNode({
             return (
               <div
                 key={item.id}
+                style={
+                  item.done
+                    ? { backgroundColor: "color-mix(in srgb, var(--vc-surface-elevated) 50%, transparent)" }
+                    : undefined
+                }
                 className={`group/item flex items-start gap-2 px-2.5 py-2 rounded-xl border transition-all ${
                   item.done
-                    ? "bg-[var(--vc-surface-elevated)]/50 border-[var(--vc-border)] opacity-65"
+                    ? "border-[var(--vc-border)] opacity-65"
                     : "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] hover:border-sky-500/50"
                 }`}
               >

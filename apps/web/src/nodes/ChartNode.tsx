@@ -357,6 +357,7 @@ export function ChartNode({ node, onPatch, readOnly = false }: ChartNodeProps) {
             <KpiChartView
               points={resolvedSeries}
               primaryValue={primaryValue}
+              targetValue={node.targetValue}
               unit={node.unit}
               subtitle={node.subtitle}
               delta={targetDelta}
@@ -1089,6 +1090,7 @@ function ProgressChartView({
 function KpiChartView({
   points,
   primaryValue,
+  targetValue,
   unit,
   subtitle,
   delta,
@@ -1096,6 +1098,7 @@ function KpiChartView({
 }: {
   points: ResolvedPoint[];
   primaryValue: number;
+  targetValue?: number;
   unit?: string;
   subtitle?: string;
   delta: { pct: number; label: string; positive: boolean } | null;
@@ -1151,11 +1154,12 @@ function KpiChartView({
       {delta && <DeltaPill delta={delta} />}
 
       {(() => {
-        const goal = lead && Number.isFinite(lead.value) && lead.value > 0 ? Math.max(lead.value, primaryValue) : 0;
-        const pct = goal > 0 ? Math.max(0, Math.min(100, (primaryValue / goal) * 100)) : 0;
+        const goal = typeof targetValue === "number" && Number.isFinite(targetValue) && targetValue > 0 ? targetValue : 0;
         if (goal <= 0) return null;
+        const pct = Math.max(0, Math.min(100, (primaryValue / goal) * 100));
+        const diff = primaryValue - goal;
         return (
-          <div className="w-full max-w-[240px] mt-1">
+          <div className="w-full max-w-[240px] mt-1 space-y-1">
             <div className="w-full h-2.5 rounded-full overflow-hidden bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)]">
               <div
                 className="h-full rounded-full"
@@ -1165,6 +1169,14 @@ function KpiChartView({
                   transition: "width 350ms ease",
                 }}
               />
+            </div>
+            <div
+              className="text-[11px] font-medium tabular-nums"
+              style={{ color: diff >= 0 ? "var(--vc-success)" : "var(--vc-text-muted)" }}
+            >
+              {diff >= 0
+                ? `${formatMetric(diff, unit)} over goal`
+                : `${formatMetric(Math.abs(diff), unit)} short of ${formatMetric(goal, unit)}`}
             </div>
           </div>
         );

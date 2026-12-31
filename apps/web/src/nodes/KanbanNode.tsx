@@ -217,9 +217,14 @@ export function KanbanNode({
                 <div
                   key={card.id}
                   onClick={() => onInspectCard?.(node.id, col.id, card.id)}
+                  style={
+                    card.done
+                      ? { backgroundColor: "color-mix(in srgb, var(--vc-surface) 60%, transparent)" }
+                      : undefined
+                  }
                   className={`group/card p-2.5 rounded-lg text-xs border transition-all cursor-pointer ${
                     card.done
-                      ? "bg-[var(--vc-surface)]/60 border-[var(--vc-border)] text-[var(--vc-text-muted)]"
+                      ? "border-[var(--vc-border)] text-[var(--vc-text-muted)]"
                       : "bg-[var(--vc-surface)] border-[var(--vc-border-strong)] hover:border-[var(--vc-accent)] text-[var(--vc-text)]"
                   }`}
                 >

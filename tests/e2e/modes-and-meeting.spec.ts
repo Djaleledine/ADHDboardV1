@@ -28,31 +28,28 @@ test.describe("Workspace Modes, 5 Company Tabs & Live Call Cue Deck", () => {
     const roomId = `e2e-meeting-${Date.now()}`;
     await page.goto(`/room/${roomId}?segment=sales`);
 
-    // Verify Corporate, Focus, Meeting mode controls are accessible
-    const corporateBtn = page.getByRole("button", { name: /corporate/i }).first();
-    const focusBtn = page.getByRole("button", { name: /focus/i }).first();
-    const meetingBtn = page.getByRole("button", { name: /meeting/i }).first();
-    const lowPowerBtn = page.locator('[data-testid="toggle-low-power"]').or(
-      page.getByRole("button", { name: /low-power/i })
-    ).first();
+    // Verify Work, Focus, Call mode controls are accessible
+    const workBtn = page.getByTestId("mode-corporate");
+    const focusBtn = page.getByTestId("mode-focus");
+    const callBtn = page.getByTestId("mode-meeting");
 
-    await expect(corporateBtn).toBeVisible({ timeout: 10_000 });
+    await expect(workBtn).toBeVisible({ timeout: 10_000 });
     await expect(focusBtn).toBeVisible();
-    await expect(meetingBtn).toBeVisible();
-    await expect(lowPowerBtn).toBeVisible();
+    await expect(callBtn).toBeVisible();
 
-    // Switch into Meeting mode and verify Cue Stage mounts
-    await meetingBtn.click();
+    // Verify 5 company segment tabs live inside Templates popover
+    await page.getByRole("button", { name: /templates and workspace profiles/i }).click();
+    const segmentList = page.getByRole("tablist", { name: /company segment/i });
+    await expect(segmentList).toBeVisible();
+    await expect(segmentList.getByRole("tab")).toHaveCount(5);
+    await page.keyboard.press("Escape");
+
+    // Switch into Call mode and verify Live cues stage mounts
+    await callBtn.click();
     const cueStage = page.getByTestId("cue-stage");
     await expect(cueStage).toBeVisible({ timeout: 10_000 });
 
-    // Low-Power toggle applies html.low-power and disables cue CSS animations
-    await lowPowerBtn.click();
-    await expect(page.locator("html")).toHaveClass(/low-power/);
-    await expect(cueStage).toHaveAttribute("data-animations", "off");
-    await lowPowerBtn.click();
-
-    // Keyboard 1-9 quick switching works inside Meeting mode when not focused in an input
+    // Keyboard 1-9 quick switching works inside Call mode when not focused in an input
     const switcherButtons = cueStage
       .getByRole("group", { name: /cue quick switcher/i })
       .getByRole("button");
@@ -64,10 +61,10 @@ test.describe("Workspace Modes, 5 Company Tabs & Live Call Cue Deck", () => {
       await expect(switcherButtons.nth(0)).toHaveAttribute("aria-pressed", "true");
     }
 
-    // Open Dry-Run Simulator modal from Cue Rules editor if available and verify phrase injection
-    const dryRunTrigger = page.getByRole("button", { name: /dry.?run|simulator/i }).first();
-    if (await dryRunTrigger.isVisible()) {
-      await dryRunTrigger.click();
+    // Open cue simulator modal via Test cue button if available and verify phrase injection
+    const testCueTrigger = page.getByRole("button", { name: /test cue|dry.?run|simulator/i }).first();
+    if (await testCueTrigger.isVisible()) {
+      await testCueTrigger.click();
       const input = page.getByRole("dialog").locator("input[type='text'], textarea").first();
       if (await input.isVisible()) {
         await input.fill("Can we discuss pricing and SOC 2?");

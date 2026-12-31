@@ -93,7 +93,7 @@ export function StickyNode({ node, onPatch, readOnly = false }: StickyNodeProps)
           {resolvedText}
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 px-3 py-1 border-t border-black/10 text-[10px] text-[var(--vc-input-card-text)]/80">
+      <div className="flex items-center justify-between gap-2 px-3 py-1 border-t border-black/10 text-[10px] text-[var(--vc-input-card-text)] opacity-80">
         <div className="flex items-center gap-2 min-w-0">
           <span>{words} words</span>
           {!readOnly && selectedText && (

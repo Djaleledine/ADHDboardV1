@@ -348,7 +348,7 @@ export function Toolbar({
           aria-label="Connect cards with an arrow"
           title="Connect"
           onClick={() => onSelectTool(activeTool === "arrow" ? "select" : "arrow")}
-          className={`hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors ${
+          className={`hidden sm:inline-flex items-center justify-center w-11 h-11 rounded-xl border transition-colors ${
             activeTool === "arrow"
               ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] border-[var(--vc-accent)]"
               : "os-surface-btn os-text-muted"
@@ -363,7 +363,7 @@ export function Toolbar({
           aria-label="Draw"
           title="Draw"
           onClick={() => onSelectTool(activeTool === "ink" ? "select" : "ink")}
-          className={`hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors ${
+          className={`hidden sm:inline-flex items-center justify-center w-11 h-11 rounded-xl border transition-colors ${
             activeTool === "ink"
               ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)] border-[var(--vc-accent)]"
               : "os-surface-btn os-text-muted"

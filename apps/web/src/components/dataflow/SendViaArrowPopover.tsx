@@ -236,7 +236,10 @@ export function SendViaArrowPopover() {
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[var(--vc-border)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--vc-accent)]/15 text-[var(--vc-accent)] shrink-0">
+            <span
+              style={{ backgroundColor: "color-mix(in srgb, var(--vc-accent) 15%, transparent)" }}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-[var(--vc-accent)] shrink-0"
+            >
               <Sparkles className="w-3.5 h-3.5" />
             </span>
             <span className="text-xs font-semibold truncate">Send via Arrow</span>
@@ -305,7 +308,13 @@ export function SendViaArrowPopover() {
                     placeholder="variable_name"
                     className="flex-1 min-w-0 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] px-2.5 py-1.5 text-xs font-mono text-[var(--vc-text)] focus:outline-none focus:ring-2 focus:ring-[var(--vc-focus-ring)]"
                   />
-                  <span className="shrink-0 rounded-lg border border-[var(--vc-accent)]/35 bg-[var(--vc-accent)]/10 px-2 py-1 text-[10px] font-mono text-[var(--vc-accent)]">
+                  <span
+                    style={{
+                      borderColor: "color-mix(in srgb, var(--vc-accent) 35%, transparent)",
+                      backgroundColor: "color-mix(in srgb, var(--vc-accent) 10%, transparent)",
+                    }}
+                    className="shrink-0 rounded-lg border px-2 py-1 text-[10px] font-mono text-[var(--vc-accent)]"
+                  >
                     {`{{${sanitizedVarName}}} = ${formatNumberCompact(detectedNumber)}`}
                   </span>
                 </div>
@@ -344,9 +353,17 @@ export function SendViaArrowPopover() {
                   return (
                     <label
                       key={edge.id}
+                      style={
+                        checked
+                          ? {
+                              borderColor: "color-mix(in srgb, var(--vc-accent) 60%, transparent)",
+                              backgroundColor: "color-mix(in srgb, var(--vc-accent) 10%, transparent)",
+                            }
+                          : undefined
+                      }
                       className={`flex items-start gap-2.5 rounded-xl border px-2.5 py-2 cursor-pointer transition-colors ${
                         checked
-                          ? "border-[var(--vc-accent)]/60 bg-[var(--vc-accent)]/10"
+                          ? ""
                           : "border-[var(--vc-border)] bg-[var(--vc-surface)] hover:bg-[var(--vc-surface-hover)]"
                       }`}
                     >
@@ -411,7 +428,11 @@ export function SendViaArrowPopover() {
           {(selectedIncompatible.length > 0 || submitErrors.length > 0) && (
             <div
               role="alert"
-              className="rounded-xl border border-[var(--vc-danger)]/45 bg-[var(--vc-danger)]/10 p-2.5 space-y-2"
+              style={{
+                borderColor: "color-mix(in srgb, var(--vc-danger) 45%, transparent)",
+                backgroundColor: "color-mix(in srgb, var(--vc-danger) 10%, transparent)",
+              }}
+              className="rounded-xl border p-2.5 space-y-2"
             >
               <div className="flex items-start gap-2">
                 <AlertTriangle className="w-3.5 h-3.5 text-[var(--vc-danger)] shrink-0 mt-0.5" />
@@ -437,7 +458,11 @@ export function SendViaArrowPopover() {
                 <button
                   type="button"
                   onClick={() => setExtractedNumberOverride(detectedNumber)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--vc-warning)]/50 bg-[var(--vc-warning)]/15 px-2.5 py-1 text-[11px] font-medium text-[var(--vc-text)] hover:opacity-90"
+                  style={{
+                    borderColor: "color-mix(in srgb, var(--vc-warning) 50%, transparent)",
+                    backgroundColor: "color-mix(in srgb, var(--vc-warning) 15%, transparent)",
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium text-[var(--vc-text)] hover:opacity-90"
                 >
                   Extract number {formatNumberCompact(detectedNumber)}
                 </button>

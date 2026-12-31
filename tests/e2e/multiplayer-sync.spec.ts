@@ -42,14 +42,14 @@ test("two browser tabs load Rust/WASM, zero cdnjs, and converge after offline CR
   await expect(pageB.locator('[data-sync-status="offline"]')).toBeVisible({ timeout: 10_000 });
 
   // Create a sticky note in Tab A (online)
+  await pageA.getByRole("button", { name: "Add a card" }).click();
   await pageA.locator('[data-tool="sticky"]').click();
-  await pageA.mouse.click(400, 300);
   const noteA = pageA.locator('[data-node-type="sticky"] textarea').first();
   await noteA.fill("Created online in Tab A");
 
   // Create a sticky note in Tab B (offline)
+  await pageB.getByRole("button", { name: "Add a card" }).click();
   await pageB.locator('[data-tool="sticky"]').click();
-  await pageB.mouse.click(750, 320);
   const noteB = pageB.locator('[data-node-type="sticky"] textarea').first();
   await noteB.fill("Created offline in Tab B");
 

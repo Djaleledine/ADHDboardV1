@@ -97,9 +97,17 @@ export function EdgeFlowInspector({ edge, onClose, className = "" }: EdgeFlowIns
                       onClick={() => toggleBindingMode(edge.id, binding.id)}
                       title={isTwoWay ? "Switch to One-Way (→)" : "Switch to Two-Way (↔)"}
                       aria-label={isTwoWay ? "Switch binding to one-way" : "Switch binding to two-way"}
+                      style={
+                        isTwoWay
+                          ? {
+                              backgroundColor: "color-mix(in srgb, var(--vc-accent) 15%, transparent)",
+                              borderColor: "color-mix(in srgb, var(--vc-accent) 50%, transparent)",
+                            }
+                          : undefined
+                      }
                       className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-semibold transition-colors disabled:opacity-50 ${
                         isTwoWay
-                          ? "border-[var(--vc-accent)]/50 bg-[var(--vc-accent)]/15 text-[var(--vc-accent)]"
+                          ? "text-[var(--vc-accent)]"
                           : "border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
                       }`}
                     >
@@ -116,7 +124,7 @@ export function EdgeFlowInspector({ edge, onClose, className = "" }: EdgeFlowIns
                       onClick={() => unlinkBinding(edge.id, binding.id)}
                       title="Unlink binding (keeps card data intact)"
                       aria-label="Unlink binding"
-                      className="p-1 rounded-lg border border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)] hover:border-[var(--vc-danger)]/40 transition-colors disabled:opacity-50"
+                      className="p-1 rounded-lg border border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)] hover:border-[var(--vc-danger)] transition-colors disabled:opacity-50"
                     >
                       <Unlink className="w-3 h-3" />
                     </button>
@@ -155,7 +163,11 @@ export function EdgeFlowInspector({ edge, onClose, className = "" }: EdgeFlowIns
                 {binding.error && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-[var(--vc-danger)]/45 bg-[var(--vc-danger)]/10 p-2 space-y-0.5"
+                    style={{
+                      backgroundColor: "color-mix(in srgb, var(--vc-danger) 10%, transparent)",
+                      borderColor: "color-mix(in srgb, var(--vc-danger) 45%, transparent)",
+                    }}
+                    className="rounded-lg border p-2 space-y-0.5"
                   >
                     <div className="flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 text-[var(--vc-danger)] shrink-0 mt-0.5" />

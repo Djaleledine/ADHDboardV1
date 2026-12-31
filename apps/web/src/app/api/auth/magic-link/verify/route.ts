@@ -15,9 +15,15 @@ export const dynamic = "force-dynamic";
 
 const VerifyBodySchema = z.object({
   token: z.string().min(16).max(256),
+  acceptTos: z.boolean().optional(),
 });
 
-async function handleVerify(req: Request, rawToken: string, redirectResponse: boolean): Promise<Response> {
+async function handleVerify(
+  req: Request,
+  rawToken: string,
+  redirectResponse: boolean,
+  tosAccepted = false
+): Promise<Response> {
   if (!rawToken || rawToken.length < 16) {
     return Response.json(
       { error: "invalid_token", message: "Magic-link token is missing or invalid" },
@@ -41,6 +47,21 @@ async function handleVerify(req: Request, rawToken: string, redirectResponse: bo
       name: displayName,
       provider: "magic_link",
     });
+
+    if (tosAccepted) {
+      const ip =
+        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        req.headers.get("x-real-ip")?.trim() ||
+        null;
+      const userAgent = req.headers.get("user-agent") || null;
+      await pool.query(
+        `INSERT INTO consent_records (user_id, org_id, purpose, granted, policy_version, ip_address, user_agent, metadata)
+         VALUES
+           ($1, $2, 'tos', true, '1.0', $3, $4, '{"source":"magic_link"}'::jsonb),
+           ($1, $2, 'privacy_policy', true, '1.0', $3, $4, '{"source":"magic_link"}'::jsonb)`,
+        [provisioned.userId, provisioned.orgId, ip, userAgent]
+      );
+    }
 
     const session = await issueSessionForUser({
       userId: provisioned.userId,
@@ -88,8 +109,10 @@ async function handleVerify(req: Request, rawToken: string, redirectResponse: bo
 }
 
 export async function GET(req: Request): Promise<Response> {
-  const token = new URL(req.url).searchParams.get("token") ?? "";
-  return handleVerify(req, token, true);
+  const url = new URL(req.url);
+  const token = url.searchParams.get("token") ?? "";
+  const tosAccepted = url.searchParams.get("tos") === "1";
+  return handleVerify(req, token, true, tosAccepted);
 }
 
 export async function POST(req: Request): Promise<Response> {
@@ -106,5 +129,5 @@ export async function POST(req: Request): Promise<Response> {
       { status: 400 }
     );
   }
-  return handleVerify(req, parsed.data.token, false);
+  return handleVerify(req, parsed.data.token, false, parsed.data.acceptTos === true);
 }

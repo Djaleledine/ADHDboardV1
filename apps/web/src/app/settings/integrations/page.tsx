@@ -32,6 +32,15 @@ export default function SettingsIntegrationsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("velocanvas_eu_ai_provider");
+      if (saved === "mistral" || saved === "ollama") setEuAiProvider(saved);
+    } catch {
+      // Ignore storage access errors in private browsing.
+    }
+  }, []);
+
+  useEffect(() => {
     fetch("/api/orgs")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { organizations?: OrgItem[] } | null) => {
@@ -94,17 +103,17 @@ export default function SettingsIntegrationsPage() {
       >
         <div className="flex items-center gap-2">
           <Sparkles className="h-5 w-5" style={{ color: "var(--vc-accent)" }} aria-hidden="true" />
-          <h2 className="text-lg font-bold">EU AI Residency &amp; BYOK Provider</h2>
+          <h2 className="text-lg font-bold">EU AI provider preference</h2>
         </div>
         <p className="mt-1 text-xs" style={{ color: "var(--vc-text-muted)" }}>
-          Default cloud AI routes exclusively to Mistral AI (Paris, EU). Switch to self-hosted
-          Ollama for air-gapped VPC deployments.
+          Default cloud AI routes to Mistral AI in Europe. Self-hosted Ollama is available for
+          private server deployments. Saved locally in this browser.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           {(
             [
-              { id: "mistral", label: "Mistral AI (Paris, EU)" },
-              { id: "ollama", label: "Self-Hosted Ollama (In-VPC)" },
+              { id: "mistral", label: "Mistral AI (EU cloud)" },
+              { id: "ollama", label: "Self-hosted Ollama (private server)" },
             ] as const
           ).map((opt) => (
             <button
@@ -112,7 +121,12 @@ export default function SettingsIntegrationsPage() {
               type="button"
               onClick={() => {
                 setEuAiProvider(opt.id);
-                setNotice(`Preferred AI engine set to ${opt.label}.`);
+                try {
+                  window.localStorage.setItem("velocanvas_eu_ai_provider", opt.id);
+                } catch {
+                  // Ignore storage access errors.
+                }
+                setNotice(`Saved locally: ${opt.label}.`);
               }}
               className="min-h-[40px] rounded-lg border px-4 text-xs font-semibold"
               style={
@@ -154,7 +168,7 @@ export default function SettingsIntegrationsPage() {
                 {intg.desc}
               </p>
               <p className="mt-3 text-[11px] font-medium" style={{ color: "var(--vc-accent)" }}>
-                API endpoint: /api/integrations/{intg.id}/sync
+                Available via workspace sync
               </p>
             </div>
           ))}

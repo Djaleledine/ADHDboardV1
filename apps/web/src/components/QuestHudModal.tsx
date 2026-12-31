@@ -43,14 +43,14 @@ export function QuestHudModal({ open, onClose, gamification }: QuestHudModalProp
                 Level {gamification.level} · {gamification.rank_title}
               </h2>
               <p className="text-xs os-text-muted">
-                WASM Focus Engine · {gamification.total_xp} Total XP (Opt-In)
+                Focus Progress · {gamification.total_xp} Total XP (Opt-In)
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close WASM Focus XP HUD"
+            aria-label="Close Focus progress"
             className="p-1.5 rounded-xl transition-colors os-text-muted hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
           >
             <X className="w-4 h-4" />

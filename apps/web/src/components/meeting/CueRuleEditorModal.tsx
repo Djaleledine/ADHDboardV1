@@ -273,7 +273,7 @@ export function CueRuleEditorModal({
             type="button"
             onClick={onClose}
             aria-label="Close cue rule editor"
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="p-2 min-h-[36px] min-w-[36px] rounded-lg text-[var(--vc-text-muted)] hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -281,21 +281,28 @@ export function CueRuleEditorModal({
 
         <div className="grid grid-cols-1 md:grid-cols-[270px_1fr] flex-1 min-h-0 overflow-hidden">
           {/* Existing Rules List */}
-          <aside className="border-b md:border-b-0 md:border-r border-slate-800 p-3 space-y-2 overflow-y-auto bg-slate-950/40">
+          <aside className="border-b md:border-b-0 md:border-r border-[var(--vc-border)] p-3 space-y-2 overflow-y-auto bg-[var(--vc-surface-elevated)]">
             <button
               type="button"
               onClick={() => {
                 setError(null);
                 setDraft(emptyDraft(defaultNodeId));
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-semibold"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border text-xs font-semibold hover:opacity-90"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--vc-accent) 14%, transparent)",
+                borderColor: "color-mix(in srgb, var(--vc-accent) 45%, transparent)",
+                color: "var(--vc-accent)",
+              }}
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              New Cue Rule
+              New rule
             </button>
 
             {allRules.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-6">No rules configured yet.</p>
+              <p className="text-xs text-[var(--vc-text-muted)] text-center py-6">
+                No rules configured yet.
+              </p>
             ) : (
               <ul className="space-y-1.5">
                 {allRules.map((rule) => {
@@ -303,11 +310,13 @@ export function CueRuleEditorModal({
                   return (
                     <li
                       key={rule.id}
-                      className={`rounded-xl border p-2.5 flex items-start justify-between gap-2 transition-colors ${
-                        selected
-                          ? "bg-sky-500/10 border-sky-400/60"
-                          : "bg-slate-900/80 border-slate-800 hover:border-slate-700"
-                      }`}
+                      className="rounded-xl border p-2.5 flex items-start justify-between gap-2 transition-colors"
+                      style={{
+                        backgroundColor: selected
+                          ? "color-mix(in srgb, var(--vc-accent) 12%, transparent)"
+                          : "var(--vc-surface)",
+                        borderColor: selected ? "var(--vc-accent)" : "var(--vc-border)",
+                      }}
                     >
                       <button
                         type="button"
@@ -319,16 +328,16 @@ export function CueRuleEditorModal({
                       >
                         <div className="flex items-center gap-1.5">
                           {rule.visibility === "private" ? (
-                            <Lock className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
+                            <Lock className="w-3 h-3 shrink-0" style={{ color: "var(--vc-warning)" }} aria-hidden="true" />
                           ) : (
-                            <Users className="w-3 h-3 text-sky-400 shrink-0" aria-hidden="true" />
+                            <Users className="w-3 h-3 shrink-0" style={{ color: "var(--vc-accent)" }} aria-hidden="true" />
                           )}
-                          <span className="text-xs font-semibold text-white truncate">
+                          <span className="text-xs font-semibold text-[var(--vc-text)] truncate">
                             {rule.label}
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                          {rule.triggerType}
+                        <div className="text-[11px] text-[var(--vc-text-muted)] mt-0.5 truncate">
+                          {rule.visibility === "private" ? "Private" : "Team"}
                           {rule.triggerAtSec !== null ? ` · ${formatCallTime(rule.triggerAtSec)}` : ""}
                           {rule.phrases[0] ? ` · "${rule.phrases[0]}"` : ""}
                         </div>
@@ -337,7 +346,7 @@ export function CueRuleEditorModal({
                         type="button"
                         onClick={() => void handleDelete(rule)}
                         aria-label={`Delete rule ${rule.label}`}
-                        className="p-1 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 shrink-0"
+                        className="p-1.5 rounded hover:opacity-80 text-[var(--vc-text-muted)] hover:text-[var(--vc-danger)] shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -349,11 +358,16 @@ export function CueRuleEditorModal({
           </aside>
 
           {/* Rule Form */}
-          <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-4 overflow-y-auto">
+          <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-4 overflow-y-auto bg-[var(--vc-surface)]">
             {error && (
               <div
                 role="alert"
-                className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200"
+                className="px-3 py-2 rounded-xl border text-xs font-medium"
+                style={{
+                  backgroundColor: "color-mix(in srgb, var(--vc-danger) 12%, transparent)",
+                  borderColor: "color-mix(in srgb, var(--vc-danger) 45%, transparent)",
+                  color: "var(--vc-danger)",
+                }}
               >
                 {error}
               </div>
@@ -361,28 +375,28 @@ export function CueRuleEditorModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="cue-label" className="text-xs font-semibold text-slate-300">
-                  Cue Label
+                <label htmlFor="cue-label" className="text-xs font-semibold text-[var(--vc-text)]">
+                  Rule name
                 </label>
                 <input
                   id="cue-label"
                   type="text"
                   value={draft.label}
                   onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
-                  placeholder="e.g. Pricing Objection"
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  placeholder="e.g. Pricing objection"
+                  className="w-full rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border-strong)] px-3 py-2 text-[13px] text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="cue-node" className="text-xs font-semibold text-slate-300">
-                  Linked Board Card
+                <label htmlFor="cue-node" className="text-xs font-semibold text-[var(--vc-text)]">
+                  Show me
                 </label>
                 <select
                   id="cue-node"
                   value={draft.targetNodeId}
                   onChange={(e) => setDraft((d) => ({ ...d, targetNodeId: e.target.value }))}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  className="w-full rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border-strong)] px-3 py-2 text-[13px] text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
                 >
                   {nodes.length === 0 && <option value="">No cards on board yet</option>}
                   {nodes.map((node) => (
@@ -394,194 +408,221 @@ export function CueRuleEditorModal({
               </div>
             </div>
 
+            {(draft.triggerType === "keyword" || draft.triggerType === "both") && (
+              <div className="space-y-1">
+                <label htmlFor="cue-phrases" className="text-xs font-semibold text-[var(--vc-text)]">
+                  When I hear (comma-separated phrases)
+                </label>
+                <input
+                  id="cue-phrases"
+                  type="text"
+                  value={draft.phrasesText}
+                  onChange={(e) => setDraft((d) => ({ ...d, phrasesText: e.target.value }))}
+                  placeholder="pricing, discount, budget"
+                  className="w-full rounded-xl bg-[var(--vc-surface-elevated)] border border-[var(--vc-border-strong)] px-3 py-2 text-[13px] text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                />
+              </div>
+            )}
+
             {/* Visibility Toggle */}
             <fieldset className="space-y-1.5">
-              <legend className="text-xs font-semibold text-slate-300">Visibility Scope</legend>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  aria-pressed={draft.visibility === "team"}
-                  onClick={() => setDraft((d) => ({ ...d, visibility: "team" }))}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${
-                    draft.visibility === "team"
-                      ? "bg-sky-500/15 border-sky-400/70 text-sky-200"
-                      : "bg-slate-950 border-slate-800 text-slate-400"
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                  Team (Synced via CRDT)
-                </button>
+              <legend className="text-xs font-semibold text-[var(--vc-text)]">Who can see this</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   aria-pressed={draft.visibility === "private"}
                   onClick={() => setDraft((d) => ({ ...d, visibility: "private" }))}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                  className="flex items-center gap-2 px-3 py-2.5 min-h-[40px] rounded-xl border text-xs font-semibold"
+                  style={
                     draft.visibility === "private"
-                      ? "bg-rose-500/15 border-rose-400/70 text-rose-200"
-                      : "bg-slate-950 border-slate-800 text-slate-400"
-                  }`}
+                      ? {
+                          backgroundColor: "color-mix(in srgb, var(--vc-warning) 16%, transparent)",
+                          borderColor: "var(--vc-warning)",
+                          color: "var(--vc-text)",
+                        }
+                      : {
+                          backgroundColor: "var(--vc-surface-elevated)",
+                          borderColor: "var(--vc-border)",
+                          color: "var(--vc-text-muted)",
+                        }
+                  }
                 >
-                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                  Private (Pop-Out HUD only)
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Only you can see this
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={draft.visibility === "team"}
+                  onClick={() => setDraft((d) => ({ ...d, visibility: "team" }))}
+                  className="flex items-center gap-2 px-3 py-2.5 min-h-[40px] rounded-xl border text-xs font-semibold"
+                  style={
+                    draft.visibility === "team"
+                      ? {
+                          backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                          borderColor: "var(--vc-accent)",
+                          color: "var(--vc-text)",
+                        }
+                      : {
+                          backgroundColor: "var(--vc-surface-elevated)",
+                          borderColor: "var(--vc-border)",
+                          color: "var(--vc-text-muted)",
+                        }
+                  }
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Shared with team
                 </button>
               </div>
             </fieldset>
 
-            {/* Trigger Type & Action */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label htmlFor="cue-trigger-type" className="text-xs font-semibold text-slate-300">
-                  Trigger Type
-                </label>
-                <select
-                  id="cue-trigger-type"
-                  value={draft.triggerType}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, triggerType: e.target.value as CueTriggerType }))
-                  }
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                >
-                  <option value="keyword">Keyword / Phrase</option>
-                  <option value="time">Elapsed Call Timer</option>
-                  <option value="both">Both (Keyword + Timer)</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="cue-action" className="text-xs font-semibold text-slate-300">
-                  Action on Trigger
-                </label>
-                <select
-                  id="cue-action"
-                  value={draft.action}
-                  onChange={(e) => setDraft((d) => ({ ...d, action: e.target.value as CueAction }))}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                >
-                  <option value="switch_card">Surface HUD &amp; Switch Card</option>
-                  <option value="queue_up_next">Queue in Up Next Chip</option>
-                  <option value="highlight_node">Fly Canvas &amp; Highlight</option>
-                  <option value="show_private_note">Show in Private HUD</option>
-                </select>
-              </div>
-            </div>
-
-            {(draft.triggerType === "keyword" || draft.triggerType === "both") && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label htmlFor="cue-phrases" className="text-xs font-semibold text-slate-300">
-                    Keywords (comma-separated)
-                  </label>
-                  <input
-                    id="cue-phrases"
-                    type="text"
-                    value={draft.phrasesText}
-                    onChange={(e) => setDraft((d) => ({ ...d, phrasesText: e.target.value }))}
-                    placeholder="pricing, discount, budget"
-                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="cue-synonyms" className="text-xs font-semibold text-slate-300">
-                    Synonyms (comma-separated)
-                  </label>
-                  <input
-                    id="cue-synonyms"
-                    type="text"
-                    value={draft.synonymsText}
-                    onChange={(e) => setDraft((d) => ({ ...d, synonymsText: e.target.value }))}
-                    placeholder="cost, license fee, quote"
-                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-3">
-              {(draft.triggerType === "time" || draft.triggerType === "both") && (
-                <div className="space-y-1">
-                  <label htmlFor="cue-time" className="text-xs font-semibold text-slate-300">
-                    Timestamp (mm:ss)
-                  </label>
-                  <input
-                    id="cue-time"
-                    type="text"
-                    value={draft.triggerTimeText}
-                    onChange={(e) => setDraft((d) => ({ ...d, triggerTimeText: e.target.value }))}
-                    placeholder="05:00"
-                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-mono text-white outline-none focus:border-sky-400"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label htmlFor="cue-cooldown" className="text-xs font-semibold text-slate-300">
-                  Cooldown (sec)
-                </label>
-                <input
-                  id="cue-cooldown"
-                  type="number"
-                  min={1}
-                  max={600}
-                  value={draft.cooldownSec}
-                  onChange={(e) => setDraft((d) => ({ ...d, cooldownSec: Number(e.target.value) }))}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="cue-priority" className="text-xs font-semibold text-slate-300">
-                  Priority (-100..100)
-                </label>
-                <input
-                  id="cue-priority"
-                  type="number"
-                  min={-100}
-                  max={100}
-                  value={draft.priority}
-                  onChange={(e) => setDraft((d) => ({ ...d, priority: Number(e.target.value) }))}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
-                />
-              </div>
-            </div>
-
             {draft.visibility === "private" && (
               <div className="space-y-1">
-                <label htmlFor="cue-private-notes" className="text-xs font-semibold text-rose-300">
-                  Private Battlecard Notes (never synced or shown on shared stage)
+                <label htmlFor="cue-private-notes" className="text-xs font-semibold text-[var(--vc-text)]">
+                  Private notes (never shared or shown on screen share)
                 </label>
                 <textarea
                   id="cue-private-notes"
                   rows={3}
                   value={draft.privateNotes}
                   onChange={(e) => setDraft((d) => ({ ...d, privateNotes: e.target.value }))}
-                  placeholder="Floor price, objection rebuttal, competitor weakness…"
-                  className="w-full rounded-xl bg-slate-950 border border-rose-500/40 px-3 py-2 text-xs text-white outline-none focus:border-rose-400"
+                  placeholder="Floor price, talking point, follow-up reminder…"
+                  className="w-full rounded-xl bg-[var(--vc-surface-elevated)] border px-3 py-2 text-[13px] text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                  style={{ borderColor: "color-mix(in srgb, var(--vc-warning) 55%, transparent)" }}
                 />
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-5 text-xs text-slate-300">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.autoSwitch}
-                  onChange={(e) => setDraft((d) => ({ ...d, autoSwitch: e.target.checked }))}
-                  className="rounded border-slate-600 accent-sky-400"
-                />
-                <span>Allow auto-switch when unpinned</span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.enabled}
-                  onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))}
-                  className="rounded border-slate-600 accent-sky-400"
-                />
-                <span>Rule enabled</span>
-              </label>
-            </div>
+            <details className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] p-3 space-y-3">
+              <summary className="cursor-pointer text-xs font-semibold text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] select-none">
+                More options
+              </summary>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="pt-3 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="cue-trigger-type" className="text-xs font-semibold text-[var(--vc-text)]">
+                      Trigger type
+                    </label>
+                    <select
+                      id="cue-trigger-type"
+                      value={draft.triggerType}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, triggerType: e.target.value as CueTriggerType }))
+                      }
+                      className="w-full rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] px-3 py-2 text-xs text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                    >
+                      <option value="keyword">Keyword / Phrase</option>
+                      <option value="time">Elapsed Call Timer</option>
+                      <option value="both">Both (Keyword + Timer)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="cue-action" className="text-xs font-semibold text-[var(--vc-text)]">
+                      Action on trigger
+                    </label>
+                    <select
+                      id="cue-action"
+                      value={draft.action}
+                      onChange={(e) => setDraft((d) => ({ ...d, action: e.target.value as CueAction }))}
+                      className="w-full rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] px-3 py-2 text-xs text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                    >
+                      <option value="switch_card">Open prompter &amp; show card</option>
+                      <option value="queue_up_next">Queue in Up Next</option>
+                      <option value="highlight_node">Pan board &amp; highlight</option>
+                      <option value="show_private_note">Show private note only</option>
+                    </select>
+                  </div>
+                </div>
+
+                {(draft.triggerType === "keyword" || draft.triggerType === "both") && (
+                  <div className="space-y-1">
+                    <label htmlFor="cue-synonyms" className="text-xs font-semibold text-[var(--vc-text)]">
+                      Similar words (comma-separated)
+                    </label>
+                    <input
+                      id="cue-synonyms"
+                      type="text"
+                      value={draft.synonymsText}
+                      onChange={(e) => setDraft((d) => ({ ...d, synonymsText: e.target.value }))}
+                      placeholder="cost, license fee, quote"
+                      className="w-full rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] px-3 py-2 text-xs text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {(draft.triggerType === "time" || draft.triggerType === "both") && (
+                    <div className="space-y-1">
+                      <label htmlFor="cue-time" className="text-xs font-semibold text-[var(--vc-text)]">
+                        Timestamp (mm:ss)
+                      </label>
+                      <input
+                        id="cue-time"
+                        type="text"
+                        value={draft.triggerTimeText}
+                        onChange={(e) => setDraft((d) => ({ ...d, triggerTimeText: e.target.value }))}
+                        placeholder="05:00"
+                        className="w-full rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] px-3 py-2 text-xs font-mono text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <label htmlFor="cue-cooldown" className="text-xs font-semibold text-[var(--vc-text)]">
+                      Cooldown (sec)
+                    </label>
+                    <input
+                      id="cue-cooldown"
+                      type="number"
+                      min={1}
+                      max={600}
+                      value={draft.cooldownSec}
+                      onChange={(e) => setDraft((d) => ({ ...d, cooldownSec: Number(e.target.value) }))}
+                      className="w-full rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] px-3 py-2 text-xs text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="cue-priority" className="text-xs font-semibold text-[var(--vc-text)]">
+                      Priority (-100..100)
+                    </label>
+                    <input
+                      id="cue-priority"
+                      type="number"
+                      min={-100}
+                      max={100}
+                      value={draft.priority}
+                      onChange={(e) => setDraft((d) => ({ ...d, priority: Number(e.target.value) }))}
+                      className="w-full rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-border-strong)] px-3 py-2 text-xs text-[var(--vc-text)] outline-none focus:border-[var(--vc-accent)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-5 text-xs text-[var(--vc-text)]">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.autoSwitch}
+                      onChange={(e) => setDraft((d) => ({ ...d, autoSwitch: e.target.checked }))}
+                      style={{ accentColor: "var(--vc-accent)" }}
+                    />
+                    <span>Allow auto-switch when unpinned</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.enabled}
+                      onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))}
+                      style={{ accentColor: "var(--vc-accent)" }}
+                    />
+                    <span>Rule enabled</span>
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--vc-border)]">
               <button
                 type="button"
                 onClick={onClose}

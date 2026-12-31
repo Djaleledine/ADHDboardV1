@@ -31,7 +31,7 @@ export default async function SignupPage({
         <div className="hidden lg:block space-y-3">
           <HeroLiveBoard compact />
           <p className="text-[13px] text-center" style={{ color: "var(--vc-text-muted)" }}>
-            The board you just changed is saved to your workspace.
+            Try the live board here — your new workspace starts ready to edit and save.
           </p>
         </div>
       </main>

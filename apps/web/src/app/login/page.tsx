@@ -1,7 +1,7 @@
 import React, { Suspense } from "react";
 import { cookies, headers } from "next/headers";
 import { AuthCard } from "@/components/auth/AuthCard";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { SiteHeader } from "@/components/SiteHeader";
 import { LOCALE_COOKIE_NAME, resolveAppLocale } from "@/i18n";
 
 export const dynamic = "force-dynamic";
@@ -21,16 +21,13 @@ export default async function LoginPage({
   const redirectTo = params.redirectTo ?? "/dashboard";
 
   return (
-    <main
-      className="relative flex min-h-screen w-full items-center justify-center px-4 py-12"
-      style={{ backgroundColor: "var(--vc-bg)" }}
-    >
-      <div className="fixed right-4 top-4 z-[var(--vc-z-hud)]">
-        <ThemeToggle />
-      </div>
-      <Suspense fallback={null}>
-        <AuthCard mode="login" redirectTo={redirectTo} initialLocale={initialLocale} />
-      </Suspense>
-    </main>
+    <div className="flex min-h-screen w-full flex-col" style={{ backgroundColor: "var(--vc-bg)" }}>
+      <SiteHeader active="auth" />
+      <main className="relative flex flex-1 items-center justify-center px-4 py-12">
+        <Suspense fallback={null}>
+          <AuthCard mode="login" redirectTo={redirectTo} initialLocale={initialLocale} />
+        </Suspense>
+      </main>
+    </div>
   );
 }

@@ -256,10 +256,18 @@ export function TaskModeDrawer({
               type="button"
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
-              className={`py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide transition-colors ${
+              style={
                 filter === f
-                  ? "bg-sky-500/20 text-[var(--vc-accent)] border border-[var(--vc-accent)]/40"
-                  : "bg-[var(--vc-surface)] os-text-muted hover:text-[var(--vc-text)] border border-[var(--vc-border)]"
+                  ? {
+                      backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                      borderColor: "color-mix(in srgb, var(--vc-accent) 45%, transparent)",
+                    }
+                  : undefined
+              }
+              className={`py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide border transition-colors ${
+                filter === f
+                  ? "text-[var(--vc-accent)]"
+                  : "bg-[var(--vc-surface)] os-text-muted hover:text-[var(--vc-text)] border-[var(--vc-border)]"
               }`}
             >
               {f}
@@ -325,7 +333,7 @@ export function TaskModeDrawer({
                 } ${
                   task.done
                     ? "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] opacity-65"
-                    : "bg-[var(--vc-surface)] border-[var(--vc-border)] hover:border-[var(--vc-accent)]/45"
+                    : "bg-[var(--vc-surface)] border-[var(--vc-border)] hover:border-[var(--vc-accent)]"
                 }`}
               >
                 <button

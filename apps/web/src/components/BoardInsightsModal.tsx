@@ -108,28 +108,28 @@ export function BoardInsightsModal({
           <div className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold os-text-primary flex items-center gap-1.5">
-                <GitBranch className="w-3.5 h-3.5 text-violet-400" />
-                Graph &amp; DAG Topology
+                <GitBranch className="w-3.5 h-3.5 text-violet-500 dark:text-violet-400" />
+                Connections &amp; Flow
               </span>
               {topo?.has_cycle ? (
-                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
-                  <AlertTriangle className="w-3 h-3" /> Cycle detected ({topo.cycle_node_ids.length} nodes)
+                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-[var(--vc-warning)]">
+                  <AlertTriangle className="w-3 h-3" /> Loop detected ({topo.cycle_node_ids.length} cards)
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
-                  <CheckCircle2 className="w-3 h-3" /> Acyclic DAG (depth {topo?.max_depth ?? 0})
+                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-[var(--vc-success)]">
+                  <CheckCircle2 className="w-3 h-3" /> Clean flow ({topo?.max_depth ?? 0} levels)
                 </span>
               )}
             </div>
             <div className="flex items-center gap-4 text-[11px] os-text-muted">
               <span>Unconnected cards: {analytics.orphan_node_count}</span>
-              <span>Avg degree: {analytics.avg_degree.toFixed(2)}</span>
+              <span>Avg links per card: {analytics.avg_degree.toFixed(2)}</span>
             </div>
           </div>
 
           <div className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold os-text-primary">Task Velocity</span>
+              <span className="font-semibold os-text-primary">Task Progress</span>
               <span className="font-mono text-[var(--vc-accent)]">
                 {analytics.completed_tasks}/{analytics.total_tasks} (
                 {Math.round(analytics.completion_pct)}%)
@@ -150,7 +150,7 @@ export function BoardInsightsModal({
             </div>
             <div className="flex items-center gap-4 text-[11px] os-text-muted">
               <span>High-priority open: {analytics.high_priority_open}</span>
-              <span className={analytics.overdue_tasks > 0 ? "text-rose-400" : ""}>
+              <span className={analytics.overdue_tasks > 0 ? "text-[var(--vc-danger)]" : ""}>
                 Overdue: {analytics.overdue_tasks}
               </span>
             </div>
@@ -164,10 +164,10 @@ export function BoardInsightsModal({
                 onResolveOverlaps();
                 onClose();
               }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl os-surface-btn border disabled:opacity-40 text-xs font-semibold text-amber-400 transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl os-surface-btn border disabled:opacity-40 text-xs font-semibold text-[var(--vc-warning)] transition-colors"
             >
               <Layers className="w-3.5 h-3.5" />
-              Resolve Overlaps (WASM)
+              Separate overlaps
             </button>
             <button
               type="button"
@@ -179,7 +179,7 @@ export function BoardInsightsModal({
               className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--vc-accent)] hover:opacity-90 disabled:opacity-40 text-xs font-semibold text-[var(--vc-accent-contrast)] transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Auto-Organize DAG
+              Tidy up board
             </button>
           </div>
         </div>

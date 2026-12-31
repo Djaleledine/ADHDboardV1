@@ -318,7 +318,7 @@ export default function DashboardPage() {
             <h1 className="text-2xl font-bold tracking-tight">Your Boards</h1>
             <p className="mt-1 inline-flex items-center gap-1.5 text-xs" style={{ color: "var(--vc-text-muted)" }}>
               <ShieldCheck className="h-3.5 w-3.5" style={{ color: "var(--vc-success)" }} aria-hidden="true" />
-              EU data residency (`fra1` / `ams`) · {activeOrg?.name ?? "Personal Workspace"}
+              Hosted in the EU · {activeOrg?.name ?? "Personal Workspace"}
             </p>
           </div>
           <button
@@ -398,9 +398,9 @@ export default function DashboardPage() {
             }}
           >
             <div className="space-y-1">
-              <h2 className="text-base font-bold">Cloud workspace backend unavailable (503)</h2>
+              <h2 className="text-base font-bold">Saved on this device</h2>
               <p className="text-xs" style={{ color: "var(--vc-text-muted)" }}>
-                Database storage is not configured in this environment. You can still launch an instant local-first sandbox board, pair your phone with Direct Live Room Sync, or explore the interactive demo.
+                Cloud sync is not available in this preview yet. You can still open a local board that saves automatically in your browser, or try the interactive demo.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -550,6 +550,9 @@ export default function DashboardPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="create-board-title"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setCreateOpen(false);
+          }}
         >
           <form
             onSubmit={handleCreateBoard}

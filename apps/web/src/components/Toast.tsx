@@ -15,9 +15,10 @@ interface ToastProps {
   toast: ToastMessage | null;
   onPauseTimer?: (paused: boolean) => void;
   onDismiss?: () => void;
+  bottomOffsetClass?: string;
 }
 
-export function Toast({ toast, onPauseTimer, onDismiss }: ToastProps) {
+export function Toast({ toast, onPauseTimer, onDismiss, bottomOffsetClass = "bottom-5" }: ToastProps) {
   if (!toast) return null;
 
   const Icon =
@@ -27,8 +28,16 @@ export function Toast({ toast, onPauseTimer, onDismiss }: ToastProps) {
     toast.tone === "success"
       ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-200"
       : toast.tone === "accent"
-        ? "bg-[var(--vc-accent)]/15 border-[var(--vc-accent)]/40 text-[var(--vc-accent)]"
+        ? "text-[var(--vc-accent)]"
         : "os-popover";
+
+  const accentStyle =
+    toast.tone === "accent"
+      ? {
+          backgroundColor: "color-mix(in srgb, var(--vc-accent) 15%, var(--vc-surface))",
+          borderColor: "color-mix(in srgb, var(--vc-accent) 45%, transparent)",
+        }
+      : undefined;
 
   return (
     <div
@@ -39,7 +48,8 @@ export function Toast({ toast, onPauseTimer, onDismiss }: ToastProps) {
       onMouseLeave={() => onPauseTimer?.(false)}
       onFocus={() => onPauseTimer?.(true)}
       onBlur={() => onPauseTimer?.(false)}
-      className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[var(--vc-z-toast)] inline-flex items-center gap-3 px-4 py-2.5 rounded-full border backdrop-blur-xl shadow-2xl text-[13px] font-medium vc-animate-pop ${
+      style={accentStyle}
+      className={`fixed ${bottomOffsetClass} left-1/2 -translate-x-1/2 z-[var(--vc-z-toast)] inline-flex items-center gap-3 px-4 py-2.5 rounded-full border backdrop-blur-xl shadow-2xl text-[13px] font-medium vc-animate-pop ${
         toast.onAction ? "pointer-events-auto" : "pointer-events-none"
       } ${colors}`}
     >

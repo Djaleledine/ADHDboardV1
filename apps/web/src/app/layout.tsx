@@ -23,7 +23,7 @@ const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("velocanva
 export const metadata: Metadata = {
   title: "VeloCanvas — Collaborative Visual Workspace & Meeting Co-Pilot",
   description:
-    "Local-first Rust/WASM 60 FPS infinite canvas with team collaboration, live meeting co-pilot cues, Focus mode, and offline PWA support.",
+    "Fast, local-first infinite canvas with live team collaboration, private meeting cues, Focus mode, and offline support.",
   manifest: "/manifest.json",
   icons: {
     icon: [

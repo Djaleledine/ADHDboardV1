@@ -213,8 +213,8 @@ export function ContextMenu({
                   }}
                   className={itemCls}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                  WASM DAG Auto-Organize
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--vc-warning)]" aria-hidden="true" />
+                  Tidy up board
                 </button>
               </>
             )}

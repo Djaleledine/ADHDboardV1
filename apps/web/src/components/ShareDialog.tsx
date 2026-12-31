@@ -364,7 +364,7 @@ export function ShareDialog({
                 }}
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
-                {creating ? "Creating link..." : "Copy link"}
+                {creating ? "Creating link..." : "Create & copy link"}
               </button>
               <p className="text-[13px]" style={{ color: "var(--vc-text-muted)" }}>
                 Your call prompter and private notes are never shared.

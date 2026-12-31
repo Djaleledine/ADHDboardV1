@@ -168,7 +168,7 @@ export function MobileAppShell({
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <Link
             href="/m"
-            className="text-sm font-bold tracking-tight truncate min-h-[40px] inline-flex items-center text-[var(--vc-text)]"
+            className="text-sm font-bold tracking-tight truncate min-h-[44px] inline-flex items-center text-[var(--vc-text)]"
           >
             {title}
           </Link>
@@ -188,14 +188,14 @@ export function MobileAppShell({
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {headerRight}
           <MobileInstallPrompt compact />
-          <ThemeToggle variant="icon" className="!h-10 !w-10" />
+          <ThemeToggle variant="icon" className="min-h-[44px] min-w-[44px]" />
           <AccountMenuButton compact />
           <button
             type="button"
             onClick={handleDesktopView}
             aria-label="Switch to Desktop View"
             title="Switch to Desktop View"
-            className="h-10 w-10 sm:w-auto sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-xs font-medium text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)] shrink-0"
+            className="h-11 w-11 sm:w-auto sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-xs font-medium text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-hover)] shrink-0"
           >
             <Monitor className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">Desktop</span>

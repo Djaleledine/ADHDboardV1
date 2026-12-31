@@ -110,6 +110,28 @@ export function HyperfocusOverlay({
   }, []);
 
   const [soundsOpen, setSoundsOpen] = useState(false);
+  const soundsContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!soundsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setSoundsOpen(false);
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (!soundsContainerRef.current?.contains(e.target as Node)) {
+        setSoundsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [soundsOpen]);
 
   if (!active) return null;
 
@@ -165,16 +187,23 @@ export function HyperfocusOverlay({
         </button>
       )}
 
-      <div className="relative">
+      <div ref={soundsContainerRef} className="relative">
         <button
           type="button"
           aria-expanded={soundsOpen}
           aria-label="Focus sounds"
           onClick={() => setSoundsOpen((o) => !o)}
-          className={`inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors ${
+          style={
             soundMode !== "off"
-              ? "border-[var(--vc-accent)] text-[var(--vc-accent)] bg-[var(--vc-accent)]/10"
-              : "os-surface-btn os-text-muted"
+              ? {
+                  backgroundColor: "color-mix(in srgb, var(--vc-accent) 14%, transparent)",
+                  borderColor: "var(--vc-accent)",
+                  color: "var(--vc-accent)",
+                }
+              : undefined
+          }
+          className={`inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors ${
+            soundMode !== "off" ? "" : "os-surface-btn os-text-muted"
           }`}
           title="Background sounds"
         >
@@ -215,7 +244,8 @@ export function HyperfocusOverlay({
               value={soundVolume}
               onChange={(e) => handleVolumeChange(Number(e.target.value))}
               aria-label="Soundscape volume"
-              className="w-full accent-[var(--vc-accent)] cursor-pointer"
+              style={{ accentColor: "var(--vc-accent)" }}
+              className="w-full cursor-pointer"
             />
           </div>
         )}

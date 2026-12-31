@@ -404,23 +404,23 @@ export default function HomePage() {
           {[
             {
               icon: Layers,
-              title: "Rust/WASM Engine",
-              desc: "R-Tree culling, DAG auto-layout, and <0.1 ms cue matching",
+              title: "Fast on Any Laptop",
+              desc: "Smooth pan, zoom, auto-layout, and instant cue matching",
             },
             {
               icon: Mic,
-              title: "Live Meeting Co-Pilot",
-              desc: "Private Pop-Out HUD, Quick Switcher, and Meet/Teams bridge",
+              title: "Live Call Co-Pilot",
+              desc: "Private cues window, Quick Switcher, and Meet/Teams bridge",
             },
             {
               icon: Blocks,
-              title: "Local-First CRDT Sync",
-              desc: "Works offline in IndexedDB with role-enforced server sync",
+              title: "Works Offline",
+              desc: "Saves locally first, then syncs cleanly with your team",
             },
             {
               icon: ShieldCheck,
-              title: "Self-Host Ready",
-              desc: "Zero CDN dependencies, Low-Power Mode, BYOK AI & STT",
+              title: "EU-Hosted & Private",
+              desc: "Low-Power Mode, GDPR controls, and bring-your-own AI",
             },
           ].map(({ icon: Icon, title, desc }) => (
             <div

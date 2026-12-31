@@ -136,7 +136,7 @@ export default function SettingsBillingPage() {
               {currentOrg?.plan ?? "free"} (EUR)
             </p>
             <p className="mt-1 text-xs" style={{ color: "var(--vc-text-muted)" }}>
-              EU VAT OSS / VIES reverse charge invoices are managed in Stripe Payments Europe (Dublin).
+              EU VAT invoices (including business reverse charge) are managed in Stripe Payments Europe (Dublin).
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

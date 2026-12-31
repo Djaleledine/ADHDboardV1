@@ -44,11 +44,12 @@ export function PresentationMode({
       role="region"
       aria-label="Presentation controls"
       onPointerDown={(e) => e.stopPropagation()}
+      style={{ borderColor: "color-mix(in srgb, var(--vc-accent) 40%, transparent)" }}
       className={`${
         stacked
           ? "pointer-events-auto"
           : "fixed bottom-6 left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)]"
-      } flex items-center gap-3 px-4 py-2 rounded-full os-popover border border-[var(--vc-accent)]/40 shadow-2xl os-text-primary`}
+      } flex items-center gap-3 px-4 py-2 rounded-full os-popover border shadow-2xl os-text-primary`}
     >
       <button
         type="button"

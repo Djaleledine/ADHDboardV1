@@ -42,23 +42,27 @@ test.describe("Reactive Arrows, Named Variables & Productive Card Suite", () => 
     const res = await page.goto("/room/e2e-suite-cards", { waitUntil: "domcontentloaded" });
     expect(res?.status()).toBe(200);
 
-    const suiteToggle = page.getByRole("button", { name: "More cards and suite tools" });
-    await expect(suiteToggle).toBeVisible({ timeout: 15000 });
+    const addCardBtn = page.getByRole("button", { name: "Add a card" });
+    await expect(addCardBtn).toBeVisible({ timeout: 15000 });
 
     const suiteCards: Array<{ label: string; nodeType: string }> = [
-      { label: "Gantt Timeline", nodeType: "gantt" },
-      { label: "Live Table", nodeType: "table" },
-      { label: "Live Chart / KPI", nodeType: "chart" },
-      { label: "Parameter Slider", nodeType: "miniapp" },
-      { label: "Mind-Map", nodeType: "mindmap" },
-      { label: "Decision Gate", nodeType: "decision" },
+      { label: "Timeline", nodeType: "gantt" },
+      { label: "Table", nodeType: "table" },
+      { label: "Goal & chart", nodeType: "chart" },
+      { label: "Sliders", nodeType: "miniapp" },
+      { label: "Mind map", nodeType: "mindmap" },
+      { label: "Decision", nodeType: "decision" },
     ];
 
     for (const card of suiteCards) {
-      await suiteToggle.click();
-      const dialog = page.getByRole("dialog", { name: "More cards suite" });
+      await addCardBtn.click();
+      const dialog = page.getByRole("dialog", { name: "Add a card" });
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: new RegExp(card.label, "i") }).click();
+      const showAll = dialog.getByRole("button", { name: /Show all/i });
+      if (await showAll.isVisible()) {
+        await showAll.click();
+      }
+      await dialog.getByRole("button", { name: new RegExp(card.label, "i") }).first().click();
       await expect(page.locator(`[data-node-type="${card.nodeType}"]`).first()).toBeVisible({
         timeout: 10000,
       });

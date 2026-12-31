@@ -14,7 +14,7 @@ export interface BootProgressOverlayProps {
 }
 
 const STAGE_LABELS: Record<BootStage, string> = {
-  wasm: "Loading Rust/WASM spatial engine…",
+  wasm: "Loading workspace…",
   storage: "Opening local-first storage…",
   sync: "Syncing workspace state…",
   ready: "Workspace ready",

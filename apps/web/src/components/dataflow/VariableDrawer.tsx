@@ -61,7 +61,10 @@ export function VariableDrawer({ open, onClose }: VariableDrawerProps) {
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--vc-accent)]/15 text-[var(--vc-accent)]">
+          <span
+            style={{ backgroundColor: "color-mix(in srgb, var(--vc-accent) 15%, transparent)" }}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-[var(--vc-accent)]"
+          >
             <Variable className="w-3.5 h-3.5" />
           </span>
           <div className="min-w-0">

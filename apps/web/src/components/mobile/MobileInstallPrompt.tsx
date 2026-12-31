@@ -131,7 +131,7 @@ export function MobileInstallPrompt({
         <MobileBottomSheet
           open={iosSheetOpen}
           title="Install VeloCanvas"
-          subtitle="Offline Rust/WASM board on your home screen"
+          subtitle="Offline board right on your home screen"
           onClose={handleCloseSheet}
         >
           <IosInstallSteps />
@@ -176,7 +176,7 @@ export function MobileInstallPrompt({
       <MobileBottomSheet
         open={iosSheetOpen}
         title="Add VeloCanvas to Home Screen"
-        subtitle="Zero app-store download • Full offline Rust/WASM engine"
+        subtitle="No app-store download • Works offline on your phone"
         onClose={handleCloseSheet}
       >
         <IosInstallSteps />

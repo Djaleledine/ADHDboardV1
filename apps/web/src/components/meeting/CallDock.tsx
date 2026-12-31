@@ -587,7 +587,7 @@ export function CallDock({
               title="100% local Presenter / Prospect talk-time ratio (zero meeting bot)"
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${
                 showTalkNudge
-                  ? "bg-amber-500/15 border-amber-400/50 text-amber-400"
+                  ? "bg-amber-500/15 border-amber-400/50 text-[var(--vc-warning)]"
                   : "bg-[var(--vc-surface)] border-[var(--vc-border)] os-text-muted"
               }`}
             >
@@ -613,7 +613,7 @@ export function CallDock({
                   aria-label={muted ? "Unmute microphone" : "Mute microphone"}
                   className={`p-1.5 rounded-lg border text-[11px] ${
                     muted
-                      ? "bg-rose-500/20 border-rose-400/50 text-rose-400"
+                      ? "bg-rose-500/20 border-rose-400/50 text-[var(--vc-danger)]"
                       : "os-surface-btn"
                   }`}
                 >
@@ -645,10 +645,10 @@ export function CallDock({
                   ? "bg-rose-500/20 border-rose-400/60 text-rose-400"
                   : "os-surface-btn"
               }`}
-              title="Open Private Pop-Out Cue HUD (hidden from screen share)"
+              title="Open private cues window (hidden from screen share)"
             >
               <ExternalLink className="w-3 h-3" aria-hidden="true" />
-              Private HUD
+              Private cues
             </button>
 
             <button
@@ -675,7 +675,7 @@ export function CallDock({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg os-surface-btn border text-[11px] font-semibold os-text-primary"
             >
               <Play className="w-3 h-3" aria-hidden="true" />
-              Dry-Run
+              Test cue
             </button>
 
             <button
@@ -728,7 +728,7 @@ export function CallDock({
                 <button
                   type="button"
                   onClick={() => setCallProvider("livekit")}
-                  className="px-2.5 py-1 rounded bg-[var(--vc-warning)] text-slate-950 font-semibold shrink-0"
+                  className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold shrink-0"
                 >
                   Switch
                 </button>
@@ -753,9 +753,17 @@ export function CallDock({
                   type="button"
                   aria-pressed={sourceKind === opt.id}
                   onClick={() => setSourceKind(opt.id)}
+                  style={
+                    sourceKind === opt.id
+                      ? {
+                          backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                          borderColor: "color-mix(in srgb, var(--vc-accent) 55%, transparent)",
+                        }
+                      : undefined
+                  }
                   className={`px-2 py-1 rounded-lg border font-medium transition-colors ${
                     sourceKind === opt.id
-                      ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
+                      ? "text-[var(--vc-accent)]"
                       : "os-surface-btn os-text-muted"
                   }`}
                 >
@@ -772,7 +780,7 @@ export function CallDock({
                 }
                 className={`ml-auto px-2.5 py-1 rounded-lg font-semibold ${
                   sourceStatus.state === "listening" || sourceStatus.state === "paired"
-                    ? "bg-rose-500/20 border border-rose-400/50 text-rose-400"
+                    ? "bg-rose-500/20 border border-rose-400/50 text-[var(--vc-danger)]"
                     : "bg-[var(--vc-accent)] hover:opacity-90 text-[var(--vc-accent-contrast)]"
                 }`}
               >
@@ -840,7 +848,7 @@ export function CallDock({
               <div
                 role={sourceStatus.state === "error" ? "alert" : "status"}
                 className={`text-[11px] ${
-                  sourceStatus.state === "error" ? "text-rose-400" : "os-text-muted"
+                  sourceStatus.state === "error" ? "text-[var(--vc-danger)]" : "os-text-muted"
                 }`}
               >
                 {sourceStatus.message}
@@ -851,7 +859,7 @@ export function CallDock({
               <div
                 role="status"
                 data-testid="talk-time-nudge-banner"
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-400"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] text-[var(--vc-warning)]"
               >
                 <span>{talkSnapshot.nudge.message}</span>
                 <span className="shrink-0 text-[10px] font-mono opacity-80">
@@ -877,9 +885,17 @@ export function CallDock({
                     aria-pressed={captionLocale === loc}
                     title={CAPTION_LOCALE_LABELS[loc]}
                     onClick={() => handleSelectCaptionLocale(loc)}
+                    style={
+                      captionLocale === loc
+                        ? {
+                            backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                            borderColor: "color-mix(in srgb, var(--vc-accent) 55%, transparent)",
+                          }
+                        : undefined
+                    }
                     className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase transition-colors ${
                       captionLocale === loc
-                        ? "bg-sky-500/20 border-[var(--vc-accent)]/60 text-[var(--vc-accent)]"
+                        ? "text-[var(--vc-accent)]"
                         : "os-surface-btn os-text-muted"
                     }`}
                   >

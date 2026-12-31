@@ -223,14 +223,14 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
     label: "Software & Architecture",
     shortLabel: "Engineering",
     tagline:
-      "Design distributed systems with Rust DAG auto-layout, RFC review boards, syntax-safe code snippets, and incident war rooms.",
+      "Design distributed systems with automatic layout, RFC review boards, sandboxed code snippets, and incident war rooms.",
     recommendedMode: "corporate",
     primaryTools: ["select", "code", "markdown", "arrow", "kanban", "frame"],
     templateIds: ["eng-arch-dag", "eng-rfc", "eng-war-room", "sprint-hub"],
     starterCuePack: [
       {
         label: "SLA & Latency Targets",
-        targetNodeId: "cue-target-latency",
+        targetNodeId: "node-overview",
         visibility: "private",
         triggerType: "keyword",
         action: "highlight_node",
@@ -244,7 +244,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       },
       {
         label: "Rollback Plan",
-        targetNodeId: "cue-target-rollback",
+        targetNodeId: "node-checklist-starter",
         visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
@@ -263,14 +263,14 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
     label: "Product & Ops",
     shortLabel: "Product/Ops",
     tagline:
-      "Align cross-functional roadmaps, live KPI data-flow counters, and time-boxed operational reviews in one fast canvas.",
+      "Align cross-functional roadmaps, live KPI counters, and time-boxed operational reviews in one fast board.",
     recommendedMode: "corporate",
     primaryTools: ["select", "kanban", "checklist", "markdown", "miniapp", "frame"],
     templateIds: ["connected-live-workflow", "ops-roadmap", "ops-review", "weekly-planner"],
     starterCuePack: [
       {
         label: "KPI & Metrics Checkpoint",
-        targetNodeId: "cue-target-kpi",
+        targetNodeId: "node-calc-starter",
         visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
@@ -284,7 +284,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       },
       {
         label: "Time Check (15m)",
-        targetNodeId: "cue-target-wrap",
+        targetNodeId: "node-roadmap",
         visibility: "private",
         triggerType: "time",
         action: "queue_up_next",
@@ -310,7 +310,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
     starterCuePack: [
       {
         label: "Scope & Deliverables",
-        targetNodeId: "cue-target-scope",
+        targetNodeId: "node-roadmap",
         visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
@@ -324,7 +324,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       },
       {
         label: "Brand Feedback Wrap",
-        targetNodeId: "cue-target-feedback",
+        targetNodeId: "node-tips",
         visibility: "private",
         triggerType: "time",
         action: "queue_up_next",
@@ -343,14 +343,14 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
     label: "Regulated & Self-Hosted",
     shortLabel: "Enterprise",
     tagline:
-      "Deploy VeloCanvas with zero external CDNs, local-only AI/STT support, self-hosted WASM/PDF assets, and role-gated sync.",
+      "Deploy VeloCanvas with EU hosting, optional private-server AI/transcription, self-hosted assets, and role-based access.",
     recommendedMode: "corporate",
     primaryTools: ["select", "pdf", "checklist", "markdown", "kanban", "frame"],
     templateIds: ["reg-airgap", "reg-compliance", "study-map"],
     starterCuePack: [
       {
         label: "Data Residency & Hosting",
-        targetNodeId: "cue-target-residency",
+        targetNodeId: "node-overview",
         visibility: "private",
         triggerType: "keyword",
         action: "switch_card",
@@ -364,7 +364,7 @@ export const COMPANY_PROFILES: CompanyProfile[] = [
       },
       {
         label: "Audit Logs & RBAC",
-        targetNodeId: "cue-target-rbac",
+        targetNodeId: "node-checklist-starter",
         visibility: "private",
         triggerType: "keyword",
         action: "switch_card",

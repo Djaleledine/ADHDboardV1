@@ -123,7 +123,7 @@ export const en = {
   },
   demo: {
     title: "Interactive Platform Tour",
-    subtitle: "Live inside the real Rust/WASM spatial engine — zero videos, zero sign-up required.",
+    subtitle: "Try the live board right in your browser — no videos, no sign-up required.",
     takeControl: "Take Control Now",
     play: "Play",
     pause: "Pause",

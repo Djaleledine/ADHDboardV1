@@ -41,7 +41,8 @@ export async function POST(req: Request): Promise<Response> {
     const origin = (
       process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(req.url).origin
     ).replace(/\/+$/, "");
-    const verifyUrl = `${origin}/api/auth/magic-link/verify?token=${encodeURIComponent(bundle.rawToken)}`;
+    const tosParam = parsed.data.acceptTos === true ? "&tos=1" : "";
+    const verifyUrl = `${origin}/api/auth/magic-link/verify?token=${encodeURIComponent(bundle.rawToken)}${tosParam}`;
 
     await sendMagicLinkEmail({
       to: email,

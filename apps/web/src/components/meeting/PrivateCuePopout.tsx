@@ -61,7 +61,7 @@ export async function openPrivateCueHud(
   if (pipApi && typeof pipApi.requestWindow === "function") {
     try {
       const pipWin = await pipApi.requestWindow({ width, height });
-      pipWin.document.title = "VeloCanvas — Private Cue HUD";
+      pipWin.document.title = "VeloCanvas — Private cues";
       pipWin.document.body.style.margin = "0";
       pipWin.document.body.style.background = "#090d16";
       pipWin.document.body.style.color = "#f8fafc";
@@ -81,7 +81,7 @@ export async function openPrivateCueHud(
     if (!popup || popup.closed) {
       return { mode: "blocked", targetWindow: null };
     }
-    popup.document.title = "VeloCanvas — Private Cue HUD";
+    popup.document.title = "VeloCanvas — Private cues";
     popup.document.body.style.margin = "0";
     popup.document.body.style.background = "#090d16";
     popup.document.body.style.color = "#f8fafc";
@@ -211,7 +211,7 @@ export function PrivateCuePopout({
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-400">
             <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Pop-Out HUD Blocked</span>
+            <span>Private cues window blocked</span>
           </div>
           <button
             type="button"
@@ -225,7 +225,7 @@ export function PrivateCuePopout({
         <p className="text-xs os-text-muted leading-relaxed flex items-start gap-2">
           <EyeOff className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Private cue hidden while screen-sharing — allow pop-ups to open Private HUD.
+            Private cue hidden while screen-sharing — allow pop-ups to open your private cues window.
           </span>
         </p>
         <div className="flex items-center justify-end gap-2">
@@ -248,7 +248,7 @@ export function PrivateCuePopout({
         <div className="flex items-center gap-2">
           <Lock className="w-4 h-4 text-rose-400" aria-hidden="true" />
           <div>
-            <div className="text-xs font-bold os-text-primary">Private Cue HUD</div>
+            <div className="text-xs font-bold os-text-primary">Private cues</div>
             <div className="text-[10px] os-text-muted">
               {popoutMode === "pip" ? "Picture-in-Picture" : "Isolated Popup"} ·{" "}
               {formatCallTime(elapsedSec)}
@@ -338,7 +338,8 @@ export function PrivateCuePopout({
       {bilingualCaption && (
         <section
           data-testid="private-hud-bilingual-caption"
-          className="p-2.5 rounded-xl bg-[var(--vc-surface)] border border-[var(--vc-accent)]/30 space-y-1"
+          style={{ borderColor: "color-mix(in srgb, var(--vc-accent) 30%, transparent)" }}
+          className="p-2.5 rounded-xl bg-[var(--vc-surface)] border space-y-1"
         >
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--vc-accent)]">
             Live Caption

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { CompanySegment, ConnectionStatus, PeerAwarenessState } from "@velocanvas/sync";
 import {
   Activity,
@@ -119,6 +119,7 @@ export interface TopBarProps {
   totalXp?: number;
   onOpenQuests?: () => void;
   headerRef?: React.RefObject<HTMLElement | null>;
+  showDevTools?: boolean;
 }
 
 export function TopBar({
@@ -188,6 +189,7 @@ export function TopBar({
   totalXp = 0,
   onOpenQuests,
   headerRef,
+  showDevTools = false,
 }: TopBarProps) {
   const storeMode = useModeStore((s) => s.mode);
   const storeLowPower = useModeStore((s) => s.lowPower);
@@ -212,6 +214,18 @@ export function TopBar({
   const searchShortcut = useShortcutLabel("CmdOrCtrl+K");
 
   const closeMenus = () => setOpenMenu("none");
+
+  useEffect(() => {
+    if (openMenu === "none") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpenMenu("none");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openMenu]);
 
   const handleModeChange = (next: WorkspaceMode) => {
     if (onSelectMode) {
@@ -301,9 +315,9 @@ export function TopBar({
             title={`Room: ${roomId} (${status})`}
             className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
               status === "connected"
-                ? "bg-emerald-500/15 text-emerald-400"
+                ? "bg-emerald-500/15 text-[var(--vc-success)]"
                 : status === "connecting"
-                  ? "bg-amber-500/15 text-amber-400"
+                  ? "bg-amber-500/15 text-[var(--vc-warning)]"
                   : "bg-slate-500/15 os-text-muted"
             }`}
           >
@@ -315,7 +329,7 @@ export function TopBar({
 
           {readOnly && (
             <span
-              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-[var(--vc-warning)] border border-amber-500/30"
               title="You have read-only viewer access to this board"
             >
               <Lock className="w-2.5 h-2.5" />
@@ -334,7 +348,7 @@ export function TopBar({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold transition-all ${
               taskModeOpen
                 ? "bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25"
-                : "os-surface-btn hover:bg-[var(--vc-surface-hover)] text-emerald-500 dark:text-emerald-300"
+                : "os-surface-btn hover:bg-[var(--vc-surface-hover)] text-[var(--vc-success)]"
             }`}
           >
             <CheckSquare className="w-3.5 h-3.5" />
@@ -342,7 +356,7 @@ export function TopBar({
             {openTaskCount > 0 && (
               <span
                 className={`text-[10px] font-mono px-1.5 rounded-full ${
-                  taskModeOpen ? "bg-slate-950/20 text-slate-950" : "bg-emerald-500/20 text-emerald-500 dark:text-emerald-400"
+                  taskModeOpen ? "bg-slate-950/20 text-slate-950" : "bg-emerald-500/20 text-[var(--vc-success)]"
                 }`}
               >
                 {openTaskCount}
@@ -391,10 +405,15 @@ export function TopBar({
               </span>
               {variableCount > 0 && (
                 <span
+                  style={
+                    variableDrawerOpen
+                      ? undefined
+                      : { backgroundColor: "color-mix(in srgb, var(--vc-accent) 18%, transparent)" }
+                  }
                   className={`text-[10px] font-mono px-1.5 rounded-full leading-tight ${
                     variableDrawerOpen
                       ? "bg-slate-950/20 text-[var(--vc-accent-contrast)]"
-                      : "bg-[var(--vc-accent)]/20 text-[var(--vc-accent)]"
+                      : "text-[var(--vc-accent)]"
                   }`}
                 >
                   {variableCount}
@@ -633,15 +652,17 @@ export function TopBar({
                     <button
                       type="button"
                       onClick={onToggleTheme}
-                      aria-pressed={theme === "light"}
+                      aria-pressed={theme !== "dark"}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary transition-colors"
                     >
                       {theme === "dark" || theme === "amoled" ? (
-                        <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <Sun className="w-3.5 h-3.5 text-[var(--vc-warning)] shrink-0" />
                       ) : (
-                        <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                        <Moon className="w-3.5 h-3.5 text-[var(--vc-accent)] shrink-0" />
                       )}
-                      <span className="truncate">{theme === "light" ? "Dark Mode" : "Light Mode"}</span>
+                      <span className="truncate">
+                        Theme: {theme === "amoled" ? "AMOLED" : theme === "light" ? "Light" : "Dark"}
+                      </span>
                     </button>
                   )}
 
@@ -653,7 +674,7 @@ export function TopBar({
                       className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary transition-colors"
                     >
                       {isSoundEnabled ? (
-                        <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <Volume2 className="w-3.5 h-3.5 text-[var(--vc-success)] shrink-0" />
                       ) : (
                         <VolumeX className="w-3.5 h-3.5 os-text-muted shrink-0" />
                       )}
@@ -669,7 +690,7 @@ export function TopBar({
                       onClick={onToggleAutoShapeInk}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary disabled:opacity-40 transition-colors"
                     >
-                      <Wand2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <Wand2 className="w-3.5 h-3.5 text-[var(--vc-accent)] shrink-0" />
                       <span className="truncate">Auto-Shape: {autoShapeInk ? "ON" : "OFF"}</span>
                     </button>
                   )}
@@ -682,7 +703,7 @@ export function TopBar({
                       onClick={onToggleStylusOnlyInk}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-xl os-surface-btn text-xs font-medium os-text-primary disabled:opacity-40 transition-colors"
                     >
-                      <PenTool className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <PenTool className="w-3.5 h-3.5 text-[var(--vc-warning)] shrink-0" />
                       <span className="truncate">Palm Reject: {stylusOnlyInk ? "ON" : "OFF"}</span>
                     </button>
                   )}
@@ -800,11 +821,11 @@ export function TopBar({
                       className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs os-text-primary hover:bg-[var(--vc-surface-hover)]"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
+                        <MessageSquare className="w-3.5 h-3.5 text-[var(--vc-accent)]" />
                         Comments &amp; @mentions
                       </span>
                       {openCommentCount > 0 && (
-                        <span className="text-[10px] font-mono px-1.5 rounded bg-sky-500/20 text-sky-400">
+                        <span className="text-[10px] font-mono px-1.5 rounded bg-sky-500/20 text-[var(--vc-accent)]">
                           {openCommentCount}
                         </span>
                       )}
@@ -816,6 +837,7 @@ export function TopBar({
                   roomId={roomId}
                   readOnly={readOnly}
                   isCorporate={isCorporate}
+                  showDevTools={showDevTools}
                   onClose={closeMenus}
                   onExportMarkdown={onExportMarkdown}
                   onExportSvg={onExportSvg}

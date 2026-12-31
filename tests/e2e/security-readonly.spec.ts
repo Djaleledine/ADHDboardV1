@@ -53,9 +53,15 @@ test.describe("Security headers, read-only enforcement & CodeCellNode sandbox", 
     const roomId = `e2e-code-sandbox-${Date.now()}`;
     await page.goto(`/room/${roomId}`);
 
-    const codeTool = page.locator('[data-tool="code"]');
+    await page.getByRole("button", { name: "Add a card" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add a card" });
+    await expect(dialog).toBeVisible();
+    const showAll = dialog.getByRole("button", { name: /Show all/i });
+    if (await showAll.isVisible()) {
+      await showAll.click();
+    }
+    const codeTool = dialog.locator('[data-tool="code"]');
     await codeTool.click();
-    await page.mouse.click(480, 320);
 
     const codeNode = page.locator('[data-node-type="code"]').first();
     await expect(codeNode).toBeVisible({ timeout: 10_000 });

@@ -181,7 +181,7 @@ export function MiniAppNode({
         {node.appKind === "workflow" && (
           <div className="flex flex-col items-center justify-center h-full text-center gap-3 p-3">
             <p className="text-xs text-[var(--vc-text-muted)] leading-relaxed">
-              The simulated workflow runner has been retired. Use real Rust/WASM Data-Flow edges,
+              The simulated workflow runner has been retired. Use live connected arrows,
               Checklists, or Kanban cards instead, or switch this card to a live utility:
             </p>
             {!readOnly && (

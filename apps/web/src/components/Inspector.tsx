@@ -403,7 +403,7 @@ export function Inspector({
               className="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[11px] font-semibold text-[var(--vc-accent)]"
             >
               <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-              WASM DAG
+              Tidy up
             </button>
             <button
               type="button"

@@ -83,7 +83,7 @@ export function FrameNode({
             e.stopPropagation();
             onResizeStart(node.id, e);
           }}
-          className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-sky-400 border-2 border-slate-950 cursor-nwse-resize"
+          className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-sm bg-[var(--vc-accent)] border-2 border-[var(--vc-bg)] cursor-nwse-resize"
           title="Resize frame"
         />
       )}

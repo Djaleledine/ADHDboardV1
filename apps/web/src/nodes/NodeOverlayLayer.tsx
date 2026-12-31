@@ -41,7 +41,7 @@ export interface NodeOverlayLayerProps {
   onResizeStart: (id: string, e: React.PointerEvent) => void;
   onConnectStart: (id: string, side: AnchorSide, e: React.PointerEvent) => void;
   onConnectEnd: (id: string, side: AnchorSide) => void;
-  onPatch: (id: string, patch: Partial<CanvasNode>) => void;
+  onPatch: (id: string, patch: Partial<CanvasNode>, origin?: string) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
   onNodeContextMenu: (node: CanvasNode, e: React.MouseEvent) => void;

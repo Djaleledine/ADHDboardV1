@@ -201,10 +201,10 @@ export function DryRunSimulatorModal({
             <Play className="w-4 h-4 text-sky-400" aria-hidden="true" />
             <div>
               <h2 id="dry-run-title" className="text-sm font-bold text-white">
-                Dry-Run Cue Simulator
+                Test your cues
               </h2>
               <p className="text-[11px] text-slate-400">
-                Test Rust/WASM cue matching across {allRules.length} active rule
+                Try cue matching across {allRules.length} active rule
                 {allRules.length === 1 ? "" : "s"} before joining the call
               </p>
             </div>

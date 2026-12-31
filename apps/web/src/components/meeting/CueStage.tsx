@@ -248,7 +248,7 @@ export function CueStage({
 
   return (
     <aside
-      aria-label="Meeting Co-Pilot Cue Stage"
+      aria-label="Live call cues"
       data-testid="cue-stage"
       data-wheel-trap="true"
       data-animations={disableAnim ? "off" : "on"}
@@ -261,7 +261,7 @@ export function CueStage({
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {activeRule
           ? activeRule.visibility === "private"
-            ? `Active private cue: ${activeRule.label}. Open Private Pop-Out HUD to view notes.`
+            ? `Active private cue: ${activeRule.label}. Open private cues window to view notes.`
             : `Active cue: ${activeRule.label}.`
           : "No active cue card."}
         {nextUp ? ` Up next: ${nextUp.label}.` : ""}
@@ -270,7 +270,7 @@ export function CueStage({
       {/* Anti-interruption "Up Next" queue chip */}
       {nextUp && (
         <div
-          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-400 shadow-lg"
+          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-[var(--vc-warning)] shadow-lg"
           role="status"
           data-testid="cue-up-next-chip"
         >
@@ -279,14 +279,14 @@ export function CueStage({
             onClick={acceptUpNext}
             className="flex items-center gap-2 text-xs font-semibold truncate text-left hover:opacity-85"
           >
-            <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            <Zap className="w-3.5 h-3.5 text-[var(--vc-warning)] shrink-0" aria-hidden="true" />
             <span className="truncate">Up Next: {nextUp.label}</span>
           </button>
           <button
             type="button"
             onClick={() => dismissUpNext(nextUp.ruleId)}
             aria-label={`Dismiss ${nextUp.label}`}
-            className="p-0.5 rounded hover:bg-amber-400/20 text-amber-400 shrink-0"
+            className="p-0.5 rounded hover:bg-amber-400/20 text-[var(--vc-warning)] shrink-0"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -299,14 +299,14 @@ export function CueStage({
         <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[var(--vc-border)]">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--vc-accent)] shrink-0">
-              Cue Stage
+              Live cues
             </span>
             {triggerBadge && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--vc-surface-elevated)] border border-[var(--vc-border)] text-[10px] font-medium os-text-primary truncate">
                 {triggerBadge.icon === "time" ? (
                   <Clock className="w-2.5 h-2.5 text-[var(--vc-accent)] shrink-0" aria-hidden="true" />
                 ) : (
-                  <Zap className="w-2.5 h-2.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <Zap className="w-2.5 h-2.5 text-[var(--vc-warning)] shrink-0" aria-hidden="true" />
                 )}
                 <span className="truncate">{triggerBadge.text}</span>
               </span>
@@ -423,8 +423,8 @@ export function CueStage({
                     <EyeOff className="w-4 h-4 shrink-0 text-rose-400" aria-hidden="true" />
                     <span className="truncate">
                       {popoutOpen
-                        ? "Viewing in Private Pop-Out HUD"
-                        : "Hidden on shared screen — use Private HUD"}
+                        ? "Open in private cues window"
+                        : "Hidden on shared screen — open private cues"}
                     </span>
                   </div>
                   {onOpenPopout && !popoutOpen && (
@@ -495,8 +495,8 @@ export function CueStage({
                     aria-pressed={isActive}
                     className={`w-6 h-6 rounded-md text-[11px] font-bold transition-colors shrink-0 ${
                       isActive
-                        ? "bg-sky-500 text-slate-950"
-                        : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+                        ? "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
+                        : "bg-[var(--vc-surface)] text-[var(--vc-text-muted)] hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
                     }`}
                   >
                     {idx + 1}
@@ -509,7 +509,7 @@ export function CueStage({
               type="button"
               onClick={() => stepCue(1)}
               aria-label="Next cue"
-              className="p-1 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="p-1 rounded-lg text-[var(--vc-text-muted)] hover:bg-[var(--vc-surface-hover)] hover:text-[var(--vc-text)]"
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>

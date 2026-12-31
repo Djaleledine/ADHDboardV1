@@ -1924,7 +1924,7 @@ export function CanvasViewport({
         .catch(() => []);
       if (positions.length > 0) {
         animateUpdates(targets, positions);
-        showToast(`Organized ${targets.length} cards (Rust/WASM DAG)`, "accent");
+        showToast(`Organized ${targets.length} cards`, "accent");
         return;
       }
     }
@@ -2537,7 +2537,7 @@ export function CanvasViewport({
       {
         id: "mode-meeting",
         label: "Switch to Meeting Co-Pilot Mode",
-        hint: "Live Call Dock, Cue Stage & Private Pop-Out HUD",
+        hint: "Live call bar, cues & private cues window",
         run: () => setMode("meeting"),
       },
       {
@@ -3108,13 +3108,13 @@ export function CanvasViewport({
                       }
                       className={`pointer-events-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold shadow-md backdrop-blur-md transition-transform hover:scale-105 ${
                         hasError
-                          ? "border-rose-500/70 bg-rose-950/90 text-rose-200"
+                          ? "border-rose-500/70 bg-rose-50 dark:bg-rose-950/90 text-rose-800 dark:text-rose-200"
                           : selectedEdgeId === edge.id
                             ? "border-[var(--vc-accent)] bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
                             : "border-[var(--vc-border-strong)] bg-[var(--vc-surface-popover)] text-[var(--vc-text)]"
                       }`}
                     >
-                      {hasError && <AlertTriangle className="w-2.5 h-2.5 text-amber-300 shrink-0" aria-hidden="true" />}
+                      {hasError && <AlertTriangle className="w-2.5 h-2.5 text-amber-600 dark:text-amber-300 shrink-0" aria-hidden="true" />}
                       <span>{pillText}</span>
                     </button>
                   </div>
@@ -3128,7 +3128,7 @@ export function CanvasViewport({
       {wasmError && (
         <div
           role="alert"
-          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-400 shadow-xl"
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-2 rounded-xl bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-[var(--vc-danger)] shadow-xl"
         >
           {wasmError}
         </div>
@@ -3139,7 +3139,7 @@ export function CanvasViewport({
           role="status"
           className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] flex items-center gap-3 px-4 py-1.5 rounded-full os-popover border border-emerald-500/40 text-xs os-text-primary shadow-lg"
         >
-          <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <Gauge className="w-3.5 h-3.5 text-[var(--vc-success)] shrink-0" />
           <span>Low-Power Mode enabled for smooth performance on this device.</span>
           <button
             type="button"
@@ -3160,7 +3160,10 @@ export function CanvasViewport({
       )}
 
       {activeTool === "arrow" && (
-        <div className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-1.5 rounded-full os-popover border border-[var(--vc-accent)]/50 text-xs font-medium text-[var(--vc-accent)] pointer-events-none">
+        <div
+          style={{ borderColor: "color-mix(in srgb, var(--vc-accent) 50%, transparent)" }}
+          className="fixed top-[calc(var(--vc-topbar-h,64px)+0.75rem)] left-1/2 -translate-x-1/2 z-[var(--vc-z-hud-dock)] px-4 py-1.5 rounded-full os-popover border text-xs font-medium text-[var(--vc-accent)] pointer-events-none"
+        >
           {arrowSourceNodeId
             ? "Click a target card to complete the arrow (Esc to cancel)"
             : "Arrow Tool: Click a source card, then click a target card"}
@@ -3229,7 +3232,7 @@ export function CanvasViewport({
             onSpawnStressTest={() => {
               if (readOnly) return;
               spawnTenThousandStressNodes();
-              showToast("Spawned 10,000 nodes into Rust R-Tree", "accent");
+              showToast("Added 10,000 test cards", "accent");
             }}
             onOpenInsights={() => void handleOpenInsights()}
             onResolveOverlaps={() => void handleResolveOverlaps()}
@@ -3260,12 +3263,15 @@ export function CanvasViewport({
             onToggleStylusOnlyInk={() => setStylusOnlyInk((v) => !v)}
             onCopyViewOnlyLink={() => setShareOpen(true)}
             theme={theme}
-            onToggleTheme={() => setTheme(theme === "light" ? "dark" : "light")}
+            onToggleTheme={() =>
+              setTheme(theme === "dark" ? "light" : theme === "light" ? "amoled" : "dark")
+            }
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled(!soundEnabled)}
             level={gamification?.level ?? 1}
             totalXp={gamification?.total_xp ?? 0}
             onOpenQuests={() => setQuestsOpen(true)}
+            showDevTools={devUi}
           />
 
           <Toolbar
@@ -3391,7 +3397,18 @@ export function CanvasViewport({
           >
             <button
               type="button"
-              onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.2, c.zoom / 1.2) }))}
+              onClick={() =>
+                setCamera((c) => {
+                  const nextZoom = Math.max(0.2, c.zoom / 1.2);
+                  const cx = c.x + viewportSize.width / (2 * c.zoom);
+                  const cy = c.y + viewportSize.height / (2 * c.zoom);
+                  return {
+                    x: cx - viewportSize.width / (2 * nextZoom),
+                    y: cy - viewportSize.height / (2 * nextZoom),
+                    zoom: nextZoom,
+                  };
+                })
+              }
               aria-label="Zoom out"
               className="w-9 h-9 rounded-xl os-surface-btn text-[15px] font-semibold flex items-center justify-center"
             >
@@ -3406,7 +3423,18 @@ export function CanvasViewport({
             </button>
             <button
               type="button"
-              onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(3, c.zoom * 1.2) }))}
+              onClick={() =>
+                setCamera((c) => {
+                  const nextZoom = Math.min(3, c.zoom * 1.2);
+                  const cx = c.x + viewportSize.width / (2 * c.zoom);
+                  const cy = c.y + viewportSize.height / (2 * c.zoom);
+                  return {
+                    x: cx - viewportSize.width / (2 * nextZoom),
+                    y: cy - viewportSize.height / (2 * nextZoom),
+                    zoom: nextZoom,
+                  };
+                })
+              }
               aria-label="Zoom in"
               className="w-9 h-9 rounded-xl os-surface-btn text-[15px] font-semibold flex items-center justify-center"
             >
@@ -3533,7 +3561,12 @@ export function CanvasViewport({
         onDelete={handleDeleteInspectedTask}
       />
 
-      <Toast toast={toast} onPauseTimer={handleToastPause} onDismiss={dismissToast} />
+      <Toast
+        toast={toast}
+        onPauseTimer={handleToastPause}
+        onDismiss={dismissToast}
+        bottomOffsetClass={mode === "focus" ? "bottom-24" : "bottom-5"}
+      />
 
       <BoardInsightsModal
         open={insightsOpen}
