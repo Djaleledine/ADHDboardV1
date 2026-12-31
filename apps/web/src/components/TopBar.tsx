@@ -8,9 +8,7 @@ import {
   Check,
   CheckSquare,
   ExternalLink,
-  GitCommitHorizontal,
   History,
-  Layers,
   LayoutTemplate,
   Lock,
   Maximize2,
@@ -26,7 +24,6 @@ import {
   Sparkles,
   Sun,
   Undo2,
-  Video,
   Volume2,
   VolumeX,
   Wand2,
@@ -172,15 +169,12 @@ export function TopBar({
   onSwitchToMobile,
   followingPeerId,
   onToggleFollowPeer,
-  hyperfocusActive,
-  onToggleHyperfocus,
   openCommentCount = 0,
   onToggleComments,
   variableCount = 0,
   variableDrawerOpen = false,
   onToggleVariablesDrawer,
   onOpenTimeTravel,
-  onPropagateDataFlow,
   autoShapeInk,
   onToggleAutoShapeInk,
   stylusOnlyInk,
@@ -550,7 +544,7 @@ export function TopBar({
             title="Share"
             className={`inline-flex items-center gap-1.5 px-3.5 min-h-[36px] rounded-xl text-[13px] font-semibold transition-opacity hover:opacity-90 ${
               copied
-                ? "bg-[var(--vc-success)] text-white"
+                ? "bg-emerald-700 text-white"
                 : "bg-[var(--vc-accent)] text-[var(--vc-accent-contrast)]"
             }`}
           >
@@ -757,8 +751,10 @@ export function TopBar({
                     disabled={readOnly}
                     onClick={() => {
                       closeMenus();
-                      onAutoOrganizeBoard();
-                      onResolveOverlaps?.();
+                      void (async () => {
+                        await Promise.resolve(onAutoOrganizeBoard());
+                        await Promise.resolve(onResolveOverlaps?.());
+                      })();
                     }}
                     className="w-full flex items-center gap-2 px-2.5 py-2 min-h-[36px] rounded-lg text-[13px] os-text-primary hover:bg-[var(--vc-surface-hover)] disabled:opacity-40"
                   >

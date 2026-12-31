@@ -150,7 +150,12 @@ export function AuthCard({
       const res = await fetch("/api/auth/magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, redirectTo: safeRedirect, locale }),
+        body: JSON.stringify({
+          email,
+          redirectTo: safeRedirect,
+          locale,
+          ...(mode === "signup" ? { acceptTos: true } : {}),
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { message?: string };
       if (res.status === 503) {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import type { AnchorSide, CanvasNode } from "@velocanvas/sync";
 import {
   AlertTriangle,
@@ -74,29 +74,6 @@ export function NodeFrame({
     node.type !== "code";
   const cardRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!allowAutoGrow || collapsed || readOnly) return;
-    const el = cardRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    let rafId = 0;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const measured = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight);
-      if (!Number.isFinite(measured) || measured <= 40) return;
-      if (Math.abs(measured - node.height) <= 2) return;
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        onPatch(node.id, { height: measured });
-      });
-    });
-    observer.observe(el);
-    return () => {
-      cancelAnimationFrame(rafId);
-      observer.disconnect();
-    };
-  }, [allowAutoGrow, collapsed, readOnly, node.id, node.height, onPatch]);
-
   const handleSendCard = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (onSendCard) {
@@ -159,6 +136,7 @@ export function NodeFrame({
             : { height: node.height }),
         zIndex: node.zIndex,
         backgroundColor: isSticky ? "var(--vc-input-card)" : "var(--vc-surface)",
+        color: isSticky ? "var(--vc-input-card-text)" : "var(--vc-text)",
       }}
       className={`group flex flex-col rounded-xl border shadow-xl transition-shadow select-none ${
         selected
@@ -180,7 +158,7 @@ export function NodeFrame({
           collapsed ? "rounded-xl" : "rounded-t-xl border-b"
         } ${canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
           isSticky
-            ? "border-black/10 text-slate-900"
+            ? "border-black/10 text-[var(--vc-input-card-text)]"
             : "border-[var(--vc-border)] bg-[var(--vc-surface-elevated)] text-[var(--vc-text)]"
         }`}
       >
@@ -196,7 +174,7 @@ export function NodeFrame({
               if (!readOnly) onPatch(node.id, { title: e.target.value });
             }}
             className={`bg-transparent text-xs font-semibold truncate outline-none w-full disabled:cursor-default ${
-              isSticky ? "text-slate-900" : "text-[var(--vc-text)]"
+              isSticky ? "text-[var(--vc-input-card-text)]" : "text-[var(--vc-text)]"
             }`}
             aria-label={`Card title: ${node.title || node.type}`}
           />

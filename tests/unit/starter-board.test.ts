@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { VeloCanvasDoc } from "@velocanvas/sync";
 import { createStarterBoard } from "../../apps/web/src/hooks/useWorkspace";
-import { evaluateExpression } from "../../apps/web/src/dataflow/adapters";
+import { evaluateFormulaLocal } from "../../apps/web/src/dataflow/adapters";
 
 describe("createStarterBoard", () => {
   it("seeds every referenced variable and contains zero formula errors or engine jargon", () => {
@@ -10,7 +10,7 @@ describe("createStarterBoard", () => {
     const snap = doc.getSnapshot();
 
     const varsMap: Record<string, number> = {};
-    for (const v of snap.variables ?? []) {
+    for (const v of Object.values(snap.variables ?? {})) {
       varsMap[v.name] = v.value;
     }
 
@@ -18,8 +18,9 @@ describe("createStarterBoard", () => {
     expect(calc).toBeTruthy();
     if (calc && calc.type === "miniapp") {
       const expr = String(calc.state?.expr ?? "");
-      const res = evaluateExpression(expr, varsMap);
-      expect(res.error).toBeUndefined();
+      const res = evaluateFormulaLocal(expr, varsMap);
+      expect(res.ok).toBe(true);
+      expect(res.errorCode).toBeUndefined();
       expect(res.value).toBe(5100);
     }
 

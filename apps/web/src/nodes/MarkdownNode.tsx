@@ -75,17 +75,17 @@ export function renderSanitizedMarkdown(markdown: string, readOnly: boolean = fa
     const escapedLines = (markdown || "").split(/\r?\n/).map((line) => {
       const taskMatch = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
       if (taskMatch) {
-        const checked = taskMatch[1].toLowerCase() === "x";
+        const checked = (taskMatch[1] ?? "").toLowerCase() === "x";
         const idx = ssrCheckboxIdx++;
-        const text = escapeHtml(taskMatch[2]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        const text = escapeHtml(taskMatch[2] ?? "").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
         return `<div class="flex items-start gap-1.5 my-0.5"><input type="checkbox" data-md-checkbox-idx="${idx}"${checked ? " checked" : ""} disabled class="vc-md-checkbox" aria-label="Toggle markdown task ${idx + 1}" /><span>${text}</span></div>`;
       }
       const h3Match = line.match(/^###\s+(.*)$/);
-      if (h3Match) return `<h3>${escapeHtml(h3Match[1])}</h3>`;
+      if (h3Match) return `<h3>${escapeHtml(h3Match[1] ?? "")}</h3>`;
       const h2Match = line.match(/^##\s+(.*)$/);
-      if (h2Match) return `<h2>${escapeHtml(h2Match[1])}</h2>`;
+      if (h2Match) return `<h2>${escapeHtml(h2Match[1] ?? "")}</h2>`;
       const h1Match = line.match(/^#\s+(.*)$/);
-      if (h1Match) return `<h1>${escapeHtml(h1Match[1])}</h1>`;
+      if (h1Match) return `<h1>${escapeHtml(h1Match[1] ?? "")}</h1>`;
       return escapeHtml(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
     });
     return escapedLines.join("<br />");

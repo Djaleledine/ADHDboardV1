@@ -360,13 +360,18 @@ export function CanvasViewport({
   );
   const handleToastPause = useCallback((paused: boolean) => {
     toastPausedRef.current = paused;
-    if (paused && toastTimerRef.current) {
+    if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
-    } else if (!paused && toast) {
+    }
+    if (!paused && toast) {
       toastTimerRef.current = window.setTimeout(() => setToast(null), toast.actionLabel ? 3000 : 1800);
     }
   }, [toast]);
+  const [devUi, setDevUi] = useState(false);
+  useEffect(() => {
+    setDevUi(new URLSearchParams(window.location.search).get("devui") === "1");
+  }, []);
 
   const [authExpired, setAuthExpired] = useState(false);
 
@@ -3411,14 +3416,13 @@ export function CanvasViewport({
             >
               +
             </button>
-            {typeof window !== "undefined" &&
-              new URLSearchParams(window.location.search).get("devui") === "1" && (
-                <span className="ml-1 px-2 text-[11px] font-mono os-text-muted inline-flex items-center gap-1">
-                  <Cpu className="w-3 h-3 text-[var(--vc-accent)]" />
-                  Rust/WASM · {visibleNodeIds.length}/{snapshot.nodes.length} ·{" "}
-                  {Math.round(camera.zoom * 100)}% · {frameTimeMs.toFixed(1)}ms
-                </span>
-              )}
+            {devUi && (
+              <span className="ml-1 px-2 text-[11px] font-mono os-text-muted inline-flex items-center gap-1">
+                <Cpu className="w-3 h-3 text-[var(--vc-accent)]" />
+                Rust/WASM · {visibleNodeIds.length}/{snapshot.nodes.length} ·{" "}
+                {Math.round(camera.zoom * 100)}% · {frameTimeMs.toFixed(1)}ms
+              </span>
+            )}
           </div>
 
           {!cueStageVisible && (

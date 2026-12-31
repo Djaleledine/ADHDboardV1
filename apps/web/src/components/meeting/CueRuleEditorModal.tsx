@@ -230,7 +230,20 @@ export function CueRuleEditorModal({
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open]);
+    const handleCancel = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.target === dialog) onClose();
+    };
+    dialog.addEventListener("cancel", handleCancel);
+    dialog.addEventListener("mousedown", handleMouseDown);
+    return () => {
+      dialog.removeEventListener("cancel", handleCancel);
+      dialog.removeEventListener("mousedown", handleMouseDown);
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -238,13 +251,6 @@ export function CueRuleEditorModal({
     <dialog
       ref={dialogRef}
       aria-labelledby="cue-editor-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
       className="m-auto p-0 bg-transparent border-0 max-w-4xl w-[calc(100%-2rem)] backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
     >
       <div

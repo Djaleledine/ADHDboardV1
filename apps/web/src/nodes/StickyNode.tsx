@@ -81,19 +81,19 @@ export function StickyNode({ node, onPatch, readOnly = false }: StickyNodeProps)
           if (!readOnly) onPatch(node.id, { text: e.target.value });
         }}
         placeholder="Write a quick note..."
-        className={`flex-1 w-full resize-none bg-transparent p-3.5 leading-relaxed text-slate-900 placeholder:text-slate-800/45 outline-none font-medium disabled:cursor-default overflow-y-auto overscroll-contain ${FONT_CLASS[size]}`}
+        className={`flex-1 w-full resize-none bg-transparent p-3.5 leading-relaxed text-[var(--vc-input-card-text)] placeholder:text-[var(--vc-input-card-text)] placeholder:opacity-55 outline-none font-medium disabled:cursor-default overflow-y-auto overscroll-contain ${FONT_CLASS[size]}`}
       />
       {hasTemplateVars && !focused && resolvedText !== node.text && (
         <div
           aria-label="Resolved live variables"
-          className="px-3 py-1.5 border-t border-black/10 bg-black/5 text-[11px] text-slate-900 leading-snug truncate"
+          className="px-3 py-1.5 border-t border-black/10 bg-black/5 text-[11px] text-[var(--vc-input-card-text)] leading-snug truncate"
           title={resolvedText}
         >
           <span className="font-semibold opacity-65 mr-1">Live:</span>
           {resolvedText}
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 px-3 py-1 border-t border-black/10 text-[10px] text-slate-900/65">
+      <div className="flex items-center justify-between gap-2 px-3 py-1 border-t border-black/10 text-[10px] text-[var(--vc-input-card-text)]/80">
         <div className="flex items-center gap-2 min-w-0">
           <span>{words} words</span>
           {!readOnly && selectedText && (
@@ -103,7 +103,7 @@ export function StickyNode({ node, onPatch, readOnly = false }: StickyNodeProps)
               onClick={handleSendSelection}
               aria-label="Send selected text via arrow"
               title={`Send "${selectedText}" via arrow`}
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/15 hover:bg-slate-900/25 text-slate-950 font-semibold transition-colors"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/15 hover:bg-black/25 text-[var(--vc-input-card-text)] font-semibold transition-colors"
             >
               <ArrowUpRight className="w-2.5 h-2.5" />
               Send
@@ -122,7 +122,7 @@ export function StickyNode({ node, onPatch, readOnly = false }: StickyNodeProps)
                 if (!readOnly) onPatch(node.id, { fontSize: sz });
               }}
               className={`px-1.5 py-0.2 rounded font-bold uppercase disabled:opacity-50 ${
-                size === sz ? "bg-black/15 text-slate-950" : "hover:bg-black/10"
+                size === sz ? "bg-black/20 text-[var(--vc-input-card-text)]" : "hover:bg-black/10"
               }`}
             >
               {sz}

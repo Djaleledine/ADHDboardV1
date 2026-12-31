@@ -193,7 +193,7 @@ export function createStarterBoard(doc: VeloCanvasDoc): void {
       value: 50,
       unit: "",
       sourceNodeId: miniAppId,
-      label: "Licences",
+      sourceSelector: { kind: "number", label: "Licences" },
       updatedAt: now,
     },
     "seed"
@@ -204,7 +204,7 @@ export function createStarterBoard(doc: VeloCanvasDoc): void {
       value: 120,
       unit: "€",
       sourceNodeId: miniAppId,
-      label: "Price per licence",
+      sourceSelector: { kind: "number", label: "Price per licence" },
       updatedAt: now,
     },
     "seed"
@@ -215,7 +215,7 @@ export function createStarterBoard(doc: VeloCanvasDoc): void {
       value: 0.15,
       unit: "%",
       sourceNodeId: miniAppId,
-      label: "Discount",
+      sourceSelector: { kind: "number", label: "Discount" },
       updatedAt: now,
     },
     "seed"
@@ -226,7 +226,7 @@ export function createStarterBoard(doc: VeloCanvasDoc): void {
       value: 5100,
       unit: "€",
       sourceNodeId: miniAppId,
-      label: "Quote, per month",
+      sourceSelector: { kind: "number", label: "Quote, per month" },
       updatedAt: now,
     },
     "seed"

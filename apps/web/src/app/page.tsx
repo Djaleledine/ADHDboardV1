@@ -11,15 +11,12 @@ import {
   Building2,
   Clock,
   Code2,
-  Cpu,
   ExternalLink,
   Layers,
   Mic,
   Palette,
   Play,
   ShieldCheck,
-  Shuffle,
-  Smartphone,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -59,7 +56,6 @@ export default function HomePage() {
   const setCompanySegment = useModeStore((s) => s.setCompanySegment);
 
   const [activeSegment, setActiveSegment] = useState<CompanySegment>(storedSegment ?? "sales");
-  const [roomName, setRoomName] = useState("team-workspace");
   const [recentRooms, setRecentRooms] = useState<RecentRoom[]>([]);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -115,15 +111,6 @@ export default function HomePage() {
         selectSegment(target.id, nextIdx);
       }
     }
-  };
-
-  const openRoom = (e: React.FormEvent) => {
-    e.preventDefault();
-    const slug =
-      roomName.trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-") || "team-workspace";
-    router.push(
-      `/room/${encodeURIComponent(slug)}?segment=${encodeURIComponent(activeSegment)}`
-    );
   };
 
   const openInstantSandbox = () => {

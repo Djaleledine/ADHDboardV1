@@ -122,7 +122,7 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
         {/* Connector Arrow 1 */}
         <div className={`flex items-center justify-center ${compact ? "py-0.5" : "md:px-1"}`}>
           <ArrowDown
-            className={`w-5 h-5 md:hidden transition-transform duration-300 ${pulse ? "scale-125" : ""}`}
+            className={`${compact ? "w-5 h-5" : "w-5 h-5 md:hidden"} transition-transform duration-300 ${pulse ? "scale-125" : ""}`}
             style={{ color: "var(--vc-accent)" }}
             aria-hidden="true"
           />
@@ -174,7 +174,7 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
         {/* Connector Arrow 2 */}
         <div className={`flex items-center justify-center ${compact ? "py-0.5" : "md:px-1"}`}>
           <ArrowDown
-            className={`w-5 h-5 md:hidden transition-transform duration-300 ${pulse ? "scale-125" : ""}`}
+            className={`${compact ? "w-5 h-5" : "w-5 h-5 md:hidden"} transition-transform duration-300 ${pulse ? "scale-125" : ""}`}
             style={{ color: "var(--vc-accent)" }}
             aria-hidden="true"
           />
@@ -252,8 +252,8 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
                         style={
                           t.done
                             ? {
-                                backgroundColor: "var(--vc-success)",
-                                borderColor: "var(--vc-success)",
+                                backgroundColor: "#047857",
+                                borderColor: "#047857",
                                 color: "#ffffff",
                               }
                             : { borderColor: "var(--vc-border-strong)" }
