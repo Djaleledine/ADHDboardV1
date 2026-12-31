@@ -28,6 +28,13 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: SECURITY_HEADERS,
       },
+      {
+        source: "/sw.js",
+        headers: [
+          ...SECURITY_HEADERS,
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+        ],
+      },
     ];
   },
   webpack(config) {

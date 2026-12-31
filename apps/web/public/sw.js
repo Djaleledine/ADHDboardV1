@@ -1,4 +1,4 @@
-const STATIC_CACHE_NAME = "velocanvas-v4-static";
+const STATIC_CACHE_NAME = "velocanvas-v5-static";
 const MEDIA_CACHE_NAME = "velocanvas-v4-media";
 const ACTIVE_CACHES = new Set([STATIC_CACHE_NAME, MEDIA_CACHE_NAME]);
 const MAX_STATIC_ENTRIES = 120;
@@ -33,6 +33,19 @@ const IMMUTABLE_PREFIXES = [
 
 const SENSITIVE_QUERY_PARAMS = ["token", "share", "ticket", "pass", "code"];
 const MEDIA_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif"];
+const STATIC_ASSET_EXTENSIONS = [
+  ".json",
+  ".webmanifest",
+  ".css",
+  ".js",
+  ".mjs",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+  ".txt",
+  ".xml",
+];
 
 function isSensitiveRequest(url) {
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws")) {
@@ -49,6 +62,19 @@ function isSensitiveRequest(url) {
   return false;
 }
 
+function isNextDataOrRscRequest(req, url) {
+  if (url.pathname.startsWith("/_next/data/")) return true;
+  if (url.pathname === "/sw.js") return true;
+  if (url.searchParams.has("_rsc")) return true;
+  return (
+    req.headers.has("RSC") ||
+    req.headers.has("Next-Router-Prefetch") ||
+    req.headers.has("Next-Router-State-Tree") ||
+    req.headers.has("Next-Router-Segment-Prefetch") ||
+    req.headers.has("Next-Action")
+  );
+}
+
 function isImmutableAsset(url) {
   return IMMUTABLE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 }
@@ -59,13 +85,32 @@ function isMediaAsset(url) {
   return MEDIA_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+function isCacheableStaticAsset(url) {
+  const lower = url.pathname.toLowerCase();
+  return STATIC_ASSET_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
 function stripQueryKey(url) {
   return `${url.origin}${url.pathname}`;
 }
 
-function isHtmlResponse(res) {
+function isCacheableStaticResponse(res) {
+  if (!res || res.status !== 200 || res.type !== "basic" || res.redirected) {
+    return false;
+  }
   const ct = (res.headers.get("content-type") || "").toLowerCase();
-  return ct.includes("text/html");
+  if (
+    ct.includes("text/html") ||
+    ct.includes("text/x-component") ||
+    ct.includes("text/event-stream")
+  ) {
+    return false;
+  }
+  const cc = (res.headers.get("cache-control") || "").toLowerCase();
+  if (cc.includes("no-store")) {
+    return false;
+  }
+  return true;
 }
 
 async function trimCache(cache, maxEntries) {
@@ -123,6 +168,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (isSensitiveRequest(url)) return;
+  // Never intercept or cache Next.js App Router RSC/prefetch/data requests or sw.js itself.
+  if (isNextDataOrRscRequest(req, url)) return;
 
   const cacheKey = stripQueryKey(url);
 
@@ -150,7 +197,7 @@ self.addEventListener("fetch", (event) => {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
         const res = await fetch(req);
-        if (res && res.status === 200 && res.type === "basic") {
+        if (isCacheableStaticResponse(res)) {
           const copy = res.clone();
           event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
         }
@@ -167,7 +214,7 @@ self.addEventListener("fetch", (event) => {
         cache.match(cacheKey).then((cached) => {
           const networkFetch = fetch(req)
             .then((res) => {
-              if (res && res.status === 200 && res.type === "basic") {
+              if (isCacheableStaticResponse(res)) {
                 const copy = res.clone();
                 event.waitUntil(putBounded(MEDIA_CACHE_NAME, cacheKey, copy, MAX_MEDIA_ENTRIES));
               }
@@ -181,13 +228,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Stale-while-revalidate for other non-HTML static assets (manifests, etc.)
+  // Stale-while-revalidate strictly for explicit static asset extensions (manifests, fonts, etc.)
+  if (!isCacheableStaticAsset(url)) return;
+
   event.respondWith(
     caches.open(STATIC_CACHE_NAME).then((cache) =>
       cache.match(cacheKey).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
-            if (res && res.status === 200 && res.type === "basic" && !isHtmlResponse(res)) {
+            if (isCacheableStaticResponse(res)) {
               const copy = res.clone();
               event.waitUntil(putBounded(STATIC_CACHE_NAME, cacheKey, copy, MAX_STATIC_ENTRIES));
             }
