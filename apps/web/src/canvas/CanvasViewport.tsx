@@ -3236,12 +3236,8 @@ export function CanvasViewport({
             onSwitchToMobile={() => setViewModeOverride("mobile")}
             followingPeerId={followingPeerId}
             onToggleFollowPeer={(cid) => setFollowingPeerId(followingPeerId === cid ? null : cid)}
-            hyperfocusActive={mode === "focus"}
+            hyperfocusActive={false}
             onToggleHyperfocus={() => {
-              if (mode === "focus") {
-                setMode("corporate");
-                return;
-              }
               if (soundEnabled) playOsSound("focus", true);
               const target =
                 selectedNodes[0] ?? snapshot.nodes.find((n) => n.type !== "frame") ?? null;
