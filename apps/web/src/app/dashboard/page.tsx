@@ -148,6 +148,15 @@ export default function DashboardPage() {
     void loadBoardsAndWorkspaces();
   }, [loadBoardsAndWorkspaces]);
 
+  useEffect(() => {
+    if (!createOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCreateOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [createOpen]);
+
   async function handleCreateBoard(e: React.FormEvent) {
     e.preventDefault();
     if (!newTitle.trim()) return;
@@ -550,9 +559,6 @@ export default function DashboardPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="create-board-title"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setCreateOpen(false);
-          }}
         >
           <form
             onSubmit={handleCreateBoard}

@@ -16,18 +16,20 @@ test.describe("Mobile Board Canvas & Touch Ergonomics (Task 12)", () => {
     const res = await page.goto("/m/room/demo-mobile", { waitUntil: "domcontentloaded" });
     expect(res?.status()).toBe(200);
 
-    // Confirm offline search input & canvas view mount
+    // Confirm offline search input & default cards feed mount
     const searchInput = page.getByLabel("Search cards offline");
     await expect(searchInput).toBeVisible();
-    await expect(page.locator("canvas").first()).toBeVisible();
-
-    // Toggle Canvas -> List View and verify starter card renders accessibly
-    await page.getByRole("button", { name: "Switch to List View" }).click();
+    const viewTabs = page.getByRole("tablist", { name: "Board view mode" });
+    await expect(viewTabs).toBeVisible();
     await expect(page.getByText(/Ready offline|Mobile Inbox/i).first()).toBeVisible();
 
-    // Toggle back List View -> Canvas View
-    await page.getByRole("button", { name: "Switch to Canvas View" }).click();
+    // Toggle Cards -> Canvas View and verify canvas renders
+    await viewTabs.getByRole("tab", { name: /^Canvas$/i }).click();
     await expect(page.locator("canvas").first()).toBeVisible();
+
+    // Toggle back Canvas -> Cards View
+    await viewTabs.getByRole("tab", { name: /^Cards/i }).click();
+    await expect(page.getByText(/Ready offline|Mobile Inbox/i).first()).toBeVisible();
 
     // Quick-add button/action if exposed meets 44px touch target
     const navLinks = page.locator("nav a");
@@ -49,7 +51,7 @@ test.describe("Mobile Board Canvas & Touch Ergonomics (Task 12)", () => {
     await context.close();
   });
 
-  test("offline search filters cards in List View cleanly", async ({ browser }) => {
+  test("offline search filters cards in Cards view cleanly", async ({ browser }) => {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       isMobile: true,
@@ -58,7 +60,6 @@ test.describe("Mobile Board Canvas & Touch Ergonomics (Task 12)", () => {
     const page = await context.newPage();
 
     await page.goto("/m/room/demo-mobile", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "Switch to List View" }).click();
     const searchInput = page.getByLabel("Search cards offline");
     await searchInput.fill("Ready");
     await expect(page.getByText(/Ready offline/i).first()).toBeVisible();

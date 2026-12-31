@@ -462,9 +462,17 @@ export function TopBar({
                           role="tab"
                           aria-selected={active}
                           onClick={() => handleSelectSegment(seg.id)}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: "color-mix(in srgb, var(--vc-accent) 16%, transparent)",
+                                  borderColor: "var(--vc-accent)",
+                                }
+                              : undefined
+                          }
                           className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
                             active
-                              ? "bg-sky-500/20 border-sky-400 text-sky-400"
+                              ? "text-[var(--vc-accent)]"
                               : "bg-[var(--vc-surface-elevated)] border-[var(--vc-border)] os-text-muted hover:text-[var(--vc-text)]"
                           }`}
                         >

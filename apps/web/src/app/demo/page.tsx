@@ -203,7 +203,7 @@ function InteractiveDemoCanvas() {
       const calc = state.cards.find((c) => c.id === "sales-deal-calc");
       if (calc && typeof calc.value === "number") {
         directorRef.current?.updateCard("sales-deal-calc", {
-          value: willBeDone ? 39900 : 48000,
+          value: willBeDone ? 42400 : 48000,
           badge: "Updated live ✓",
         });
       }
@@ -280,9 +280,11 @@ function InteractiveDemoCanvas() {
                 ? `${activeScenario.tagline} (Press Enter to add a note)`
                 : `Step ${state.actIndex + 1} of ${state.totalActs} (~${activeScenario.durationSec}s) · ${state.currentAct.title}`}
             </p>
-            <p className="mt-0.5 text-xs" style={{ color: "var(--vc-text-muted)" }}>
-              {activeScenario.tagline}
-            </p>
+            {!state.userControl && (
+              <p className="mt-0.5 text-xs" style={{ color: "var(--vc-text-muted)" }}>
+                {activeScenario.tagline}
+              </p>
+            )}
           </div>
 
           <div className="flex max-w-md flex-wrap items-start gap-2">

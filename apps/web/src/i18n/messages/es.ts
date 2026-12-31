@@ -125,7 +125,7 @@ export const es: Messages = {
   },
   demo: {
     title: "Recorrido interactivo",
-    subtitle: "En vivo dentro del motor Rust/WASM real — sin vídeos ni registro.",
+    subtitle: "Pruébalo en directo en tu navegador — sin vídeos ni registro.",
     takeControl: "Tomar el control",
     play: "Reproducir",
     pause: "Pausa",

@@ -125,7 +125,7 @@ export const fr: Messages = {
   },
   demo: {
     title: "Visite interactive",
-    subtitle: "Exécutée en direct dans le vrai moteur Rust/WASM — zéro vidéo, sans inscription.",
+    subtitle: "Essayez le tableau en direct dans votre navigateur — sans vidéo, sans inscription.",
     takeControl: "Prendre la main",
     play: "Lecture",
     pause: "Pause",

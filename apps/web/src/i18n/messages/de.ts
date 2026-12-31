@@ -125,7 +125,7 @@ export const de: Messages = {
   },
   demo: {
     title: "Interaktive Plattform-Tour",
-    subtitle: "Live in der echten Rust/WASM-Engine — keine Videos, keine Registrierung.",
+    subtitle: "Direkt im Browser ausprobieren — keine Videos, keine Registrierung.",
     takeControl: "Jetzt übernehmen",
     play: "Abspielen",
     pause: "Pause",

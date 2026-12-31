@@ -176,11 +176,9 @@ test.describe("Reactive Arrows, Named Variables & Productive Card Suite", () => 
     );
     expect(res?.status()).toBe(200);
 
-    await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15000 });
-
-    // Switch to List View and verify flagship suite cards + Send-via-Arrow action render
-    await page.getByRole("button", { name: "Switch to List View" }).click();
-    await expect(page.getByText(/Parameter Slider|Gantt Timeline|Decision Gate/i).first()).toBeVisible({
+    const viewTabs = page.getByRole("tablist", { name: "Board view mode" });
+    await expect(viewTabs).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Parameter Slider|Gantt Timeline|Decision Gate|Timeline|Sliders|Decision/i).first()).toBeVisible({
       timeout: 10000,
     });
     const mobileSendBtn = page.getByRole("button", { name: /Send .* via Arrow/i }).first();

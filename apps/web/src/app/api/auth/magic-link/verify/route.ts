@@ -49,18 +49,24 @@ async function handleVerify(
     });
 
     if (tosAccepted) {
-      const ip =
-        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        req.headers.get("x-real-ip")?.trim() ||
-        null;
-      const userAgent = req.headers.get("user-agent") || null;
-      await pool.query(
-        `INSERT INTO consent_records (user_id, org_id, purpose, granted, policy_version, ip_address, user_agent, metadata)
-         VALUES
-           ($1, $2, 'tos', true, '1.0', $3, $4, '{"source":"magic_link"}'::jsonb),
-           ($1, $2, 'privacy_policy', true, '1.0', $3, $4, '{"source":"magic_link"}'::jsonb)`,
-        [provisioned.userId, provisioned.orgId, ip, userAgent]
+      const existingConsent = await pool.query(
+        `SELECT 1 FROM consent_records WHERE user_id = $1 AND purpose = 'tos' AND granted = true LIMIT 1`,
+        [provisioned.userId]
       );
+      if ((existingConsent.rowCount ?? 0) === 0) {
+        const ip =
+          req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+          req.headers.get("x-real-ip")?.trim() ||
+          null;
+        const userAgent = req.headers.get("user-agent") || null;
+        await pool.query(
+          `INSERT INTO consent_records (user_id, org_id, purpose, granted, policy_version, ip_address, user_agent, metadata)
+           VALUES
+             ($1, $2, 'tos', true, '1.0', $3, $4, '{"source":"magic_link"}'::jsonb),
+             ($1, $2, 'privacy_policy', true, '1.0', $3, $4, '{"source":"magic_link"}'::jsonb)`,
+          [provisioned.userId, provisioned.orgId, ip, userAgent]
+        );
+      }
     }
 
     const session = await issueSessionForUser({

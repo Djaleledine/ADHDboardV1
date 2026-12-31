@@ -125,7 +125,7 @@ export const nl: Messages = {
   },
   demo: {
     title: "Interactieve rondleiding",
-    subtitle: "Live in de echte Rust/WASM-engine — geen video's, geen account nodig.",
+    subtitle: "Probeer het bord direct in je browser — geen video's, geen account nodig.",
     takeControl: "Neem de controle",
     play: "Afspelen",
     pause: "Pauze",
