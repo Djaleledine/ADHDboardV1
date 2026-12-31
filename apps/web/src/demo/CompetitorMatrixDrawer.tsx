@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Check, Info, Minus, X } from "lucide-react";
 
 export interface CompetitorMatrixDrawerProps {
@@ -19,36 +19,36 @@ interface MatrixRow {
 
 const MATRIX_ROWS: readonly MatrixRow[] = [
   {
-    capability: "Local-first offline Rust/WASM 60 FPS canvas",
+    capability: "Fast offline canvas (60 FPS)",
     velocanvas: "yes",
     miro: "no",
     notion: "no",
     gong: "no",
-    note: "Runs offline from SW precache including /m mobile PWA.",
+    note: "Keeps working offline including on your phone home screen.",
   },
   {
-    capability: "Private 2nd-screen call cues (zero bot)",
+    capability: "Private call prompter (no meeting bot)",
     velocanvas: "yes",
     miro: "no",
     notion: "no",
     gong: "partial",
-    note: "Gong uses visible recording bots; VeloCanvas runs private local cues.",
+    note: "Gong joins calls with a visible bot; VeloCanvas keeps cues private to you.",
   },
   {
-    capability: "100% EU hosting + self-host air-gapped option",
+    capability: "EU hosting + optional self-hosting",
     velocanvas: "yes",
     miro: "partial",
     notion: "partial",
     gong: "partial",
-    note: "VeloCanvas fra1/ams + Docker --profile local-ai (Ollama/Whisper).",
+    note: "Hosted in Europe with an optional run-on-your-own-servers mode.",
   },
   {
-    capability: "Live Focus Mode + procedural soundscapes",
+    capability: "Calm Focus mode + built-in soundscapes",
     velocanvas: "yes",
     miro: "no",
     notion: "no",
     gong: "no",
-    note: "Built for ADHD & deep work with zero external audio assets.",
+    note: "Dims distractions and generates gentle background audio locally.",
   },
   {
     capability: "Largest third-party app marketplace",
@@ -94,6 +94,26 @@ function StatusBadge({ value }: { value: "yes" | "partial" | "no" }) {
 }
 
 export function CompetitorMatrixDrawer({ open, onClose }: CompetitorMatrixDrawerProps) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -123,10 +143,11 @@ export function CompetitorMatrixDrawer({ open, onClose }: CompetitorMatrixDrawer
             </h2>
             <p className="mt-1 inline-flex items-center gap-1.5 text-xs" style={{ color: "var(--vc-text-muted)" }}>
               <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              We highlight both our spatial moats and where incumbents still lead.
+              We show both where we lead and where incumbents are still stronger.
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close comparison"

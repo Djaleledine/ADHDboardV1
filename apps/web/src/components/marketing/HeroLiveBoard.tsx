@@ -1,16 +1,24 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, Check } from "lucide-react";
 import { formatCurrencyEUR } from "../../dataflow/errors";
 
 const PRICE_PER_LICENCE = 120;
 const MONTHLY_GOAL = 6000;
 
-export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
+export function HeroLiveBoard({
+  compact = false,
+  showChecklist,
+}: {
+  compact?: boolean;
+  showChecklist?: boolean;
+}) {
+  const renderChecklist = showChecklist ?? !compact;
   const [licences, setLicences] = useState(50);
   const [discount, setDiscount] = useState(15);
   const [pulse, setPulse] = useState(false);
+  const didMountRef = useRef(false);
   const [tasks, setTasks] = useState([
     { id: "pack", label: "Send the security pack", when: "Sent", done: true },
     { id: "start", label: "Confirm start date", when: "Today", done: false },
@@ -26,6 +34,10 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
   const approvalNeeded = discount > 20;
 
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     setPulse(true);
     const id = window.setTimeout(() => setPulse(false), 360);
     return () => window.clearTimeout(id);
@@ -56,7 +68,7 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
             borderColor: "var(--vc-accent)",
           }}
         >
-          <span className="opacity-85">Client asks:</span>
+          <span>Client asks:</span>
           <strong className="font-semibold">&ldquo;Could we do 80 licences, not 50?&rdquo;</strong>
         </button>
         <span className="text-[13px] font-medium" style={{ color: "var(--vc-text-muted)" }}>
@@ -96,7 +108,8 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
                 value={licences}
                 onChange={(e) => setLicences(Number(e.target.value))}
                 aria-label="Licences"
-                className="w-full h-3 accent-[#1f5fd6] cursor-pointer"
+                style={{ accentColor: "var(--vc-accent)" }}
+                className="w-full h-3 cursor-pointer"
               />
             </label>
 
@@ -113,7 +126,8 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
                 value={discount}
                 onChange={(e) => setDiscount(Number(e.target.value))}
                 aria-label="Discount"
-                className="w-full h-3 accent-[#1f5fd6] cursor-pointer"
+                style={{ accentColor: "var(--vc-accent)" }}
+                className="w-full h-3 cursor-pointer"
               />
             </label>
           </div>
@@ -228,7 +242,7 @@ export function HeroLiveBoard({ compact = false }: { compact?: boolean }) {
             </div>
           </div>
 
-          {!compact && (
+          {renderChecklist && (
             <div
               className="rounded-2xl border p-4 space-y-2 shadow-sm flex-1"
               style={{

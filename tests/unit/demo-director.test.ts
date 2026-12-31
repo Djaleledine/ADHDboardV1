@@ -91,4 +91,35 @@ describe("DemoDirector & EU showcase scripts", () => {
       }
     }
   });
+
+  it("supports removing user notes, blocks auto-play in userControl, and restores state on reset", () => {
+    const director = new DemoDirector("all");
+    director.takeControl();
+    director.play();
+    expect(director.getState().playing).toBe(false);
+    expect(director.getActiveTimerCount()).toBe(0);
+
+    director.addUserCard({
+      id: "user-temp-1",
+      kind: "sticky",
+      title: "Temp Note",
+      body: "Delete me",
+      x: 100,
+      y: 100,
+    });
+    expect(director.getState().cards.some((c) => c.id === "user-temp-1")).toBe(true);
+
+    director.removeUserCard("user-temp-1");
+    expect(director.getState().cards.some((c) => c.id === "user-temp-1")).toBe(false);
+
+    // Seeded cards cannot be removed via removeUserCard
+    director.removeUserCard("tour-calc");
+    expect(director.getState().cards.some((c) => c.id === "tour-calc")).toBe(true);
+
+    director.reset();
+    expect(director.getState().userControl).toBe(false);
+    expect(director.getState().actIndex).toBe(0);
+    expect(director.getState().playing).toBe(false);
+    director.destroy();
+  });
 });

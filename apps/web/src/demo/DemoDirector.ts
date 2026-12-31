@@ -401,6 +401,15 @@ export class DemoDirector {
     this.emit();
   }
 
+  public removeUserCard(id: string): void {
+    if (!id.startsWith("user-")) return;
+    this.state = {
+      ...this.state,
+      cards: this.state.cards.filter((card) => card.id !== id),
+    };
+    this.emit();
+  }
+
   public reset(): void {
     this.clearAllTimers();
     this.state = this.createActState(this.scenario, 0, {

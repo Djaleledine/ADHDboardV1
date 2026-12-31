@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -11,6 +11,12 @@ import {
   Scale,
 } from "lucide-react";
 import type { DemoAct, DemoCaptionLang } from "./types";
+
+const USER_CONTROL_TEXT: Record<DemoCaptionLang, string> = {
+  en: "You have control — drag cards by their header, toggle checkboxes, adjust sliders, or add your own note.",
+  fr: "Vous avez la main — déplacez les cartes, cochez les tâches, ajustez les curseurs ou ajoutez une note.",
+  de: "Sie haben die Kontrolle — ziehen Sie Karten, haken Sie Punkte ab, passen Sie Regler an oder fügen Sie eine Notiz hinzu.",
+};
 
 export interface DemoPlayerDockProps {
   acts: DemoAct[];
@@ -53,6 +59,19 @@ export function DemoPlayerDock({
   onOpenCompare,
   compact = false,
 }: DemoPlayerDockProps) {
+  const pillRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    pillRefs.current[actIndex]?.scrollIntoView({
+      behavior: "smooth",
+      inline: "nearest",
+      block: "nearest",
+    });
+  }, [actIndex]);
+
+  const atStart = actIndex <= 0;
+  const atEnd = actIndex >= acts.length - 1;
+
   return (
     <section
       aria-label="Interactive demo player controls"
@@ -69,9 +88,7 @@ export function DemoPlayerDock({
         aria-live="polite"
         className="mb-2.5 text-center text-xs font-medium leading-snug sm:text-sm"
       >
-        {userControl
-          ? "You have control! Drag cards, toggle checklists, adjust calculator inputs, or add a note."
-          : caption}
+        {userControl ? USER_CONTROL_TEXT[lang] : caption}
       </p>
 
       {/* Act chapter pills */}
@@ -82,6 +99,9 @@ export function DemoPlayerDock({
           return (
             <button
               key={act.id}
+              ref={(el) => {
+                pillRefs.current[idx] = el;
+              }}
               type="button"
               onClick={() => onSeekAct(idx)}
               aria-current={active ? "step" : undefined}
@@ -110,21 +130,24 @@ export function DemoPlayerDock({
 
       {/* Transport + Language + CTAs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            disabled={atStart && !userControl}
             onClick={onPrevAct}
             aria-label="Previous act"
-            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border hover:opacity-80"
+            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
             style={{ borderColor: "var(--vc-border)", backgroundColor: "var(--vc-surface-elevated)" }}
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
+            disabled={userControl}
             onClick={onTogglePlay}
             aria-label={playing ? "Pause demo" : "Play demo"}
-            className="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
+            title={userControl ? "Click Replay Tour to resume automatic playback" : undefined}
+            className="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
             style={{ backgroundColor: "var(--vc-accent)", color: "var(--vc-accent-contrast)" }}
           >
             {playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -132,24 +155,31 @@ export function DemoPlayerDock({
           </button>
           <button
             type="button"
+            disabled={atEnd && !userControl}
             onClick={onNextAct}
             aria-label="Next act"
-            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border hover:opacity-80"
+            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
             style={{ borderColor: "var(--vc-border)", backgroundColor: "var(--vc-surface-elevated)" }}
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
+            disabled={userControl}
             onClick={onToggleSpeed}
             aria-label="Toggle playback speed"
-            className="min-h-[38px] rounded-lg border px-2.5 text-xs font-semibold"
+            className="min-h-[38px] rounded-lg border px-2.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40"
             style={{ borderColor: "var(--vc-border)", backgroundColor: "var(--vc-surface-elevated)" }}
           >
             {speed}×
           </button>
 
-          <div className="hidden items-center rounded-lg border p-0.5 text-[11px] font-semibold sm:inline-flex" style={{ borderColor: "var(--vc-border)" }}>
+          <div
+            className="inline-flex items-center rounded-lg border p-0.5 text-[11px] font-semibold"
+            style={{ borderColor: "var(--vc-border)" }}
+            role="group"
+            aria-label="Caption language"
+          >
             {(["en", "fr", "de"] as const).map((code) => (
               <button
                 key={code}

@@ -12,6 +12,16 @@ export interface SimulatedPeersOverlayProps {
   reducedMotion: boolean;
 }
 
+function normalizeLaserPercent(value: number, max: number): number {
+  const pct = value >= 0 && value <= 1 ? value * 100 : value;
+  return Math.max(5, Math.min(max, pct));
+}
+
+function normalizePeerPercent(value: number, refSize: number, min: number, max: number): number {
+  const pct = value > 100 ? (value / refSize) * 100 : value;
+  return Math.max(min, Math.min(max, pct));
+}
+
 export function SimulatedPeersOverlay({
   peers,
   simulatedOffline,
@@ -32,7 +42,7 @@ export function SimulatedPeersOverlay({
         >
           <span className="inline-flex items-center gap-1.5">
             <WifiOff className="h-3.5 w-3.5" />
-            Offline / TGV Mode — Edits queued locally &amp; merged via Yjs v2
+            Offline mode — edits saved locally &amp; synced on reconnect
           </span>
         </div>
       )}
@@ -46,9 +56,11 @@ export function SimulatedPeersOverlay({
             color: "var(--vc-success)",
           }}
         >
-          <Bot className="h-3.5 w-3.5 line-through" />
-          <span className="line-through opacity-75">AI Notetaker Bot</span>
-          <span>Zero bot in your call</span>
+          <span className="relative inline-flex h-4 w-4 items-center justify-center">
+            <Bot className="h-3.5 w-3.5 opacity-60" />
+            <span className="absolute h-0.5 w-4 rotate-45 rounded-full bg-current" />
+          </span>
+          <span>No bot in your call</span>
         </div>
       )}
 
@@ -56,8 +68,8 @@ export function SimulatedPeersOverlay({
         <div
           className="absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-[0_0_24px_8px_rgba(244,63,94,0.65)]"
           style={{
-            left: `${Math.max(5, Math.min(95, laserPoint.x))}%`,
-            top: `${Math.max(8, Math.min(90, laserPoint.y))}%`,
+            left: `${normalizeLaserPercent(laserPoint.x, 95)}%`,
+            top: `${normalizeLaserPercent(laserPoint.y, 90)}%`,
             transition: reducedMotion ? "none" : "left 450ms ease, top 450ms ease",
           }}
         />
@@ -68,8 +80,8 @@ export function SimulatedPeersOverlay({
           key={peer.id}
           className="absolute flex items-start gap-1"
           style={{
-            left: `${Math.max(4, Math.min(90, peer.x))}%`,
-            top: `${Math.max(8, Math.min(82, peer.y))}%`,
+            left: `${normalizePeerPercent(peer.x, 1040, 4, 86)}%`,
+            top: `${normalizePeerPercent(peer.y, 460, 10, 84)}%`,
             transition: reducedMotion ? "none" : "left 650ms ease, top 650ms ease",
           }}
         >

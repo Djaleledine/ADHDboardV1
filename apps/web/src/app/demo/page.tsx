@@ -1,13 +1,17 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   CheckSquare,
-  Plus,
+  EyeOff,
+  GripHorizontal,
+  Smartphone,
   Square,
   ThumbsUp,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { CompetitorCalloutPill } from "@/demo/CompetitorCalloutPill";
 import { CompetitorMatrixDrawer } from "@/demo/CompetitorMatrixDrawer";
@@ -24,6 +28,21 @@ import { SimulatedPeersOverlay } from "@/demo/SimulatedPeersOverlay";
 import { TabChaosCollapseIntro } from "@/demo/TabChaosCollapseIntro";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { DemoCardSeed, DemoDirectorState, DemoScenarioId } from "@/demo/types";
+
+const MODE_DISPLAY_LABELS: Record<DemoDirectorState["mode"], string> = {
+  corporate: "Work view",
+  focus: "Focus mode",
+  meeting: "Call view",
+};
+
+function isPointsCalculator(card: DemoCardSeed): boolean {
+  return (
+    card.id.startsWith("pi-") ||
+    card.body.toLowerCase().includes("pts") ||
+    card.title.toLowerCase().includes("points") ||
+    card.title.toLowerCase().includes("capacity")
+  );
+}
 
 function InteractiveDemoCanvas() {
   const router = useRouter();
@@ -42,12 +61,13 @@ function InteractiveDemoCanvas() {
   });
   const [compareOpen, setCompareOpen] = useState(false);
   const [newNoteText, setNewNoteText] = useState("");
+  const [dragOffsets, setDragOffsets] = useState<Record<string, { dx: number; dy: number }>>({});
   const [dragState, setDragState] = useState<{
     id: string;
     startX: number;
     startY: number;
-    origX: number;
-    origY: number;
+    origDx: number;
+    origDy: number;
   } | null>(null);
 
   useEffect(() => {
@@ -74,12 +94,51 @@ function InteractiveDemoCanvas() {
   }, []);
 
   useEffect(() => {
-    if (!queryScenario || !isDemoScenarioId(queryScenario)) return;
+    const target: DemoScenarioId =
+      queryScenario && isDemoScenarioId(queryScenario) ? queryScenario : "all";
     const director = directorRef.current;
-    if (director && director.getState().scenarioId !== queryScenario) {
-      director.loadScenario(queryScenario);
+    if (director && director.getState().scenarioId !== target) {
+      director.loadScenario(target);
+      setDragOffsets({});
     }
   }, [queryScenario]);
+
+  const handleTogglePlay = useCallback(() => directorRef.current?.togglePlay(), []);
+  const handlePrevAct = useCallback(() => {
+    setDragOffsets({});
+    directorRef.current?.prevAct();
+  }, []);
+  const handleNextAct = useCallback(() => {
+    setDragOffsets({});
+    directorRef.current?.nextAct();
+  }, []);
+  const handleReset = useCallback(() => {
+    setDragOffsets({});
+    directorRef.current?.reset();
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (compareOpen) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      if (e.key === " " && !state.userControl) {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === "ArrowLeft" && !state.userControl && state.actIndex > 0) {
+        e.preventDefault();
+        handlePrevAct();
+      } else if (e.key === "ArrowRight" && !state.userControl && state.actIndex < state.totalActs - 1) {
+        e.preventDefault();
+        handleNextAct();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [compareOpen, state.userControl, state.actIndex, state.totalActs, handleTogglePlay, handlePrevAct, handleNextAct]);
 
   const activeScenario = useMemo(
     () => getDemoScenario(state.scenarioId),
@@ -87,6 +146,7 @@ function InteractiveDemoCanvas() {
   );
 
   function handleSelectScenario(id: DemoScenarioId) {
+    setDragOffsets({});
     directorRef.current?.loadScenario(id);
     router.replace(`/demo?scenario=${encodeURIComponent(id)}`, { scroll: false });
   }
@@ -102,7 +162,7 @@ function InteractiveDemoCanvas() {
       body: text,
       x: 40 + (state.cards.length % 5) * 44,
       y: 60 + (state.cards.length % 4) * 38,
-      badge: "User Edit",
+      badge: "Your note",
     };
     directorRef.current?.addUserCard(card);
     setNewNoteText("");
@@ -110,20 +170,57 @@ function InteractiveDemoCanvas() {
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragState || !state.userControl) return;
-    const dx = e.clientX - dragState.startX;
-    const dy = e.clientY - dragState.startY;
-    directorRef.current?.updateCard(dragState.id, {
-      x: Math.max(8, Math.round(dragState.origX + dx)),
-      y: Math.max(8, Math.round(dragState.origY + dy)),
-    });
+    const nextDx = Math.max(-140, Math.min(140, Math.round(dragState.origDx + (e.clientX - dragState.startX))));
+    const nextDy = Math.max(-70, Math.min(90, Math.round(dragState.origDy + (e.clientY - dragState.startY))));
+    setDragOffsets((prev) => ({
+      ...prev,
+      [dragState.id]: { dx: nextDx, dy: nextDy },
+    }));
   }
 
   function handlePointerUp() {
     if (dragState) setDragState(null);
   }
 
+  function handleToggleChecklistItem(card: DemoCardSeed, itemId: string) {
+    const item = card.items?.find((i) => i.id === itemId);
+    const willBeDone = item ? !item.done : false;
+    directorRef.current?.toggleCardItem(card.id, itemId);
+
+    // Keep linked quote/points calculators responsive when ticking key items
+    if (card.id === "tour-checklist" && itemId === "t2") {
+      const calc = state.cards.find((c) => c.id === "tour-calc");
+      if (calc && typeof calc.value === "number") {
+        directorRef.current?.updateCard("tour-calc", {
+          value: willBeDone ? 42400 : 48000,
+          body: willBeDone
+            ? "100 seats · Annual commitment applied"
+            : "100 seats · Standard monthly rate",
+          badge: "Updated live ✓",
+        });
+      }
+    } else if (card.id === "sales-discovery" && itemId === "s2") {
+      const calc = state.cards.find((c) => c.id === "sales-deal-calc");
+      if (calc && typeof calc.value === "number") {
+        directorRef.current?.updateCard("sales-deal-calc", {
+          value: willBeDone ? 39900 : 48000,
+          badge: "Updated live ✓",
+        });
+      }
+    } else if (item?.text.toLowerCase().includes("de-scope")) {
+      const burn = state.cards.find((c) => c.id === "pi-burn");
+      if (burn && typeof burn.value === "number") {
+        directorRef.current?.updateCard("pi-burn", {
+          value: willBeDone ? Math.max(0, burn.value - 55) : burn.value + 55,
+          badge: "Updated live ✓",
+        });
+      }
+    }
+  }
+
   const caption =
     state.currentAct.captions[state.lang] ?? state.currentAct.captions.en;
+  const isFocusDimming = state.mode === "focus" && !state.userControl && state.highlightCardIds.length > 0;
 
   return (
     <div
@@ -136,46 +233,76 @@ function InteractiveDemoCanvas() {
         onSelectScenario={handleSelectScenario}
       />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pb-44 pt-4 sm:px-6">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pb-56 pt-4 sm:px-6 sm:pb-44">
         {/* Scenario header + contrast pill */}
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-extrabold tracking-tight sm:text-xl">
                 {activeScenario.label}
               </h1>
               <span
-                className="rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
                 style={{
                   borderColor: "var(--vc-border-strong)",
                   color: "var(--vc-accent)",
                 }}
               >
-                Mode: {state.mode}
+                {MODE_DISPLAY_LABELS[state.mode]}
               </span>
+              {isFocusDimming && (
+                <span
+                  className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: "color-mix(in srgb, var(--vc-accent) 14%, transparent)",
+                    borderColor: "var(--vc-accent)",
+                    color: "var(--vc-text)",
+                  }}
+                >
+                  Distractions dimmed
+                </span>
+              )}
               {state.userControl && (
                 <span
-                  className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase"
+                  className="rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
                   style={{
-                    backgroundColor: "var(--vc-success)",
-                    color: "#052e16",
+                    backgroundColor: "color-mix(in srgb, var(--vc-success) 16%, transparent)",
+                    borderColor: "var(--vc-success)",
+                    color: "var(--vc-success)",
                   }}
                 >
                   Interactive Control
                 </span>
               )}
             </div>
+            <p className="mt-1 text-[13px] font-semibold" style={{ color: "var(--vc-text)" }}>
+              {state.userControl
+                ? `${activeScenario.tagline} (Press Enter to add a note)`
+                : `Step ${state.actIndex + 1} of ${state.totalActs} (~${activeScenario.durationSec}s) · ${state.currentAct.title}`}
+            </p>
             <p className="mt-0.5 text-xs" style={{ color: "var(--vc-text-muted)" }}>
               {activeScenario.tagline}
             </p>
           </div>
 
-          <div className="flex max-w-md items-start gap-2">
+          <div className="flex max-w-md flex-wrap items-start gap-2">
             <CompetitorCalloutPill
               label={state.currentAct.contrastPill.label}
               vsCompetitors={state.currentAct.contrastPill.vsCompetitors}
               detail={state.currentAct.contrastPill.detail}
             />
+            <Link
+              href={`/m/demo?scenario=${encodeURIComponent(state.scenarioId)}`}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium hover:opacity-85 lg:hidden"
+              style={{
+                backgroundColor: "var(--vc-surface)",
+                borderColor: "var(--vc-border)",
+                color: "var(--vc-text)",
+              }}
+            >
+              <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+              Mobile demo
+            </Link>
             <ThemeToggle />
           </div>
         </div>
@@ -193,10 +320,10 @@ function InteractiveDemoCanvas() {
             <input
               type="text"
               aria-label="Add a note card to this demo board"
-              placeholder="Add your own note card directly onto the board…"
+              placeholder="Write a quick note and press Enter…"
               value={newNoteText}
               onChange={(e) => setNewNoteText(e.target.value)}
-              className="min-w-[220px] flex-1 rounded-lg border px-3 py-2 text-xs"
+              className="min-w-[200px] flex-1 rounded-lg border px-3 py-2 text-xs"
               style={{
                 backgroundColor: "var(--vc-surface-elevated)",
                 borderColor: "var(--vc-border)",
@@ -212,17 +339,17 @@ function InteractiveDemoCanvas() {
               }}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Add Card
+              Add card
             </button>
             <Link
-              href="/signup?source=demo-save"
-              className="inline-flex min-h-[36px] items-center rounded-lg border px-3 text-xs font-semibold"
+              href="/room/sandbox-demo?template=connected-live-workflow"
+              className="inline-flex min-h-[36px] items-center rounded-lg border px-3 text-xs font-semibold hover:opacity-90"
               style={{
                 borderColor: "var(--vc-success)",
                 color: "var(--vc-success)",
               }}
             >
-              Save Board &amp; Start Free EU Workspace →
+              Open your own board →
             </Link>
           </form>
         )}
@@ -237,8 +364,7 @@ function InteractiveDemoCanvas() {
             style={{
               backgroundColor: "var(--vc-canvas-bg)",
               borderColor: "var(--vc-border-strong)",
-              backgroundImage:
-                "radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)",
+              backgroundImage: "radial-gradient(var(--vc-dot) 1px, transparent 1px)",
               backgroundSize: "22px 22px",
             }}
           >
@@ -259,45 +385,68 @@ function InteractiveDemoCanvas() {
             <div className="relative z-0 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {state.cards.map((card) => {
                 const isHighlighted = state.highlightCardIds.includes(card.id);
+                const isDimmed = isFocusDimming && !isHighlighted;
+                const isPrivateCue = card.kind === "cue";
+                const isUserCard = card.id.startsWith("user-");
                 const votes = state.dotVotes[card.id] ?? 0;
-                const dragOffset =
-                  dragState?.id === card.id || card.id.startsWith("user-")
-                    ? `translate(${Math.min(180, Math.max(-40, card.x - 40))}px, ${Math.min(120, Math.max(-20, card.y - 60))}px)`
+                const offset = dragOffsets[card.id];
+                const dragTransform =
+                  offset && (offset.dx !== 0 || offset.dy !== 0)
+                    ? `translate(${offset.dx}px, ${offset.dy}px)`
                     : undefined;
+                const pointsMode = isPointsCalculator(card);
 
                 return (
                   <article
                     key={card.id}
-                    className="flex flex-col rounded-xl border p-3.5 shadow-md transition-shadow"
+                    className={`flex flex-col rounded-xl border p-3.5 shadow-md transition-all duration-300 ${
+                      isPrivateCue ? "border-dashed" : ""
+                    }`}
                     style={{
                       backgroundColor: "var(--vc-surface)",
-                      borderColor: isHighlighted ? "var(--vc-accent)" : "var(--vc-border)",
+                      borderColor: isHighlighted
+                        ? "var(--vc-accent)"
+                        : isPrivateCue
+                          ? "var(--vc-warning)"
+                          : "var(--vc-border)",
                       boxShadow: isHighlighted
                         ? "0 0 0 2px color-mix(in srgb, var(--vc-accent) 45%, transparent)"
                         : undefined,
-                      transform: dragOffset,
+                      transform: dragTransform,
+                      opacity: isDimmed ? 0.25 : 1,
                     }}
                   >
                     <div
                       onPointerDown={
                         state.userControl
                           ? (e) => {
-                              e.currentTarget.setPointerCapture?.(e.pointerId);
+                              if ((e.target as HTMLElement).closest("button")) return;
+                              const curr = dragOffsets[card.id] ?? { dx: 0, dy: 0 };
                               setDragState({
                                 id: card.id,
                                 startX: e.clientX,
                                 startY: e.clientY,
-                                origX: card.x,
-                                origY: card.y,
+                                origDx: curr.dx,
+                                origDy: curr.dy,
                               });
                             }
                           : undefined
                       }
                       className={`mb-1.5 flex items-start justify-between gap-2 ${
-                        state.userControl ? "cursor-grab active:cursor-grabbing select-none" : ""
+                        state.userControl
+                          ? "cursor-grab touch-none select-none active:cursor-grabbing"
+                          : ""
                       }`}
                     >
-                      <h2 className="text-[14px] font-bold tracking-tight">{card.title}</h2>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {state.userControl && (
+                          <GripHorizontal
+                            className="h-3.5 w-3.5 shrink-0 opacity-50"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <h2 className="truncate text-[14px] font-bold tracking-tight">{card.title}</h2>
+                      </div>
                       <div className="flex shrink-0 items-center gap-1">
                         {votes > 0 && (
                           <span
@@ -313,7 +462,7 @@ function InteractiveDemoCanvas() {
                         )}
                         {card.badge && (
                           <span
-                            className="rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+                            className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
                             style={{
                               borderColor: "var(--vc-border-strong)",
                               color: "var(--vc-text-muted)",
@@ -322,10 +471,35 @@ function InteractiveDemoCanvas() {
                             {card.badge}
                           </span>
                         )}
+                        {isUserCard && state.userControl && (
+                          <button
+                            type="button"
+                            onClick={() => directorRef.current?.removeUserCard(card.id)}
+                            aria-label={`Remove ${card.title}`}
+                            className="rounded p-0.5 hover:opacity-75"
+                            style={{ color: "var(--vc-danger)" }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    <p className="text-[11px] leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
+                    {isPrivateCue && (
+                      <div
+                        className="mb-2 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: "color-mix(in srgb, var(--vc-warning) 14%, transparent)",
+                          borderColor: "var(--vc-warning)",
+                          color: "var(--vc-warning)",
+                        }}
+                      >
+                        <EyeOff className="h-3 w-3" aria-hidden="true" />
+                        Only you can see this
+                      </div>
+                    )}
+
+                    <p className="text-[12px] leading-relaxed" style={{ color: "var(--vc-text-muted)" }}>
                       {card.body}
                     </p>
 
@@ -337,18 +511,28 @@ function InteractiveDemoCanvas() {
                           borderColor: "var(--vc-border)",
                         }}
                       >
-                        <div className="flex items-center justify-between text-[13px] font-bold">
-                          <span>Annual quote</span>
+                        <div className="flex items-center justify-between gap-2 text-[13px] font-bold tabular-nums">
+                          <span>{pointsMode ? "Story points" : "Annual quote"}</span>
                           <span style={{ color: "var(--vc-success)" }}>
-                            €{card.value.toLocaleString("en-IE")}
+                            {pointsMode
+                              ? `${card.value.toLocaleString("en-IE")} pts`
+                              : `€${card.value.toLocaleString("en-IE")}`}
                           </span>
                         </div>
+                        {card.formula && (
+                          <div
+                            className="mt-1 font-mono text-[11px]"
+                            style={{ color: "var(--vc-text-muted)" }}
+                          >
+                            = {card.formula}
+                          </div>
+                        )}
                         {state.userControl && (
                           <input
                             type="range"
-                            min={10000}
-                            max={250000}
-                            step={5000}
+                            min={pointsMode ? 0 : 10000}
+                            max={pointsMode ? 800 : 250000}
+                            step={pointsMode ? 5 : 5000}
                             aria-label={`Adjust ${card.title}`}
                             value={card.value}
                             onChange={(e) =>
@@ -356,7 +540,8 @@ function InteractiveDemoCanvas() {
                                 value: Number(e.target.value),
                               })
                             }
-                            className="mt-2 w-full"
+                            style={{ accentColor: "var(--vc-accent)" }}
+                            className="mt-2 w-full cursor-pointer"
                           />
                         )}
                       </div>
@@ -368,8 +553,8 @@ function InteractiveDemoCanvas() {
                           <li key={item.id}>
                             <button
                               type="button"
-                              onClick={() => directorRef.current?.toggleCardItem(card.id, item.id)}
-                              className="flex w-full items-start gap-2 text-left text-[11px] hover:opacity-85"
+                              onClick={() => handleToggleChecklistItem(card, item.id)}
+                              className="flex w-full items-start gap-2 text-left text-[12px] hover:opacity-85"
                             >
                               {item.done ? (
                                 <CheckSquare
@@ -395,7 +580,7 @@ function InteractiveDemoCanvas() {
 
                     {card.code && (
                       <pre
-                        className="mt-2.5 overflow-x-auto rounded-lg border p-2 text-[10px] font-mono"
+                        className="mt-2.5 overflow-x-auto rounded-lg border p-2 text-[11px] font-mono"
                         style={{
                           backgroundColor: "#05070c",
                           borderColor: "var(--vc-border)",
@@ -407,7 +592,7 @@ function InteractiveDemoCanvas() {
                     )}
 
                     {card.approvedBy && (
-                      <p className="mt-2 text-[13px] font-semibold" style={{ color: "var(--vc-success)" }}>
+                      <p className="mt-2 text-[12px] font-semibold" style={{ color: "var(--vc-success)" }}>
                         Signed off by {card.approvedBy}
                       </p>
                     )}
@@ -418,8 +603,16 @@ function InteractiveDemoCanvas() {
           </div>
 
           {state.mobileEvent && (
-            <div className="hidden lg:flex lg:items-center">
+            <div className="hidden lg:flex lg:flex-col lg:items-center lg:justify-center lg:gap-2">
               <EmbeddedMobileFrame mobileEvent={state.mobileEvent} />
+              <Link
+                href={`/m/demo?scenario=${encodeURIComponent(state.scenarioId)}`}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline"
+                style={{ color: "var(--vc-accent)" }}
+              >
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                Open mobile demo →
+              </Link>
             </div>
           )}
         </div>
@@ -434,14 +627,17 @@ function InteractiveDemoCanvas() {
         lang={state.lang}
         userControl={state.userControl}
         caption={caption}
-        onTogglePlay={() => directorRef.current?.togglePlay()}
-        onPrevAct={() => directorRef.current?.prevAct()}
-        onNextAct={() => directorRef.current?.nextAct()}
-        onSeekAct={(idx) => directorRef.current?.seekAct(idx)}
+        onTogglePlay={handleTogglePlay}
+        onPrevAct={handlePrevAct}
+        onNextAct={handleNextAct}
+        onSeekAct={(idx) => {
+          setDragOffsets({});
+          directorRef.current?.seekAct(idx);
+        }}
         onToggleSpeed={() => directorRef.current?.setSpeed(state.speed === 1 ? 1.5 : 1)}
         onSelectLang={(lang) => directorRef.current?.setLang(lang)}
         onTakeControl={() => directorRef.current?.takeControl()}
-        onReset={() => directorRef.current?.reset()}
+        onReset={handleReset}
         onOpenCompare={() => setCompareOpen(true)}
       />
 
