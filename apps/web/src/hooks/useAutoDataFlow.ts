@@ -705,7 +705,11 @@ export function useAutoDataFlow(
     if (!enabled || !doc || !worker) return;
 
     const unsubscribe = doc.subscribeDelta((delta) => {
-      if (delta.origin === "dataflow" || delta.origin === "remote-readonly") {
+      if (
+        delta.origin === "dataflow" ||
+        delta.origin === "remote-readonly" ||
+        delta.origin === "layout-measure"
+      ) {
         return;
       }
 

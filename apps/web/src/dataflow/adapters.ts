@@ -1428,12 +1428,19 @@ function applyNumericToTarget(
         const params = Array.isArray(st.params)
           ? [...(st.params as SliderParam[])]
           : [];
+        const paramName = variableName ? sanitizeVariableName(variableName) : sanitizeVariableName(label);
         const matchIdx = params.findIndex(
-          (p) => (targetItemId && p.id === targetItemId) || (variableName && p.name === variableName)
+          (p) =>
+            (targetItemId && p.id === targetItemId) ||
+            (variableName && p.name === variableName) ||
+            (paramName && p.name === paramName)
         );
         if (matchIdx >= 0) {
           const existing = params[matchIdx]!;
           const clamped = Math.min(existing.max, Math.max(existing.min, numericValue));
+          if (existing.value === clamped) {
+            return { peerItemId: existing.id };
+          }
           params[matchIdx] = { ...existing, value: clamped };
           st.params = params;
           return {
@@ -1442,7 +1449,6 @@ function applyNumericToTarget(
           };
         }
         const newId = targetItemId ?? makeItemId("param");
-        const paramName = variableName ? sanitizeVariableName(variableName) : sanitizeVariableName(label);
         const absMax = Math.max(100, Math.abs(numericValue) * 2);
         params.push({
           id: newId,
@@ -1466,20 +1472,26 @@ function applyNumericToTarget(
 
     case "chart": {
       const series: ChartSeriesPoint[] = [...targetNode.series];
+      const normChartLabel = (label || variableName || "").trim().toLowerCase();
       const existingIdx = series.findIndex(
         (p) =>
           (targetItemId && p.id === targetItemId) ||
-          (variableName && p.variableName === variableName)
+          (variableName && p.variableName === variableName) ||
+          (normChartLabel && p.label.trim().toLowerCase() === normChartLabel)
       );
       if (existingIdx >= 0) {
+        const current = series[existingIdx]!;
+        if (current.value === numericValue && (!variableName || current.variableName === variableName)) {
+          return { peerItemId: current.id };
+        }
         series[existingIdx] = {
-          ...series[existingIdx]!,
+          ...current,
           value: numericValue,
           ...(variableName ? { variableName } : {}),
         };
         return {
           targetPatch: { series } as Partial<ChartNodeData>,
-          peerItemId: series[existingIdx]!.id,
+          peerItemId: current.id,
         };
       }
       const newId = targetItemId ?? makeItemId("pt");
@@ -1505,18 +1517,27 @@ function applyNumericToTarget(
         columns.find((c) => c.kind === "number" || c.kind === "currency") ??
         columns[columns.length - 1]!;
       const rows: TableRow[] = [...targetNode.rows];
-      const existingIdx = targetItemId ? rows.findIndex((r) => r.id === targetItemId) : -1;
+      const normRowLabel = (label || variableName || "").trim().toLowerCase();
+      const existingIdx = rows.findIndex(
+        (r) =>
+          (targetItemId && r.id === targetItemId) ||
+          (normRowLabel && String(r.cells[labelCol.id] ?? "").trim().toLowerCase() === normRowLabel)
+      );
       if (existingIdx >= 0) {
+        const current = rows[existingIdx]!;
+        if (current.cells[valueCol.id] === numericValue) {
+          return { peerItemId: current.id };
+        }
         rows[existingIdx] = {
-          ...rows[existingIdx]!,
+          ...current,
           cells: {
-            ...rows[existingIdx]!.cells,
+            ...current.cells,
             [valueCol.id]: numericValue,
           },
         };
         return {
           targetPatch: { columns, rows } as Partial<TableNodeData>,
-          peerItemId: rows[existingIdx]!.id,
+          peerItemId: current.id,
         };
       }
       const newId = targetItemId ?? makeItemId("row");
@@ -1588,6 +1609,20 @@ function applyNumericToTarget(
   }
 }
 
+function normTaskTitle(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function matchesTaskLink(
+  existingRef: LinkedItemRef | undefined,
+  linkRef: LinkedItemRef | undefined,
+  taskId: string | undefined
+): boolean {
+  if (!existingRef || !linkRef) return false;
+  if (existingRef.nodeId !== linkRef.nodeId) return false;
+  return Boolean(taskId && existingRef.itemId === taskId);
+}
+
 function applyTasksToTarget(
   targetNode: CanvasNode,
   tasks: GenericTaskRecord[],
@@ -1600,26 +1635,42 @@ function applyTasksToTarget(
   switch (targetNode.type) {
     case "checklist": {
       const items: ChecklistItem[] = [...targetNode.items];
-      const existingIdx = targetItemId ? items.findIndex((i) => i.id === targetItemId) : -1;
-      if (existingIdx >= 0 && tasks.length === 1) {
-        items[existingIdx] = {
-          ...items[existingIdx]!,
-          text: first.title,
-          done: first.done,
-          ...(first.notes !== undefined ? { notes: first.notes } : {}),
-          ...(first.dueDate !== undefined ? { dueDate: first.dueDate } : {}),
-          ...(first.assignee !== undefined ? { assignee: first.assignee } : {}),
-          ...(first.priority !== undefined ? { priority: first.priority } : {}),
-          ...(linkRef ? { linkedRef: linkRef } : {}),
-        };
-        return {
-          targetPatch: { items } as Partial<ChecklistNodeData>,
-          peerItemId: items[existingIdx]!.id,
-        };
-      }
-
+      let changed = false;
       let primaryPeerId: string | undefined;
+
       for (const task of tasks) {
+        const taskNorm = normTaskTitle(task.title);
+        const existingIdx = items.findIndex((i) =>
+          (tasks.length === 1 && targetItemId && i.id === targetItemId) ||
+          matchesTaskLink(i.linkedRef, linkRef, task.id) ||
+          (taskNorm && normTaskTitle(i.text) === taskNorm)
+        );
+        if (existingIdx >= 0) {
+          const prev = items[existingIdx]!;
+          if (!primaryPeerId) primaryPeerId = prev.id;
+          const next: ChecklistItem = {
+            ...prev,
+            text: task.title,
+            done: task.done,
+            ...(task.notes !== undefined ? { notes: task.notes } : {}),
+            ...(task.dueDate !== undefined ? { dueDate: task.dueDate } : {}),
+            ...(task.assignee !== undefined ? { assignee: task.assignee } : {}),
+            ...(task.priority !== undefined ? { priority: task.priority } : {}),
+            ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
+          };
+          if (
+            prev.text !== next.text ||
+            prev.done !== next.done ||
+            prev.notes !== next.notes ||
+            prev.dueDate !== next.dueDate ||
+            prev.assignee !== next.assignee ||
+            prev.priority !== next.priority
+          ) {
+            items[existingIdx] = next;
+            changed = true;
+          }
+          continue;
+        }
         const id = task === first && targetItemId ? targetItemId : makeItemId("chk");
         if (!primaryPeerId) primaryPeerId = id;
         items.push({
@@ -1632,8 +1683,11 @@ function applyTasksToTarget(
           ...(task.priority ? { priority: task.priority } : {}),
           ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
         });
+        changed = true;
       }
-      return { targetPatch: { items } as Partial<ChecklistNodeData>, peerItemId: primaryPeerId };
+      return changed
+        ? { targetPatch: { items } as Partial<ChecklistNodeData>, peerItemId: primaryPeerId }
+        : { peerItemId: primaryPeerId };
     }
 
     case "kanban": {
@@ -1641,36 +1695,53 @@ function applyTasksToTarget(
         targetNode.columns.length > 0
           ? targetNode.columns.map((c) => ({ ...c, cards: [...c.cards] }))
           : [{ id: "col-todo", title: "To Do", cards: [] }];
-
-      if (targetItemId && tasks.length === 1) {
-        for (const col of columns) {
-          const idx = col.cards.findIndex((c) => c.id === targetItemId);
-          if (idx >= 0) {
-            col.cards[idx] = {
-              ...col.cards[idx]!,
-              title: first.title,
-              done: first.done,
-              ...(first.notes !== undefined ? { notes: first.notes } : {}),
-              ...(first.dueDate !== undefined ? { dueDate: first.dueDate } : {}),
-              ...(first.assignee !== undefined ? { assignee: first.assignee } : {}),
-              ...(first.priority !== undefined ? { priority: first.priority } : {}),
-              ...(linkRef ? { linkedRef: linkRef } : {}),
-            };
-            return {
-              targetPatch: { columns } as Partial<KanbanNodeData>,
-              peerItemId: targetItemId,
-            };
-          }
-        }
-      }
-
+      let changed = false;
       let primaryPeerId: string | undefined;
       const doneCol = columns.find((c) => /done|complete|fini/i.test(c.title));
+
       for (const task of tasks) {
+        const taskNorm = normTaskTitle(task.title);
+        let found = false;
+        for (const col of columns) {
+          const idx = col.cards.findIndex((c) =>
+            (tasks.length === 1 && targetItemId && c.id === targetItemId) ||
+            matchesTaskLink(c.linkedRef, linkRef, task.id) ||
+            (taskNorm && normTaskTitle(c.title) === taskNorm)
+          );
+          if (idx >= 0) {
+            found = true;
+            const prev = col.cards[idx]!;
+            if (!primaryPeerId) primaryPeerId = prev.id;
+            const next: KanbanCard = {
+              ...prev,
+              title: task.title,
+              done: task.done,
+              ...(task.notes !== undefined ? { notes: task.notes } : {}),
+              ...(task.dueDate !== undefined ? { dueDate: task.dueDate } : {}),
+              ...(task.assignee !== undefined ? { assignee: task.assignee } : {}),
+              ...(task.priority !== undefined ? { priority: task.priority } : {}),
+              ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
+            };
+            if (
+              prev.title !== next.title ||
+              prev.done !== next.done ||
+              prev.notes !== next.notes ||
+              prev.dueDate !== next.dueDate ||
+              prev.assignee !== next.assignee ||
+              prev.priority !== next.priority
+            ) {
+              col.cards[idx] = next;
+              changed = true;
+            }
+            break;
+          }
+        }
+        if (found) continue;
+
         const destCol = task.done && doneCol ? doneCol : columns[0]!;
         const id = task === first && targetItemId ? targetItemId : makeItemId("card");
         if (!primaryPeerId) primaryPeerId = id;
-        const card: KanbanCard = {
+        destCol.cards.push({
           id,
           title: task.title,
           done: task.done,
@@ -1679,34 +1750,51 @@ function applyTasksToTarget(
           ...(task.assignee ? { assignee: task.assignee } : {}),
           ...(task.priority ? { priority: task.priority } : {}),
           ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
-        };
-        destCol.cards.push(card);
+        });
+        changed = true;
       }
-      return { targetPatch: { columns } as Partial<KanbanNodeData>, peerItemId: primaryPeerId };
+      return changed
+        ? { targetPatch: { columns } as Partial<KanbanNodeData>, peerItemId: primaryPeerId }
+        : { peerItemId: primaryPeerId };
     }
 
     case "gantt": {
       const ganttTasks: GanttTaskItem[] = [...targetNode.tasks];
-      const existingIdx = targetItemId ? ganttTasks.findIndex((t) => t.id === targetItemId) : -1;
-      if (existingIdx >= 0 && tasks.length === 1) {
-        ganttTasks[existingIdx] = {
-          ...ganttTasks[existingIdx]!,
-          title: first.title,
-          progress: first.progress,
-          ...(first.dueDate ? { endDate: first.dueDate } : {}),
-          ...(first.assignee !== undefined ? { assignee: first.assignee } : {}),
-          ...(first.color !== undefined ? { color: first.color } : {}),
-          ...(linkRef ? { linkedRef: linkRef } : {}),
-        };
-        return {
-          targetPatch: { tasks: ganttTasks } as Partial<GanttNodeData>,
-          peerItemId: ganttTasks[existingIdx]!.id,
-        };
-      }
-
+      let changed = false;
       let primaryPeerId: string | undefined;
       const start = todayIso();
+
       for (const task of tasks) {
+        const taskNorm = normTaskTitle(task.title);
+        const existingIdx = ganttTasks.findIndex((t) =>
+          (tasks.length === 1 && targetItemId && t.id === targetItemId) ||
+          matchesTaskLink(t.linkedRef, linkRef, task.id) ||
+          (taskNorm && normTaskTitle(t.title) === taskNorm)
+        );
+        if (existingIdx >= 0) {
+          const prev = ganttTasks[existingIdx]!;
+          if (!primaryPeerId) primaryPeerId = prev.id;
+          const next: GanttTaskItem = {
+            ...prev,
+            title: task.title,
+            progress: task.progress,
+            ...(task.dueDate ? { endDate: task.dueDate } : {}),
+            ...(task.assignee !== undefined ? { assignee: task.assignee } : {}),
+            ...(task.color !== undefined ? { color: task.color } : {}),
+            ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
+          };
+          if (
+            prev.title !== next.title ||
+            prev.progress !== next.progress ||
+            prev.endDate !== next.endDate ||
+            prev.assignee !== next.assignee ||
+            prev.color !== next.color
+          ) {
+            ganttTasks[existingIdx] = next;
+            changed = true;
+          }
+          continue;
+        }
         const id = task === first && targetItemId ? targetItemId : makeItemId("gt");
         if (!primaryPeerId) primaryPeerId = id;
         ganttTasks.push({
@@ -1719,11 +1807,11 @@ function applyTasksToTarget(
           ...(task.color ? { color: task.color } : {}),
           ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
         });
+        changed = true;
       }
-      return {
-        targetPatch: { tasks: ganttTasks } as Partial<GanttNodeData>,
-        peerItemId: primaryPeerId,
-      };
+      return changed
+        ? { targetPatch: { tasks: ganttTasks } as Partial<GanttNodeData>, peerItemId: primaryPeerId }
+        : { peerItemId: primaryPeerId };
     }
 
     case "table": {
@@ -1739,28 +1827,39 @@ function applyTasksToTarget(
       const doneCol = columns.find((c) => c.kind === "checkbox");
       const dueCol = columns.find((c) => c.kind === "date");
       const rows: TableRow[] = [...targetNode.rows];
-
-      const existingIdx = targetItemId ? rows.findIndex((r) => r.id === targetItemId) : -1;
-      if (existingIdx >= 0 && tasks.length === 1) {
-        const nextCells: Record<string, string | number | boolean> = {
-          ...rows[existingIdx]!.cells,
-          [titleCol.id]: first.title,
-        };
-        if (doneCol) nextCells[doneCol.id] = first.done;
-        if (dueCol && first.dueDate) nextCells[dueCol.id] = first.dueDate;
-        rows[existingIdx] = {
-          ...rows[existingIdx]!,
-          cells: nextCells,
-          ...(linkRef ? { linkedRef: linkRef } : {}),
-        };
-        return {
-          targetPatch: { columns, rows } as Partial<TableNodeData>,
-          peerItemId: rows[existingIdx]!.id,
-        };
-      }
-
+      let changed = false;
       let primaryPeerId: string | undefined;
+
       for (const task of tasks) {
+        const taskNorm = normTaskTitle(task.title);
+        const existingIdx = rows.findIndex((r) =>
+          (tasks.length === 1 && targetItemId && r.id === targetItemId) ||
+          matchesTaskLink(r.linkedRef, linkRef, task.id) ||
+          (taskNorm && normTaskTitle(r.cells[titleCol.id]) === taskNorm)
+        );
+        if (existingIdx >= 0) {
+          const prev = rows[existingIdx]!;
+          if (!primaryPeerId) primaryPeerId = prev.id;
+          const nextCells: Record<string, string | number | boolean> = {
+            ...prev.cells,
+            [titleCol.id]: task.title,
+          };
+          if (doneCol) nextCells[doneCol.id] = task.done;
+          if (dueCol && task.dueDate) nextCells[dueCol.id] = task.dueDate;
+          const cellsChanged =
+            prev.cells[titleCol.id] !== nextCells[titleCol.id] ||
+            (doneCol ? prev.cells[doneCol.id] !== nextCells[doneCol.id] : false) ||
+            (dueCol && task.dueDate ? prev.cells[dueCol.id] !== nextCells[dueCol.id] : false);
+          if (cellsChanged) {
+            rows[existingIdx] = {
+              ...prev,
+              cells: nextCells,
+              ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
+            };
+            changed = true;
+          }
+          continue;
+        }
         const id = task === first && targetItemId ? targetItemId : makeItemId("row");
         if (!primaryPeerId) primaryPeerId = id;
         const cells: Record<string, string | number | boolean> = { [titleCol.id]: task.title };
@@ -1771,37 +1870,46 @@ function applyTasksToTarget(
           cells,
           ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
         });
+        changed = true;
       }
-      return {
-        targetPatch: { columns, rows } as Partial<TableNodeData>,
-        peerItemId: primaryPeerId,
-      };
+      return changed
+        ? { targetPatch: { columns, rows } as Partial<TableNodeData>, peerItemId: primaryPeerId }
+        : { peerItemId: primaryPeerId };
     }
 
     case "mindmap": {
       const branches: MindMapBranch[] = [...targetNode.branches];
       let root = branches.find((b) => b.parentId === null);
+      let changed = false;
       if (!root) {
         root = { id: makeItemId("mm"), parentId: null, text: targetNode.title || "Root" };
         branches.push(root);
+        changed = true;
       }
-
-      const existingIdx = targetItemId ? branches.findIndex((b) => b.id === targetItemId) : -1;
-      if (existingIdx >= 0 && tasks.length === 1) {
-        branches[existingIdx] = {
-          ...branches[existingIdx]!,
-          text: first.title,
-          ...(first.color ? { color: first.color } : {}),
-          ...(linkRef ? { linkedRef: linkRef } : {}),
-        };
-        return {
-          targetPatch: { branches } as Partial<MindMapNodeData>,
-          peerItemId: branches[existingIdx]!.id,
-        };
-      }
-
       let primaryPeerId: string | undefined;
+
       for (const task of tasks) {
+        const taskNorm = normTaskTitle(task.title);
+        const existingIdx = branches.findIndex((b) =>
+          (tasks.length === 1 && targetItemId && b.id === targetItemId) ||
+          matchesTaskLink(b.linkedRef, linkRef, task.id) ||
+          (b.parentId !== null && taskNorm && normTaskTitle(b.text) === taskNorm)
+        );
+        if (existingIdx >= 0) {
+          const prev = branches[existingIdx]!;
+          if (!primaryPeerId) primaryPeerId = prev.id;
+          const next: MindMapBranch = {
+            ...prev,
+            text: task.title,
+            ...(task.color ? { color: task.color } : {}),
+            ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
+          };
+          if (prev.text !== next.text || prev.color !== next.color) {
+            branches[existingIdx] = next;
+            changed = true;
+          }
+          continue;
+        }
         const id = task === first && targetItemId ? targetItemId : makeItemId("mm");
         if (!primaryPeerId) primaryPeerId = id;
         branches.push({
@@ -1811,27 +1919,32 @@ function applyTasksToTarget(
           ...(task.color ? { color: task.color } : {}),
           ...(linkRef && tasks.length === 1 ? { linkedRef: linkRef } : {}),
         });
+        changed = true;
       }
-      return {
-        targetPatch: { branches } as Partial<MindMapNodeData>,
-        peerItemId: primaryPeerId,
-      };
+      return changed
+        ? { targetPatch: { branches } as Partial<MindMapNodeData>, peerItemId: primaryPeerId }
+        : { peerItemId: primaryPeerId };
     }
 
     case "decision": {
       const options: DecisionOption[] = [...targetNode.options];
+      let changed = false;
       let primaryPeerId: string | undefined;
+
       for (const task of tasks) {
-        const existingIdx = targetItemId ? options.findIndex((o) => o.id === targetItemId) : -1;
-        if (existingIdx >= 0 && tasks.length === 1) {
-          options[existingIdx] = {
-            ...options[existingIdx]!,
-            title: task.title,
-          };
-          return {
-            targetPatch: { options } as Partial<DecisionNodeData>,
-            peerItemId: options[existingIdx]!.id,
-          };
+        const taskNorm = normTaskTitle(task.title);
+        const existingIdx = options.findIndex((o) =>
+          (tasks.length === 1 && targetItemId && o.id === targetItemId) ||
+          (taskNorm && normTaskTitle(o.title) === taskNorm)
+        );
+        if (existingIdx >= 0) {
+          const prev = options[existingIdx]!;
+          if (!primaryPeerId) primaryPeerId = prev.id;
+          if (prev.title !== task.title) {
+            options[existingIdx] = { ...prev, title: task.title };
+            changed = true;
+          }
+          continue;
         }
         const id = task === first && targetItemId ? targetItemId : makeItemId("opt");
         if (!primaryPeerId) primaryPeerId = id;
@@ -1841,21 +1954,35 @@ function applyTasksToTarget(
           pros: task.notes ? [task.notes] : [],
           cons: [],
         });
+        changed = true;
       }
-      return {
-        targetPatch: { options } as Partial<DecisionNodeData>,
-        peerItemId: primaryPeerId,
-      };
+      return changed
+        ? { targetPatch: { options } as Partial<DecisionNodeData>, peerItemId: primaryPeerId }
+        : { peerItemId: primaryPeerId };
     }
 
     case "sticky": {
-      const lines = tasks.map((t) => `${t.done ? "☑" : "☐"} ${t.title}`).join("\n");
+      const existingLines = targetNode.text
+        .split("\n")
+        .map((l) => l.trim().toLowerCase());
+      const missing = tasks
+        .filter((t) => !existingLines.some((l) => l.includes(normTaskTitle(t.title))))
+        .map((t) => `${t.done ? "☑" : "☐"} ${t.title}`);
+      if (missing.length === 0) return {};
+      const lines = missing.join("\n");
       const nextText = targetNode.text.trim() ? `${targetNode.text}\n${lines}` : lines;
       return { targetPatch: { text: nextText } as Partial<StickyNodeData> };
     }
 
     case "markdown": {
-      const lines = tasks.map((t) => `- [${t.done ? "x" : " "}] ${t.title}`).join("\n");
+      const existingLines = targetNode.markdown
+        .split("\n")
+        .map((l) => l.trim().toLowerCase());
+      const missing = tasks
+        .filter((t) => !existingLines.some((l) => l.includes(normTaskTitle(t.title))))
+        .map((t) => `- [${t.done ? "x" : " "}] ${t.title}`);
+      if (missing.length === 0) return {};
+      const lines = missing.join("\n");
       const nextMd = targetNode.markdown.trim() ? `${targetNode.markdown}\n${lines}` : lines;
       return { targetPatch: { markdown: nextMd } as Partial<MarkdownNodeData> };
     }
@@ -1866,6 +1993,7 @@ function applyTasksToTarget(
         null,
         2
       );
+      if (targetNode.code === json) return {};
       return { targetPatch: { code: json } as Partial<CodeCellNodeData> };
     }
 
