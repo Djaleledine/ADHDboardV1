@@ -1619,8 +1619,8 @@ function matchesTaskLink(
   taskId: string | undefined
 ): boolean {
   if (!existingRef || !linkRef) return false;
-  if (existingRef.nodeId !== linkRef.nodeId) return false;
-  return Boolean(taskId && existingRef.itemId === taskId);
+  if (existingRef.peerNodeId !== linkRef.peerNodeId) return false;
+  return Boolean(taskId && existingRef.peerItemId === taskId);
 }
 
 function applyTasksToTarget(
